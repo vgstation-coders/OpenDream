@@ -34,6 +34,14 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     private uint _counter;
 
     /// <summary>
+    /// The highest luminosity of any appearance made so far. It never goes down, so no atom is ever brighter.
+    /// viewers() uses it to stop looking for lights early.
+    /// </summary>
+    public int MaxLuminosity => _maxLuminosity;
+
+    private volatile int _maxLuminosity;
+
+    /// <summary>
     /// Sessions sent an entity regardless of PVS, through client.images or client.screen.
     /// Those entities are in nullspace, where <c>Filter.Pvs()</c> finds nobody.
     /// </summary>
@@ -157,6 +165,9 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
             }
 
             ImmutableAppearance immutableAppearance = new(appearance, this);
+            if (immutableAppearance.Luminosity > _maxLuminosity)
+                _maxLuminosity = immutableAppearance.Luminosity;
+
             if (registerAppearance)
                 RegisterAppearance(immutableAppearance);
 

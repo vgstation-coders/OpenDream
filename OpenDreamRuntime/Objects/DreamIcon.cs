@@ -21,7 +21,18 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     private static readonly PngEncoder PngEncoder = new() { TextCompressionThreshold = 0 }; // Always encode the description in a zTXt chunk
 
     public int Width, Height;
-    public readonly Dictionary<string, IconState> States = new();
+
+    /// <summary>
+    /// The icon states this icon is made of
+    /// </summary>
+    public Dictionary<string, IconState> States {
+        get {
+            InsertPendingStates();
+            return _states;
+        }
+    }
+
+    private readonly Dictionary<string, IconState> _states = new();
 
     private IconResource? _cachedDMI;
 
@@ -31,6 +42,29 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
     /// A list of operations to be applied when generating the DMI, along with what frames to apply them on
     /// </summary>
     private readonly List<(int AppliedFrames, IDreamIconOperation Operation)> _operations = new();
+
+    /// <summary>
+    /// A whole icon file inserted into this icon while it was empty, whose states haven't been copied into <see cref="_states"/> yet.
+    /// Icon arithmetic like <c>icon += color</c> usually finds its result in <see cref="GeneratedIconCache"/>,
+    /// and then never needs the states.
+    /// </summary>
+    private IconResource? _pendingStates;
+
+    /// <summary>
+    /// The frame count recorded for an operation applied while <see cref="_pendingStates"/> is set;
+    /// it becomes the real frame count once the states are inserted
+    /// </summary>
+    private const int PendingFrameCount = -1;
+
+    /// <summary>
+    /// Everything done to this icon so far. Null if a step had no cache key, in which case the DMI is always drawn.
+    /// </summary>
+    private IconRecipe? _recipe = IconRecipe.Empty;
+
+    // Recipe steps besides operations, which use IDreamIconOperation.CacheKey
+    private sealed record InsertStep(int ResourceId, string? State, AtomDirection? Dir, int? Frame, bool IsConstructor);
+    private sealed record ScaleStep(int Width, int Height);
+    private sealed record CropStep(int X1, int Y1, int X2, int Y2);
 
     /// <summary>
     /// Represents one of the icon states an icon is made of.
@@ -77,11 +111,14 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         Width = other.Width;
         Height = other.Height;
 
-        States.Clear();
-        States.EnsureCapacity(other.States.Count);
-        foreach (var pair in other.States) {
-            States.Add(pair.Key, pair.Value.Copy());
+        // Copy the other icon's pending states as pending too, rather than inserting them now
+        _states.Clear();
+        _states.EnsureCapacity(other._states.Count);
+        foreach (var pair in other._states) {
+            _states.Add(pair.Key, pair.Value.Copy());
         }
+
+        _pendingStates = other._pendingStates;
 
         _operations.Clear();
         _operations.EnsureCapacity(other._operations.Count);
@@ -90,6 +127,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         }
 
         _cachedDMI = other._cachedDMI;
+        _recipe = other._recipe;
     }
 
     /// <summary>
@@ -102,6 +140,22 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         if (_cachedDMI != null)
             return _cachedDMI;
 
+        // An icon made the same way as an earlier one gets that one's DMI, instead of drawing and encoding it again.
+        // A blank icon's size depends on world.icon_size, which its recipe doesn't cover.
+        var recipe = (Width == 0 && Height == 0) ? null : _recipe;
+        if (recipe != null && resourceManager.GeneratedIcons.TryGet(recipe, out var generated)) {
+            _cachedDMI = generated;
+            return generated;
+        }
+
+        _cachedDMI = DrawDMI();
+        if (recipe != null)
+            resourceManager.GeneratedIcons.Add(recipe, _cachedDMI);
+
+        return _cachedDMI;
+    }
+
+    private IconResource DrawDMI() {
         if(Width == 0 && Height == 0)
            Width = Height = dreamManager.WorldInstance.IconSize;
 
@@ -151,9 +205,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
         dmiImage.SaveAsPng(dmiImageStream, PngEncoder);
 
-        IconResource newResource = resourceManager.CreateIconResource(dmiImageStream.GetBuffer(), dmiImage, newDescription);
-        _cachedDMI = newResource;
-        return _cachedDMI;
+        return resourceManager.CreateIconResource(dmiImageStream.GetBuffer(), dmiImage, newDescription);
     }
 
     /// <summary>
@@ -163,6 +215,7 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         Width = width;
         Height = height;
         _cachedDMI = null;
+        _recipe = _recipe?.Append(new ScaleStep(width, height));
     }
 
     /// <summary>
@@ -219,22 +272,26 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
             newStates.Add(stateName, newState);
         }
 
-        States.Clear();
+        // Pending states and operations are already baked into the frames
+        _pendingStates = null;
+        _states.Clear();
         foreach (var (stateName, state) in newStates)
-            States.Add(stateName, state);
+            _states.Add(stateName, state);
 
-        _operations.Clear(); // Already baked into the frames
+        _operations.Clear();
         Width = newWidth;
         Height = newHeight;
         _cachedDMI = null;
+        _recipe = _recipe?.Append(new CropStep(x1, y1, x2, y2));
     }
 
     public void ApplyOperation(IDreamIconOperation operation) {
         operation.OnApply(this);
 
         // The operation gets applied to every current frame, but not any inserted after this
-        _operations.Add( (FrameCount, operation) );
+        _operations.Add( (_pendingStates != null ? PendingFrameCount : FrameCount, operation) );
         _cachedDMI = null;
+        _recipe = _recipe?.Append(operation.CacheKey);
     }
 
     public void InsertStates(IconResource icon, DreamValue state, DreamValue dir, DreamValue frame,
@@ -253,6 +310,22 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         Width = Math.Max(Width, icon.DMI.Width);
         Height = Math.Max(Height, icon.DMI.Height);
 
+        _cachedDMI = null;
+
+        // Being a constructor only changes which state or direction a single state or direction is inserted as
+        _recipe = _recipe?.Append(new InsertStep(icon.Id,
+            copyingAllStates ? null : copyingState,
+            copyingAllDirs ? null : copyingDirection,
+            copyingAllFrames ? null : copyingFrame,
+            isConstructor && (!copyingAllStates || !copyingAllDirs)));
+
+        bool copyingEverything = copyingAllStates && copyingAllDirs && copyingAllFrames;
+        if (copyingEverything && _pendingStates == null && _states.Count == 0) {
+            _pendingStates = icon; // Inserted when something needs them
+            return;
+        }
+
+        InsertPendingStates();
         if (copyingAllStates) {
             foreach (var copyStateName in icon.DMI.States.Keys) {
                 InsertState(icon, copyStateName, copyStateName,
@@ -266,15 +339,39 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         }
     }
 
+    /// <summary>
+    /// Insert the states of <see cref="_pendingStates"/>, if there are any
+    /// </summary>
+    private void InsertPendingStates() {
+        if (_pendingStates == null)
+            return;
+
+        var icon = _pendingStates;
+        _pendingStates = null;
+        foreach (var stateName in icon.DMI.States.Keys) {
+            InsertState(icon, stateName, stateName);
+        }
+
+        // Operations applied since then were applied to all of these frames
+        int frameCount = FrameCount;
+        for (int i = 0; i < _operations.Count; i++) {
+            if (_operations[i].AppliedFrames == PendingFrameCount)
+                _operations[i] = (frameCount, _operations[i].Operation);
+        }
+    }
+
     private void InsertState(IconResource icon, string stateName, string copyingState, AtomDirection? dir = null,
         int? frame = null, bool forceSouth = false) {
         ParsedDMIState? inserting = icon.DMI.GetStateOrDefault(copyingState);
         if (inserting == null)
             return;
 
-        var insertingDirections = inserting.GetFrames(dir, frame - 1, asSouth: forceSouth);
+        // Every direction and frame doesn't need a filtered copy
+        var insertingDirections = (dir == null && frame == null)
+            ? inserting.Directions
+            : inserting.GetFrames(dir, frame - 1, asSouth: forceSouth);
 
-        if (!States.TryGetValue(stateName, out var iconState)) {
+        if (!_states.TryGetValue(stateName, out var iconState)) {
             iconState = new IconState();
         }
 
@@ -293,11 +390,9 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         }
 
         // Only add the state if it contains any frames
-        if (!States.ContainsKey(stateName) && iconState.Frames > 0) {
-            States.Add(stateName, iconState);
+        if (!_states.ContainsKey(stateName) && iconState.Frames > 0) {
+            _states.Add(stateName, iconState);
         }
-
-        _cachedDMI = null;
     }
 
     private ParsedDMIFrame[] DrawFrames(Rgba32[] pixels, int firstFrameIndex, List<IconFrame> frames, AtomDirection dir) {
@@ -373,6 +468,12 @@ public interface IDreamIconOperation {
     /// <param name="dir">The current direction of the frame.</param>
     /// <param name="bounds">The width and height of a given frame.</param>
     public void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds);
+
+    /// <summary>
+    /// A value equal to another operation's key only if both operations change pixels the same way.
+    /// Null if there isn't one; icons using the operation then can't reuse a DMI from <see cref="GeneratedIconCache"/>.
+    /// </summary>
+    public object? CacheKey => null;
 }
 
 public abstract class DreamIconOperationBlend : IDreamIconOperation {
@@ -395,6 +496,13 @@ public abstract class DreamIconOperationBlend : IDreamIconOperation {
         _xOffset = xOffset;
         _yOffset = yOffset;
     }
+
+    public abstract object? CacheKey { get; }
+
+    /// <summary>
+    /// A cache key made of this blend's type and offsets, and what is blended
+    /// </summary>
+    protected object BlendCacheKey<T>(T blending) => (GetType(), _type, _xOffset, _yOffset, blending);
 
     public virtual void OnApply(DreamIcon icon) { }
 
@@ -472,6 +580,7 @@ public abstract class DreamIconOperationBlend : IDreamIconOperation {
 public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
     private readonly Image<Rgba32> _blending;
     private readonly ParsedDMIState? _blendingState;
+    private readonly int _blendingResourceId;
 
     public DreamIconOperationBlendImage(BlendType type, int xOffset, int yOffset, DreamValue blending) : base(type, xOffset, yOffset) {
         //TODO: Find a way to get rid of this!
@@ -483,7 +592,10 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
 
         _blending = blendingIcon.Texture;
         _blendingState = blendingIcon.DMI.States.Values.FirstOrDefault();
+        _blendingResourceId = blendingIcon.Id; // An /icon was turned into a resource, so later changes to it don't matter
     }
+
+    public override object CacheKey => BlendCacheKey(_blendingResourceId);
 
     public override void OnApply(DreamIcon icon) {
         if (_blendingState == null)
@@ -542,6 +654,8 @@ public sealed class DreamIconOperationBlendImage : DreamIconOperationBlend {
 public sealed class DreamIconOperationBlendColor(DreamIconOperationBlend.BlendType type, int xOffset, int yOffset, Color color) : DreamIconOperationBlend(type, xOffset, yOffset) {
     private readonly Rgba32 _color = new(color.RByte, color.GByte, color.BByte, color.AByte);
 
+    public override object CacheKey => BlendCacheKey(_color);
+
     public override void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
         // TODO: x & y offsets
 
@@ -559,6 +673,8 @@ public sealed class DreamIconOperationDrawBox(Color rgb, Vector2i startPixel, Ve
     private readonly Rgba32 _color = new(rgb.RByte, rgb.GByte, rgb.BByte, rgb.AByte);
     private readonly Vector2i _bottomLeft = Vector2i.ComponentMin(startPixel, endPixel) - 1;
     private readonly Vector2i _topRight = Vector2i.ComponentMax(startPixel, endPixel);
+
+    public object CacheKey => (typeof(DreamIconOperationDrawBox), _color, _bottomLeft, _topRight);
 
     public void OnApply(DreamIcon icon) { }
 
@@ -588,6 +704,8 @@ public sealed class DreamIconOperationDrawBox(Color rgb, Vector2i startPixel, Ve
 }
 
 public sealed class DreamIconOperationFlip(bool flipVertical, bool flipHorizontal) : IDreamIconOperation {
+    public object CacheKey => (typeof(DreamIconOperationFlip), flipVertical, flipHorizontal);
+
     public void OnApply(DreamIcon icon) { }
 
     public void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
@@ -628,6 +746,8 @@ public sealed class DreamIconOperationMapColors(Matrix4x4 colorMatrix, Vector4 v
 
     private static Vector4 GenerateColor(Vector4 vec, byte strength) => vec * strength / byte.MaxValue;
 
+    public object CacheKey => (typeof(DreamIconOperationMapColors), _vecR, _vecG, _vecB, _vecA, vec0, calculateTransparency);
+
     public void OnApply(DreamIcon icon) { }
 
     public void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
@@ -656,6 +776,8 @@ public sealed class DreamIconOperationMapColors(Matrix4x4 colorMatrix, Vector4 v
 }
 
 public sealed class DreamIconOperationSetIntensity(float intensityR, float intensityG, float intensityB) : IDreamIconOperation {
+    public object CacheKey => (typeof(DreamIconOperationSetIntensity), intensityR, intensityG, intensityB);
+
     public void OnApply(DreamIcon icon) { }
 
     public void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
@@ -674,6 +796,8 @@ public sealed class DreamIconOperationSetIntensity(float intensityR, float inten
 }
 
 public sealed class DreamIconOperationShift(Vector2i shift, bool wrap) : IDreamIconOperation {
+    public object CacheKey => (typeof(DreamIconOperationShift), shift, wrap);
+
     public void OnApply(DreamIcon icon) { }
 
     public void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
@@ -735,6 +859,8 @@ public sealed class DreamIconOperationSwapColor(Color oldColor, Color newColor, 
     private readonly Rgba32 _searchValue = new(oldColor.RByte, oldColor.GByte, oldColor.BByte, oldColor.AByte);
     private readonly Rgba32 _replaceValue = newColor.A > 0 ? new(newColor.RByte, newColor.GByte, newColor.BByte, newColor.AByte) : default;
 
+    public object CacheKey => (typeof(DreamIconOperationSwapColor), _onlyTransparency, _searchValue, _replaceValue, considerAlpha);
+
     public void OnApply(DreamIcon icon) { }
 
     public void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
@@ -764,6 +890,8 @@ public sealed class DreamIconOperationTurn(float angle) : IDreamIconOperation {
     // TODO: Figure out the rotation algorithm which is going to be a PITA while respecting clean room design
     // For now this is just gonna rotate in 90 degree intervals
     private int _degrees;
+
+    public object CacheKey => (typeof(DreamIconOperationTurn), angle);
 
     public void OnApply(DreamIcon icon) {
         _degrees = (int)Math.Round((angle % 360) / 90, MidpointRounding.AwayFromZero) * 90;

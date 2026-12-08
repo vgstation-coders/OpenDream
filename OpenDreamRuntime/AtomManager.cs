@@ -51,6 +51,11 @@ public sealed partial class AtomManager {
         }
     }
 
+    /// <summary>
+    /// No atom's luminosity is above this (see <see cref="ServerAppearanceSystem.MaxLuminosity"/>)
+    /// </summary>
+    public int MaxLuminosity => AppearanceSystem?.MaxLuminosity ?? int.MaxValue;
+
     private DMISpriteSystem? DMISpriteSystem {
         get {
             if(field is null)

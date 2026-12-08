@@ -24,6 +24,13 @@ public sealed partial class DreamResourceManager {
     public string RootPath { get; private set; } = default!;
     public DMFResource? InterfaceFile { get; private set; }
 
+    /// <summary>
+    /// Icons generated from /icon objects, by how the /icon was made
+    /// </summary>
+    public readonly GeneratedIconCache GeneratedIcons = new(GeneratedIconCacheSize);
+
+    private const int GeneratedIconCacheSize = 4096;
+
     private DreamAczProvider _aczProvider = default!;
     private readonly List<DreamResource> _resourceCache = new();
     private readonly Dictionary<string, int> _resourcePathToId = new();
@@ -42,6 +49,10 @@ public sealed partial class DreamResourceManager {
     public void Initialize(string rootPath, string[] resources, string? interfaceFile) {
         _resourceCache.Clear();
         _resourcePathToId.Clear();
+
+        // Resource IDs start over, so forget the icons generated with the old ones
+        _md5ToGeneratedIcon.Clear();
+        GeneratedIcons.Clear();
 
         // An empty resource path is the console
         _resourceCache.Add(new ConsoleOutputResource());

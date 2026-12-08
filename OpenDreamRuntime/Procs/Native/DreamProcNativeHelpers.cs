@@ -173,17 +173,7 @@ internal static partial class DreamProcNativeHelpers {
                     continue;
                 }
 
-                var appearance = atomManager.MustGetAppearance(cell.Turf);
-                var opaque = appearance.Opacity;
-                var luminosity = appearance.Luminosity;
-
-                // Only what's directly on the turf blocks sight or gives light, not what's inside it
-                foreach (var movable in cell.Movables) {
-                    appearance = atomManager.MustGetAppearance(movable);
-
-                    opaque |= appearance.Opacity;
-                    luminosity = Math.Max(luminosity, appearance.Luminosity);
-                }
+                ReadCell(atomManager, cell, out var opaque, out var luminosity);
 
                 // A reused tile has to be reset entirely
                 var tile = tiles[viewX, viewY] ??= new ViewAlgorithm.Tile();
@@ -202,6 +192,52 @@ internal static partial class DreamProcNativeHelpers {
 
         return tiles;
     }
+
+    /// <summary>
+    /// Whether a cell blocks sight and how much light it gives, for the view algorithm
+    /// </summary>
+    private static void ReadCell(AtomManager atomManager, IDreamMapManager.Cell cell, out bool opaque, out int luminosity) {
+        var appearance = atomManager.MustGetAppearance(cell.Turf);
+        opaque = appearance.Opacity;
+        luminosity = appearance.Luminosity;
+
+        // Only what's directly on the turf blocks sight or gives light, not what's inside it
+        foreach (var movable in cell.Movables) {
+            appearance = atomManager.MustGetAppearance(movable);
+
+            opaque |= appearance.Opacity;
+            luminosity = Math.Max(luminosity, appearance.Luminosity);
+        }
+    }
+
+    /// <summary>
+    /// Map tiles for <see cref="ViewersVisibility"/>, read the same way as <see cref="CollectViewData"/> reads them
+    /// </summary>
+    private sealed class MapTileSource : ViewersVisibility.ITileSource {
+        public AtomManager AtomManager = default!;
+        public IDreamMapManager MapManager = default!;
+        public int Z;
+
+        public bool TryGetTile(int x, int y, out bool opaque, out int luminosity, out bool lit) {
+            if (!MapManager.TryGetCellAt((x, y), Z, out var cell)) {
+                opaque = false;
+                luminosity = 0;
+                lit = false;
+                return false;
+            }
+
+            ReadCell(AtomManager, cell, out opaque, out luminosity);
+            lit = cell.Area.IsLit;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Reused by viewers() and hearers(). Taken out while in use.
+    /// </summary>
+    [ThreadStatic] private static ViewersVisibility? _spareViewersVisibility;
+
+    [ThreadStatic] private static MapTileSource? _spareMapTileSource;
 
     /// <summary>
     /// Hands a grid from <see cref="CollectViewData"/> back for reuse. Nothing may use it afterward.
@@ -426,6 +462,22 @@ internal static partial class DreamProcNativeHelpers {
         var centerPos = atomManager.GetAtomPosition(center);
         var centerInvisibility = ignoreLight ? 0 : atomManager.MustGetAppearance(center).Invisibility;
 
+        // Only the center's tile matters in each mob's view, so only that is worked out, from tiles read once.
+        // Huge ranges build each mob's whole view instead.
+        ViewersVisibility? visibility = null;
+        MapTileSource? tileSource = null;
+        if (ViewersVisibility.CanHandle(range)) {
+            visibility = _spareViewersVisibility ?? new();
+            tileSource = _spareMapTileSource ?? new();
+            _spareViewersVisibility = null;
+            _spareMapTileSource = null;
+
+            tileSource.AtomManager = atomManager;
+            tileSource.MapManager = bundle.MapManager;
+            tileSource.Z = centerPos.Z;
+            visibility.Begin(tileSource, centerPos.X, centerPos.Y, range, atomManager.MaxLuminosity);
+        }
+
         foreach (var mob in bundle.MapManager.GetMobsInRange(centerPos, range.Width / 2, range.Height / 2)) {
             if (excludeCenter && mob == center)
                 continue;
@@ -435,16 +487,48 @@ internal static partial class DreamProcNativeHelpers {
                     continue;
             }
 
-            if (CanSeeOrHear(atomManager, bundle.MapManager, mob, center, centerPos, range, ignoreLight))
+            bool canSeeOrHear;
+            if (visibility != null) {
+                var eyePos = atomManager.GetAtomPosition(mob);
+
+                canSeeOrHear = eyePos.Z == centerPos.Z && visibility.CanSeeOrHear(eyePos.X, eyePos.Y, mob.SeeInDark,
+                    ignoreLight, !ignoreLight && SightSeesUnlit(mob, center));
+            } else {
+                canSeeOrHear = CanSeeOrHear(atomManager, bundle.MapManager, mob, center, centerPos, range, ignoreLight);
+            }
+
+            if (canSeeOrHear)
                 viewers.Add(new DreamValue(mob));
+        }
+
+        if (visibility != null) {
+            visibility.End();
+            tileSource!.AtomManager = null!;
+            tileSource.MapManager = null!;
+            _spareViewersVisibility = visibility;
+            _spareMapTileSource = tileSource;
         }
 
         return new DreamValue(viewers);
     }
 
     /// <summary>
-    /// Whether the target's tile is in the mob's view. In the dark a mob still sees the types its sight flags
-    /// let it see (and itself with SEE_SELF) while there's a line of sight.
+    /// Whether a mob's sight flags let it see the target when there's a line of sight but no light (or itself with SEE_SELF)
+    /// </summary>
+    private static bool SightSeesUnlit(DreamObjectMob mob, DreamObjectAtom target) {
+        var sight = mob.Sight;
+        return target switch {
+            DreamObjectMob when target == mob && (sight & SightFlags.SeeSelf) != 0 => true,
+            DreamObjectMob => (sight & SightFlags.SeeMobs) != 0,
+            DreamObjectMovable => (sight & SightFlags.SeeObjs) != 0,
+            DreamObjectTurf => (sight & SightFlags.SeeTurfs) != 0,
+            _ => false
+        };
+    }
+
+    /// <summary>
+    /// Whether the target's tile is in the mob's view, by building the mob's whole view. In the dark a mob still sees
+    /// the types its sight flags let it see (and itself with SEE_SELF) while there's a line of sight.
     /// </summary>
     private static bool CanSeeOrHear(AtomManager atomManager, IDreamMapManager mapManager, DreamObjectMob mob,
         DreamObjectAtom target, (int X, int Y, int Z) targetPos, ViewRange range, bool ignoreLight) {
@@ -472,14 +556,7 @@ internal static partial class DreamProcNativeHelpers {
         if (ignoreLight || (visibility & ViewAlgorithm.VisibilityFlags.LineOfSight) == 0)
             return false;
 
-        var sight = mob.Sight;
-        return target switch {
-            DreamObjectMob when target == mob && (sight & SightFlags.SeeSelf) != 0 => true,
-            DreamObjectMob => (sight & SightFlags.SeeMobs) != 0,
-            DreamObjectMovable => (sight & SightFlags.SeeObjs) != 0,
-            DreamObjectTurf => (sight & SightFlags.SeeTurfs) != 0,
-            _ => false
-        };
+        return SightSeesUnlit(mob, target);
     }
 
     public static DreamValue HandleReplaceText(DreamValue haystackValue, DreamValue needleValue, DreamValue replacementValue, int start, int end, bool exact) {

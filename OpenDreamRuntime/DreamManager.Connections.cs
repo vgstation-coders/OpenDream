@@ -348,6 +348,7 @@ public sealed partial class DreamManager {
         };
 
         resource.ReloadFromDisk();
+        _dreamResourceManager.GeneratedIcons.Clear(); // Some may have been made from the old file
         foreach (var connection in _connections.Values) {
             connection.Session?.Channel.SendMessage(msgBrowseResource);
         }
