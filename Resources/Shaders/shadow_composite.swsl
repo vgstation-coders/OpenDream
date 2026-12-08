@@ -1,0 +1,12 @@
+light_mode unshaded;
+
+// opendream.pixel_shadows: TEXTURE is the whole map, hiddenTexture the map without what shadows hide, and shadowMask
+// the line of sight (white where seen). The mask is finer than the map, so shadow edges are straight on screen.
+uniform sampler2D hiddenTexture;
+uniform sampler2D shadowMask;
+
+void fragment() {
+    highp float sight = texture(shadowMask, UV).r;
+
+    COLOR = mix(texture(hiddenTexture, UV), zTexture(UV), sight);
+}

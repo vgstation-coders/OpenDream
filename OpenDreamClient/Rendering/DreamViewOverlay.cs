@@ -88,7 +88,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             BlendAdd = "blend_add",
             BlendSubtract = "blend_subtract",
             BlendMultiply = "blend_multiply",
-            BlendInsetOverlay = "blend_inset_overlay";
+            BlendInsetOverlay = "blend_inset_overlay",
+            ShadowComposite = "shadow_composite";
     }
 
     public DreamViewOverlay(RenderTargetPool renderTargetPool) {
@@ -124,6 +125,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             shader.SetParameter("offsetVector", ColorMatrix.Identity.GetOffsetVector());
             shader.SetParameter("isPlaneMaster", false);
         }
+
+        InitShadows();
 
         _mapTextTextures = new(new MapTextRenderer(_resourceCache, _configurationManager), _renderTargetPool, _protoManager);
     }
@@ -183,14 +186,33 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         RefreshRenderTargets(args.WorldHandle, viewportSize);
 
+        // Line-of-sight shadows per pixel, which isn't BYOND behaviour (opendream.pixel_shadows)
+        _shadowMaskActive = _pixelShadowsEnabled && (sight & SightFlags.Blind) == 0;
+        _shadowIgnoreLight = mobSight == null;
+        if (_shadowMaskActive) {
+            // Turfs are drawn with their bottom-left corner here, see CollectVisibleSprites()
+            var eyeTileCorner = _mapSystem.GridTileToWorld(gridUid, grid, eyeTile.GridIndices).Position - Vector2.One;
+
+            DrawShadowMask(worldHandle, viewportSize, args.Viewport.Size, tiles, eyeTileCorner, eyeCoords.Position, worldAABB);
+        }
+
         CollectVisibleSprites(tiles, gridUid, grid, eye, eyeTile, seeVis, sight, worldAABB);
         ClearPlanes();
         ProcessSprites(worldHandle, viewportSize, worldAABB);
 
         //Final draw
-        DrawPlanes(worldHandle, worldAABB);
+        if (_shadowMaskActive) // What's shown in shadow
+            DrawPlanes(worldHandle, worldAABB, _shadowHiddenRenderTarget!, skipShadowMasked: true);
+
+        DrawPlanes(worldHandle, worldAABB, _baseRenderTarget!);
+        DrawMouseMap(worldHandle, worldAABB);
 
         //At this point all the sprites have been rendered to the base target, now we just draw it to the viewport!
+        if (_shadowMaskActive && !MouseMapRenderEnabled) {
+            DrawShadowComposite(worldHandle, args.WorldAABB.BottomLeft);
+            return;
+        }
+
         worldHandle.DrawTexture(
             MouseMapRenderEnabled ? _mouseMapRenderTarget!.Texture : _baseRenderTarget!.Texture,
             args.WorldAABB.BottomLeft);
@@ -653,13 +675,15 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }, new Color());
     }
 
-    private void DrawPlanes(DrawingHandleWorld handle, Box2 worldAABB) {
+    /// <param name="target">The base render target, or another of its size</param>
+    /// <param name="skipShadowMasked">Leave out the map sprites line-of-sight shadows can hide (opendream.pixel_shadows)</param>
+    private void DrawPlanes(DrawingHandleWorld handle, Box2 worldAABB, IRenderTexture target, bool skipShadowMasked = false) {
         using (var _ = _prof.Group("draw planes map")) {
-            handle.RenderInRenderTarget(_baseRenderTarget!, () => {
+            handle.RenderInRenderTarget(target, () => {
                 foreach (int planeIndex in Planes.Keys.Order()) {
                     var plane = Planes[planeIndex];
 
-                    plane.Draw(this, handle, worldAABB);
+                    plane.Draw(this, handle, worldAABB, skipShadowMasked);
 
                     if (plane.Master != null) {
                         // Don't draw this to the base render target if it has a RenderTarget starting with '*'
@@ -667,16 +691,18 @@ internal sealed partial class DreamViewOverlay : Overlay {
                             continue;
 
                         plane.Master.TextureOverride = plane.RenderTarget.Texture;
-                        DrawIcon(handle, _baseRenderTarget!.Size, plane.Master, Vector2.Zero);
+                        DrawIcon(handle, target.Size, plane.Master, Vector2.Zero);
                     } else {
                         handle.UseShader(null);
-                        handle.SetTransform(CreateRenderTargetFlipMatrix(_baseRenderTarget!.Size, Vector2.Zero));
-                        handle.DrawTextureRect(plane.RenderTarget.Texture, Box2.FromTwoPoints(Vector2.Zero, _baseRenderTarget.Size));
+                        handle.SetTransform(CreateRenderTargetFlipMatrix(target.Size, Vector2.Zero));
+                        handle.DrawTextureRect(plane.RenderTarget.Texture, Box2.FromTwoPoints(Vector2.Zero, target.Size));
                     }
                 }
             }, new Color());
         }
+    }
 
+    private void DrawMouseMap(DrawingHandleWorld handle, Box2 worldAABB) {
         // TODO: Can this only be done once the user clicks?
         using (_prof.Group("draw planes mouse map")) {
             handle.RenderInRenderTarget(_mouseMapRenderTarget!, () => {
@@ -697,10 +723,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         var blind = (sight & SightFlags.Blind) != 0;
 
         // Visible turf sprites
+        var seeTurfs = (sight & SightFlags.SeeTurfs) != 0;
         foreach (var tile in tiles) {
             if (tile == null || blind)
                 continue;
-            if (!tile.IsVisible && (sight & SightFlags.SeeTurfs) == 0)
+            if (!seeTurfs && !IsTileDrawn(tile))
                 continue;
 
             Vector2i tilePos = eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY);
@@ -711,7 +738,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
             tValue = 0;
             //pass the turf coords for client.images lookup
             Vector3 turfCoords = new Vector3(tileRef.X, tileRef.Y, (int) worldPos.MapId);
+            var firstSprite = _spriteContainer.Count;
             ProcessIconComponents(_appearanceSystem.GetTurfIcon((uint)tileRef.Tile.TypeId), worldPos.Position - Vector2.One, EntityUid.Invalid, false, false, ref tValue, _spriteContainer, seeVis, turfCoords: turfCoords, flick: flick);
+            if (!seeTurfs)
+                MarkShadowMasked(firstSprite);
         }
 
         // Visible entities
@@ -732,20 +762,24 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
                 // Things on tiles the eye can't see (out of sight or unlit) are hidden,
                 // unless the eye's sight flags let it see that kind of thing anywhere
-                if (!SightSeesEverywhere(entity, eye, sight)) {
+                var seenEverywhere = SightSeesEverywhere(entity, eye, sight);
+                if (!seenEverywhere) {
                     var tilePos = _mapSystem.WorldToTile(gridUid, grid, worldPos) - eyeTile.GridIndices + _interfaceManager.View.Center + 1;
                     if (tilePos.X < 0 || tilePos.Y < 0 || tilePos.X >= tiles.GetLength(0) || tilePos.Y >= tiles.GetLength(1))
                         continue;
 
                     var tile = tiles[tilePos.X, tilePos.Y];
-                    if (tile?.IsVisible is not true)
+                    if (tile == null || !IsTileDrawn(tile))
                         continue;
                 }
 
                 var flick = _appearanceSystem.GetMovableFlick(entity);
 
                 tValue = 0;
+                var firstSprite = _spriteContainer.Count;
                 ProcessIconComponents(sprite.Icon, worldPos - new Vector2(0.5f), entity, false, false, ref tValue, _spriteContainer, seeVis, flick: flick);
+                if (!seenEverywhere)
+                    MarkShadowMasked(firstSprite);
             }
         }
 

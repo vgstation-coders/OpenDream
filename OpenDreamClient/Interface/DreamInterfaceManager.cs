@@ -1,6 +1,7 @@
 ﻿using System.IO;
 using System.Text;
 using System.Globalization;
+using OpenDreamShared;
 using OpenDreamShared.Network.Messages;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamShared.Interface.Descriptors;
@@ -501,6 +502,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             case not null when fullCommand.StartsWith(".screenshot"):
                 string[] split = fullCommand.Split(" ");
                 SaveScreenshot(split.Length == 1 || split[1] != "auto");
+                break;
+
+            case not null when fullCommand.StartsWith(".pixel-shadows"):
+                // Not a BYOND command: lets the server turn OpenDream's per-pixel wall shadows on or off
+                string[] shadowArgs = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                bool enable = shadowArgs.Length < 2
+                    ? !_configurationManager.GetCVar(OpenDreamCVars.PixelShadows)
+                    : shadowArgs[1].ToLowerInvariant() is "on" or "1" or "true";
+                _configurationManager.SetCVar(OpenDreamCVars.PixelShadows, enable);
                 break;
 
             case not null when fullCommand.StartsWith(".configure"):

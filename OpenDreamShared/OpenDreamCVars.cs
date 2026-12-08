@@ -23,6 +23,16 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> SpoofIEUserAgent =
         CVarDef.Create("opendream.spoof_ie_user_agent", false, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Not BYOND behaviour: walls cast line-of-sight shadows pixel by pixel, so tiles behind a corner can be partly seen,
+    /// instead of every tile out of sight being hidden whole.
+    /// Servers turn it on per client with the ".pixel-shadows on|off" command
+    /// (e.g. winset(client, null, "command=\".pixel-shadows on\"")).
+    /// Not archived, so one server's choice doesn't carry over to the next server.
+    /// </summary>
+    public static readonly CVarDef<bool> PixelShadows =
+        CVarDef.Create("opendream.pixel_shadows", false, CVar.CLIENTONLY);
+
     public static readonly CVarDef<string> WorldParams =
         CVarDef.Create("opendream.world_params", string.Empty, CVar.SERVERONLY);
 
