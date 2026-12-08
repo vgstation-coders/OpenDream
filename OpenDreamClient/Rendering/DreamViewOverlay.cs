@@ -293,7 +293,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             current.ColorMatrixToApply = icon.Appearance.ColorMatrix;
             current.AlphaToApply = icon.Appearance.Alpha / 255.0f;
             current.TransformToApply = iconAppearanceTransformMatrix;
-            current.Plane = icon.Appearance.Plane;
+            //FLOAT_PLANE with no parent atom is plane 0, so FLOAT_PLANE+p is plane p
+            current.Plane = (icon.Appearance.Plane < -10000) ? icon.Appearance.Plane + 32767 : icon.Appearance.Plane;
             current.Layer = Math.Max(0, icon.Appearance.Layer); //float layers are invalid for icons with no parent
             current.MouseOpacity = icon.Appearance.MouseOpacity;
         }
@@ -525,7 +526,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             var renderTarget = _renderTargetPool.Rent(maptextSize);
 
-            _mapTextRenderer.RenderToTarget(handle, renderTarget, iconMetaData.Maptext);
+            _mapTextRenderer.RenderToTarget(handle, renderTarget, iconMetaData.Maptext, _interfaceManager.DefaultMap?.Style);
             _renderTargetPool.ReturnAtEndOfFrame(renderTarget);
             iconMetaData.TextureOverride = renderTarget.Texture;
         }

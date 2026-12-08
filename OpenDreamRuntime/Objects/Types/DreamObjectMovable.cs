@@ -1,3 +1,4 @@
+using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Procs;
 using OpenDreamRuntime.Rendering;
 using OpenDreamShared.Dream;
@@ -32,16 +33,18 @@ public class DreamObjectMovable : DreamObjectAtom {
             if(field == value)
                 return;
 
-            if(field is not null) {
-                field.DecRef();
-                field.RemoveOwner(this);
-            }
-
+            // Swap first: releasing the old particles can delete them, and their deletion sets this property again
+            var oldParticles = field;
             field = value;
 
             if(value is not null) {
                 value.AddOwner(this);
                 value.IncRef();
+            }
+
+            if(oldParticles is not null) {
+                oldParticles.RemoveOwner(this);
+                oldParticles.DecRef();
             }
         }
     }
@@ -98,7 +101,20 @@ public class DreamObjectMovable : DreamObjectAtom {
                 return true;
             case "bound_width":
             case "bound_height":
-                value = new(DreamManager.WorldInstance.IconSize); // TODO: Custom bounds support
+                // Defaults to the icon size. Only bounds(), obounds() and locs use custom bounds; movement doesn't.
+                if (base.TryGetVar(varName, out value) && !value.IsNull)
+                    return true;
+
+                value = new(DreamManager.WorldInstance.IconSize);
+                return true;
+            case "bound_x":
+            case "bound_y":
+            case "step_x":
+            case "step_y":
+                if (base.TryGetVar(varName, out value) && !value.IsNull)
+                    return true;
+
+                value = new(0);
                 return true;
             case "screen_loc":
                 value = (ScreenLoc != null) ? new(ScreenLoc) : DreamValue.Null;
@@ -108,9 +124,14 @@ public class DreamObjectMovable : DreamObjectAtom {
                 value = new(_contents);
                 return true;
             case "locs":
-                // TODO: Unimplemented; just returns a list containing src.loc
+                // The turfs our bounds cover, or just our loc when we aren't on the map
                 DreamList locs = ObjectTree.CreateList();
-                locs.Add(new(Loc));
+                if (DreamBounds.TryGetBox(this, DreamManager.WorldInstance.IconSize, out var box)) {
+                    foreach (var turf in DreamBounds.GetTurfs(DreamMapManager, DreamManager.WorldInstance.IconSize, box))
+                        locs.Add(new(turf));
+                } else if (Loc != null) {
+                    locs.Add(new(Loc));
+                }
 
                 value = new DreamValue(locs);
                 return true;

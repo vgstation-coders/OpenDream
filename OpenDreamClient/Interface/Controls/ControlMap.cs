@@ -21,6 +21,9 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
 
     private ControlDescriptorMap MapDescriptor => (ControlDescriptorMap)ElementDescriptor;
 
+    /// <summary>The map's style parameter: the CSS that classes in maptext refer to</summary>
+    public string Style => MapDescriptor.Style.Value;
+
     private ClientObjectReference? _atomUnderMouse;
 
     protected override void UpdateElementDescriptor() {

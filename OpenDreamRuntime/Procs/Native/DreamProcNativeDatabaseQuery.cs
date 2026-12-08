@@ -76,16 +76,20 @@ internal static class DreamProcNativeDatabaseQuery {
     }
 
     [DreamProc("Execute")]
-    [DreamProcParameter("database", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("database", Type = DreamValueTypeFlag.DreamObject | DreamValueTypeFlag.String | DreamValueTypeFlag.DreamResource)]
     public static DreamValue NativeProc_Execute(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         var query = (DreamObjectDatabaseQuery)src!;
+        var databaseArg = bundle.GetArgument(0, "database");
 
-        if (!bundle.GetArgument(0, "database").TryGetValueAsDreamObject(out DreamObjectDatabase? database))
-            return DreamValue.Null;
+        // Like BYOND, a database file's name can be given in place of a /database
+        if (databaseArg.TryGetValueAsDreamObject(out DreamObjectDatabase? database))
+            return new DreamValue(query.ExecuteCommand(database) ? 1 : 0);
+        if (databaseArg.TryGetValueAsString(out var filename))
+            return new DreamValue(query.ExecuteCommand(filename) ? 1 : 0);
+        if (databaseArg.TryGetValueAsDreamResource(out var resource) && resource.ResourcePath != null)
+            return new DreamValue(query.ExecuteCommand(resource.ResourcePath) ? 1 : 0);
 
-        query.ExecuteCommand(database);
-
-        return DreamValue.Null;
+        return new DreamValue(0);
     }
 
     [DreamProc("RowsAffected")]
@@ -99,9 +103,7 @@ internal static class DreamProcNativeDatabaseQuery {
     public static DreamValue NativeProc_NextRow(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         var query = (DreamObjectDatabaseQuery)src!;
 
-        query.NextRow();
-
-        return DreamValue.Null;
+        return new DreamValue(query.NextRow() ? 1 : 0);
     }
 
     [DreamProc("GetColumn")]

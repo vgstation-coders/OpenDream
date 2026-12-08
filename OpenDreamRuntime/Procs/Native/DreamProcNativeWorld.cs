@@ -10,6 +10,17 @@ using Robust.Server;
 namespace OpenDreamRuntime.Procs.Native;
 
 internal static class DreamProcNativeWorld {
+    /// <summary>
+    /// Values stored by SetConfig() in the "ban", "keyban", "ipban" and "admin" config sets.
+    /// BYOND keeps these in its own config files; here they last until the server shuts down.
+    /// </summary>
+    private static readonly Dictionary<string, Dictionary<string, string>> StoredConfigSets = new();
+
+    public static bool TryGetStoredConfig(string configSet, string param, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? value) {
+        value = null;
+        return StoredConfigSets.TryGetValue(configSet, out var set) && set.TryGetValue(param, out value);
+    }
+
     [DreamProc("Export")]
     [DreamProcParameter("Addr", Type = DreamValue.DreamValueTypeFlag.String)]
     [DreamProcParameter("File", Type = DreamValue.DreamValueTypeFlag.DreamObject)]
@@ -106,9 +117,22 @@ internal static class DreamProcNativeWorld {
             case "ban":
             case "keyban":
             case "ipban":
-            case "admin":
-                Logger.GetSawmill("opendream.world").Warning("Unsupported GetConfig config_set: " + configSet);
-                return new(bundle.ObjectTree.CreateList());
+            case "admin": {
+                StoredConfigSets.TryGetValue(configSet, out var set);
+
+                if (param.TryGetValueAsString(out var paramName)) {
+                    return (set != null && set.TryGetValue(paramName, out var value)) ? new DreamValue(value) : DreamValue.Null;
+                }
+
+                // No parameter gives a list of every parameter in the set
+                var list = bundle.ObjectTree.CreateList();
+                if (set != null) {
+                    foreach (var name in set.Keys)
+                        list.Add(new DreamValue(name));
+                }
+
+                return new(list);
+            }
             default:
                 throw new ArgumentException("Incorrect GetConfig config_set: " + configSet);
         }
@@ -189,9 +213,22 @@ internal static class DreamProcNativeWorld {
             case "ban":
             case "keyban":
             case "ipban":
-            case "admin":
-                Logger.GetSawmill("opendream.world").Warning("Unsupported SetConfig config_set: " + configSet);
+            case "admin": {
+                if (param == null)
+                    break;
+
+                if (!StoredConfigSets.TryGetValue(configSet, out var set)) {
+                    set = new();
+                    StoredConfigSets.Add(configSet, set);
+                }
+
+                // A null value removes the parameter
+                if (value.TryGetValueAsString(out var setValue))
+                    set[param] = setValue;
+                else
+                    set.Remove(param);
                 break;
+            }
             default:
                 throw new ArgumentException("Incorrect SetConfig config_set: " + configSet);
         }

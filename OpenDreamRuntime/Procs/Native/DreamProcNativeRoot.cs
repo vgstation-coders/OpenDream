@@ -154,6 +154,63 @@ internal static class DreamProcNativeRoot {
         }
     }
 
+    [DreamProc("bounds")]
+    [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject | DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Dist", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("y_offset", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("extra_width", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("extra_height", Type = DreamValueTypeFlag.Float)]
+    public static DreamValue NativeProc_bounds(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return new DreamValue(GetBounds(bundle, excludeRef: false));
+    }
+
+    [DreamProc("obounds")]
+    [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject | DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Dist", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("y_offset", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("extra_width", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("extra_height", Type = DreamValueTypeFlag.Float)]
+    public static DreamValue NativeProc_obounds(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return new DreamValue(GetBounds(bundle, excludeRef: true));
+    }
+
+    /// <summary>
+    /// bounds(Ref, Dist), bounds(Ref, x_offset, y_offset, extra_width, extra_height) or bounds(x, y, width, height, z)
+    /// </summary>
+    private static DreamList GetBounds(NativeProc.Bundle bundle, bool excludeRef) {
+        var iconSize = bundle.DreamManager.WorldInstance.IconSize;
+        var first = bundle.GetArgument(0, "Ref");
+        var second = bundle.GetArgument(1, "Dist");
+        var third = bundle.GetArgument(2, "y_offset");
+        var fourth = bundle.GetArgument(3, "extra_width");
+        var fifth = bundle.GetArgument(4, "extra_height");
+
+        DreamObjectAtom? reference = null;
+        DreamBounds.Box box;
+        if (first.TryGetValueAsFloat(out var x)) { // Absolute pixel coordinates, starting from 1
+            third.TryGetValueAsFloat(out var width);
+            fourth.TryGetValueAsFloat(out var height);
+            fifth.TryGetValueAsFloat(out var z);
+            second.TryGetValueAsFloat(out var y);
+            box = new DreamBounds.Box((int)x - 1, (int)y - 1, (int)width, (int)height, (int)z);
+        } else if (first.TryGetValueAsDreamObject<DreamObjectAtom>(out reference) && DreamBounds.TryGetBox(reference, iconSize, out box)) {
+            second.TryGetValueAsFloat(out var secondNum);
+            if (!third.IsNull || !fourth.IsNull || !fifth.IsNull) { // Offsets and extra size
+                third.TryGetValueAsFloat(out var yOffset);
+                fourth.TryGetValueAsFloat(out var extraWidth);
+                fifth.TryGetValueAsFloat(out var extraHeight);
+                box = box.Expand((int)secondNum, (int)yOffset, (int)extraWidth, (int)extraHeight);
+            } else { // A distance on every side
+                var dist = (int)secondNum;
+                box = box.Expand(-dist, -dist, dist * 2, dist * 2);
+            }
+        } else {
+            throw new DMException("invalid bounds");
+        }
+
+        return DreamBounds.GetOverlapping(bundle.ObjectTree, bundle.MapManager, iconSize, box, excludeRef ? reference : null);
+    }
+
     [DreamProc("bounds_dist")]
     [DreamProcParameter("Reference", Type = DreamValueTypeFlag.DreamObject)]
     [DreamProcParameter("Target", Type = DreamValueTypeFlag.DreamObject)]
@@ -322,13 +379,30 @@ internal static class DreamProcNativeRoot {
         if (!bundle.GetArgument(1, "Start").TryGetValueAsInteger(out int start)) //1-indexed
             return DreamValue.EmptyString;
 
-        if (end <= 0) end += text.Length + 1;
-        else if (end > text.Length + 1) end = text.Length + 1;
+        var (startIndex, length) = GetCopytextRange(text.Length, start, end);
+        return length == 0 ? DreamValue.EmptyString : new DreamValue(text.Substring(startIndex, length));
+    }
 
-        if (start == 0) return DreamValue.EmptyString;
-        else if (start < 0) start += text.Length + 1;
+    /// <summary>
+    /// Turns copytext()'s 1-indexed Start and End into a 0-indexed start and a length, like BYOND does:
+    /// negative positions count back from the end, positions past either end are clamped,
+    /// and an empty or backwards range gives a length of 0
+    /// </summary>
+    private static (int Start, int Length) GetCopytextRange(int textLength, int start, int end) {
+        if (start == 0)
+            return (0, 0);
+        if (start < 0)
+            start = Math.Max(start + textLength + 1, 1);
 
-        return new DreamValue(text.Substring(start - 1, end - start));
+        if (end <= 0)
+            end += textLength + 1;
+        else if (end > textLength + 1)
+            end = textLength + 1;
+
+        if (start > textLength || end <= start)
+            return (0, 0);
+
+        return (start - 1, end - start);
     }
 
     [DreamProc("copytext_char")]
@@ -345,16 +419,10 @@ internal static class DreamProcNativeRoot {
 
         StringInfo textElements = new StringInfo(text);
 
-        if (end <= 0) end += textElements.LengthInTextElements + 1;
-        else if (end > textElements.LengthInTextElements + 1) end = textElements.LengthInTextElements + 1;
-
-        if (start == 0) return DreamValue.EmptyString;
-        else if (start < 0) start += textElements.LengthInTextElements + 1;
-
-        if (start > textElements.LengthInTextElements)
-            return new(string.Empty);
-
-        return new DreamValue(textElements.SubstringByTextElements(start - 1, end - start));
+        var (startIndex, length) = GetCopytextRange(textElements.LengthInTextElements, start, end);
+        return length == 0
+            ? DreamValue.EmptyString
+            : new DreamValue(textElements.SubstringByTextElements(startIndex, length));
     }
 
     [DreamProc("CRASH")]
@@ -537,46 +605,46 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("Start", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
     [DreamProcParameter("End", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_findtext(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        // TODO This is for handling nulls, check if it works right for other bad types
-        int failCount = 0;
-        if (!bundle.GetArgument(0, "Haystack").TryGetValueAsString(out var text)) {
-            failCount++;
-        }
+        return FindText(bundle, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// findtext() and findtextEx() with BYOND's rules: a haystack or needle that isn't text (or a regex needle)
+    /// counts as "", a start or end at or below 0 counts back from the end, a range that is empty
+    /// or backwards finds nothing, and an empty needle is found at the start
+    /// </summary>
+    private static DreamValue FindText(NativeProc.Bundle bundle, StringComparison comparison) {
+        if (!bundle.GetArgument(0, "Haystack").TryGetValueAsString(out var text))
+            text = string.Empty;
 
         DreamValue needleArg = bundle.GetArgument(1, "Needle");
         DreamObjectRegex? regex = null;
-        if (!needleArg.TryGetValueAsString(out var needle)) {
-            if(!needleArg.TryGetValueAsDreamObject(out regex)) {
-                failCount++;
-            }
-        }
-
-        if (failCount > 0 || string.IsNullOrEmpty(text) || (string.IsNullOrEmpty(needle) && regex == null)) {
-            return new DreamValue(failCount == 2 ? 1 : 0);
-        }
+        if (!needleArg.TryGetValueAsString(out var needle) && !needleArg.TryGetValueAsDreamObject(out regex))
+            needle = string.Empty;
 
         int start = bundle.GetArgument(2, "Start").MustGetValueAsInteger(); //1-indexed
         int end = bundle.GetArgument(3, "End").MustGetValueAsInteger(); //1-indexed
 
-        if (start > text.Length || start == 0) return new DreamValue(0);
+        if (start <= 0)
+            start = Math.Max(text.Length + start + 1, 1);
+        if (start > text.Length + 1)
+            return new DreamValue(0);
 
-        if (start < 0) {
-            start = Math.Max(text.Length + start + 1, 1); //1-indexed
-        }
-
-        if (end < 0) {
-            end = text.Length + end + 1; //1-indexed
-        }
-
-        if (end == 0 || end > text.Length + 1) {
+        if (end <= 0)
+            end += text.Length + 1;
+        else if (end > text.Length + 1)
             end = text.Length + 1;
-        }
+        if (end < start)
+            return new DreamValue(0);
 
         if (regex is not null) {
             return regex.FindHelper(text, start - 1, end - start);
         }
 
-        int needleIndex = text.IndexOf(needle, start - 1, end - start, StringComparison.OrdinalIgnoreCase);
+        if (needle!.Length == 0)
+            return new DreamValue(start);
+
+        int needleIndex = text.IndexOf(needle, start - 1, end - start, comparison);
         return new DreamValue(needleIndex + 1); //1-indexed
     }
 
@@ -596,47 +664,7 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("Start", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
     [DreamProcParameter("End", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_findtextEx(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        // TODO This is for handling nulls, check if it works right for other bad types
-        int failCount = 0;
-        if (!bundle.GetArgument(0, "Haystack").TryGetValueAsString(out var text)) {
-            failCount++;
-        }
-
-        DreamValue needleArg = bundle.GetArgument(1, "Needle");
-        DreamObjectRegex? regex = null;
-        if (!needleArg.TryGetValueAsString(out var needle)) {
-            if (!needleArg.TryGetValueAsDreamObject(out regex)) {
-                failCount++;
-            }
-        }
-
-        if (failCount > 0 || string.IsNullOrEmpty(text) || (string.IsNullOrEmpty(needle) && regex == null)) {
-            return new DreamValue(failCount == 2 ? 1 : 0);
-        }
-
-        int start = bundle.GetArgument(2, "Start").MustGetValueAsInteger(); //1-indexed
-        int end = bundle.GetArgument(3, "End").MustGetValueAsInteger(); //1-indexed
-
-        if (start > text.Length || start == 0) return new DreamValue(0);
-
-        if (start < 0) {
-            start = Math.Max(text.Length + start + 1, 1); //1-indexed
-        }
-
-        if (end < 0) {
-            end = text.Length + end + 1; //1-indexed
-        }
-
-        if (end == 0 || end > text.Length + 1) {
-            end = text.Length + 1;
-        }
-
-        if (regex is not null) {
-            return regex.FindHelper(text, start - 1, end - start);
-        }
-
-        int needleIndex = text.IndexOf(needle, start - 1, end - start, StringComparison.InvariantCulture);
-        return new DreamValue(needleIndex + 1); //1-indexed
+        return FindText(bundle, StringComparison.InvariantCulture);
     }
 
     [DreamProc("findtextEx_char")]
@@ -3193,6 +3221,29 @@ internal static class DreamProcNativeRoot {
 
         bundle.WalkManager.StartWalkRand(refAtom, lag, speed);
 
+        return DreamValue.Null;
+    }
+
+    [DreamProc("walk_away")]
+    [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Trg", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Max", Type = DreamValueTypeFlag.Float, DefaultValue = 5)]
+    [DreamProcParameter("Lag", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("Speed", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    public static DreamValue NativeProc_walk_away(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Ref").TryGetValueAsDreamObject<DreamObjectMovable>(out var refAtom))
+            return DreamValue.Null;
+
+        if (!bundle.GetArgument(1, "Trg").TryGetValueAsDreamObject<DreamObjectAtom>(out var trgAtom)) {
+            bundle.WalkManager.StopWalks(refAtom);
+            return DreamValue.Null;
+        }
+
+        bundle.GetArgument(2, "Max").TryGetValueAsInteger(out var max);
+        bundle.GetArgument(3, "Lag").TryGetValueAsInteger(out var lag);
+        bundle.GetArgument(4, "Speed").TryGetValueAsInteger(out var speed);
+
+        bundle.WalkManager.StartWalkAway(refAtom, trgAtom, max, lag, speed);
         return DreamValue.Null;
     }
 

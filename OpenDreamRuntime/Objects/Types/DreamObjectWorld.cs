@@ -44,6 +44,22 @@ public sealed partial class DreamObjectWorld : DreamObject {
         set => _gameTiming.TickRate = (byte)value;
     }
 
+    // world.time accumulates tick_lag tick by tick, so changing tick_lag or fps mustn't rescale the time already passed.
+    // These hold world.time at the last change and the tick it happened on, counted from world start.
+    private double _timeBase;
+    private uint _timeBaseTick;
+
+    private uint TicksSinceStart => DreamManager.Initialized ? _gameTiming.CurTick.Value - DreamManager.InitializedTick.Value : 0;
+
+    /// <summary>world.time, in deciseconds</summary>
+    public double Time => _timeBase + (TicksSinceStart - _timeBaseTick) * TickLag;
+
+    /// <summary>Call before tick_lag or fps changes, to keep the time passed so far at the old tick_lag</summary>
+    private void RebaseTime() {
+        _timeBase = Time;
+        _timeBaseTick = TicksSinceStart;
+    }
+
     /// <summary> Determines whether we try to show IPv6 or IPv4 to the user during .address and .internet_address queries.</summary>
     private bool DisplayIPv6 {
         get {
@@ -157,11 +173,12 @@ public sealed partial class DreamObjectWorld : DreamObject {
                 return true;
 
             case "time":
-                value = new DreamValue((_gameTiming.CurTick.Value - DreamManager.InitializedTick.Value) * TickLag);
+                value = new DreamValue(Time);
                 return true;
 
             case "realtime":
-                value = new DreamValue((DateTime.Now - new DateTime(2000, 1, 1)).Milliseconds / 100);
+                // Deciseconds since 00:00 GMT, January 1st 2000
+                value = new DreamValue((float)((DateTime.UtcNow - new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds / 100));
                 return true;
 
             case "tick_usage":
@@ -334,6 +351,7 @@ public sealed partial class DreamObjectWorld : DreamObject {
         if (!fps.TryGetValueAsFloat(out var fpsValue))
             fpsValue = 10f;
 
+        RebaseTime();
         Fps = (int)Math.Round(fpsValue);
     }
 
@@ -341,6 +359,7 @@ public sealed partial class DreamObjectWorld : DreamObject {
         if (!value.TryGetValueAsFloat(out var tickLag))
             tickLag = 1; // An invalid tick_lag gets turned into 1
 
+        RebaseTime();
         TickLag = tickLag;
     }
 

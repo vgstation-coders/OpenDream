@@ -61,6 +61,8 @@ public sealed partial class EntryPoint : GameClient {
 
         _configurationManager.OverrideDefault(CVars.NetPredict, false);
         _configurationManager.OverrideDefault(CVars.ResAutoScaleEnabled, false); // Fixes weird scaling when sizing windows too small
+        // Robust's rich presence advertises SS14, and it logs connection errors whenever Discord's IPC is unresponsive
+        _configurationManager.OverrideDefault(CVars.DiscordEnabled, false);
 
         IoCManager.Resolve<DreamUserInterfaceStateManager>().Initialize();
 

@@ -156,6 +156,79 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
         return _cachedDMI;
     }
 
+    /// <summary>
+    /// Resize every frame to the given size when the icon is next generated
+    /// </summary>
+    public void Scale(int width, int height) {
+        Width = width;
+        Height = height;
+        _cachedDMI = null;
+    }
+
+    /// <summary>
+    /// Crop every frame to the box from (x1,y1) to (x2,y2), counted from 1 at the bottom left.
+    /// Parts of the box outside the icon become transparent, and the icon takes the box's size.
+    /// </summary>
+    public void Crop(int x1, int y1, int x2, int y2) {
+        if (x1 > x2) (x1, x2) = (x2, x1);
+        if (y1 > y2) (y1, y2) = (y2, y1);
+
+        int newWidth = x2 - x1 + 1, newHeight = y2 - y1 + 1;
+
+        // Bake the current states and operations, then cut every frame out of the result
+        var source = GenerateDMI();
+        var sourceImage = source.Texture;
+        int oldWidth = source.DMI.Width, oldHeight = source.DMI.Height;
+        int frameCount = source.DMI.States.Values.Sum(state => state.Directions.Values.Sum(frames => frames.Length));
+
+        var cropped = new Image<Rgba32>(Math.Max(frameCount, 1) * newWidth, newHeight);
+        var newStates = new Dictionary<string, IconState>(source.DMI.States.Count);
+        int frameIndex = 0;
+        foreach (var (stateName, state) in source.DMI.States) {
+            var newState = new IconState();
+
+            foreach (var (dir, frames) in state.Directions) {
+                var newFrames = new List<IconFrame>(frames.Length);
+
+                foreach (var frame in frames) {
+                    int destX = frameIndex * newWidth;
+                    for (int row = 0; row < newHeight; row++) {
+                        // Image rows go top to bottom, icon y goes bottom to top
+                        int sourceRow = oldHeight - (y1 - 1 + newHeight - row);
+                        if (sourceRow < 0 || sourceRow >= oldHeight)
+                            continue;
+
+                        for (int column = 0; column < newWidth; column++) {
+                            int sourceColumn = x1 - 1 + column;
+                            if (sourceColumn < 0 || sourceColumn >= oldWidth)
+                                continue;
+
+                            cropped[destX + column, row] = sourceImage[frame.X + sourceColumn, frame.Y + sourceRow];
+                        }
+                    }
+
+                    var newFrame = new ParsedDMIFrame { X = destX, Y = 0, Delay = frame.Delay };
+                    newFrames.Add(new IconFrame(cropped, newFrame, newWidth, newHeight));
+                    frameIndex++;
+                }
+
+                newState.Directions[dir] = newFrames;
+                newState.Frames = Math.Max(newState.Frames, newFrames.Count);
+            }
+
+            newStates.Add(stateName, newState);
+        }
+
+        States.Clear();
+        foreach (var (stateName, state) in newStates)
+            States.Add(stateName, state);
+
+        _operations.Clear(); // Already baked into the frames
+        Width = newWidth;
+        Height = newHeight;
+        _cachedDMI = null;
+    }
+
     public void ApplyOperation(IDreamIconOperation operation) {
         operation.OnApply(this);
 

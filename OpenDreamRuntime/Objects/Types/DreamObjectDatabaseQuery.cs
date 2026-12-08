@@ -8,6 +8,11 @@ public sealed class DreamObjectDatabaseQuery(DreamObjectDefinition objectDefinit
     private SqliteCommand? _command;
     private SqliteDataReader? _reader;
 
+    /// <summary>
+    /// The connection opened by Execute() when it's given a filename instead of a /database
+    /// </summary>
+    private SqliteConnection? _ownConnection;
+
     private string? _errorMessage;
     private int? _errorCode;
 
@@ -22,8 +27,9 @@ public sealed class DreamObjectDatabaseQuery(DreamObjectDefinition objectDefinit
     }
 
     protected override void HandleDeletion() {
-        ClearCommand();
         CloseReader();
+        ClearCommand();
+        CloseOwnConnection();
         base.HandleDeletion();
     }
 
@@ -34,6 +40,7 @@ public sealed class DreamObjectDatabaseQuery(DreamObjectDefinition objectDefinit
     /// <param name="command">The command text of the SQLite command, with placeholders denoted by '?'</param>
     /// <param name="values">The values to be substituted into the command</param>
     public void SetupCommand(string command, ReadOnlySpan<DreamValue> values) {
+        CloseReader();
         _command = new SqliteCommand(ParseCommandText(command));
 
         for (var i = 0; i < values.Length; i++) {
@@ -54,6 +61,11 @@ public sealed class DreamObjectDatabaseQuery(DreamObjectDefinition objectDefinit
 
                     break;
 
+                case DreamValue.DreamValueType.DreamObject when arg.IsNull:
+                    // Every placeholder needs a value, and null is SQL's NULL
+                    _command.Parameters.AddWithValue($"@{i}", DBNull.Value);
+                    break;
+
                 case DreamValue.DreamValueType.DreamResource:
                 case DreamValue.DreamValueType.DreamObject:
                 case DreamValue.DreamValueType.DreamType:
@@ -61,6 +73,7 @@ public sealed class DreamObjectDatabaseQuery(DreamObjectDefinition objectDefinit
                 case DreamValue.DreamValueType.Appearance:
                 default:
                     // TODO: support saving BLOBS for icons, if we really want to
+                    _command.Parameters.AddWithValue($"@{i}", arg.Stringify());
                     break;
             }
         }
@@ -126,28 +139,79 @@ public sealed class DreamObjectDatabaseQuery(DreamObjectDefinition objectDefinit
     /// Executes the currently held query against the SQLite database
     /// </summary>
     /// <param name="database">The <see cref="DreamObjectDatabase"/> that this query is being run against.</param>
-    public void ExecuteCommand(DreamObjectDatabase database) {
+    /// <returns>True if the query was executed without error</returns>
+    public bool ExecuteCommand(DreamObjectDatabase database) {
         if (!database.TryGetConnection(out var connection)) {
             throw new DMCrashRuntime("Bad database");
         }
 
-        if (_command == null) {
-            return;
-        }
+        CloseOwnConnection();
+        return ExecuteCommand(connection!, database);
+    }
 
-        _command.Connection = connection;
+    /// <summary>
+    /// Executes the currently held query against the SQLite database file at the given path
+    /// </summary>
+    /// <returns>True if the query was executed without error</returns>
+    public bool ExecuteCommand(string filename) {
+        CloseReader();
+        CloseOwnConnection();
 
+        _ownConnection = DreamObjectDatabase.CreateConnection(filename);
         try {
-            _reader = _command.ExecuteReader();
+            _ownConnection.Open();
         } catch (SqliteException exception) {
             _errorCode = exception.SqliteErrorCode;
             _errorMessage = exception.Message;
-            database.SetError(exception.SqliteErrorCode, exception.Message);
+            CloseOwnConnection();
+            return false;
+        }
+
+        return ExecuteCommand(_ownConnection, null);
+    }
+
+    private bool ExecuteCommand(SqliteConnection connection, DreamObjectDatabase? database) {
+        CloseReader();
+        if (_command == null) {
+            return false;
+        }
+
+        _command.Connection = connection;
+        _errorCode = null;
+        _errorMessage = null;
+
+        try {
+            _reader = _command.ExecuteReader();
+            return true;
+        } catch (SqliteException exception) {
+            _errorCode = exception.SqliteErrorCode;
+            _errorMessage = exception.Message;
+            database?.SetError(exception.SqliteErrorCode, exception.Message);
+            return false;
         }
     }
 
-    public void NextRow() {
-        _reader?.Read();
+    /// <returns>True if there was another row to move to</returns>
+    public bool NextRow() {
+        if (_reader == null)
+            return false;
+
+        try {
+            return _reader.Read();
+        } catch (SqliteException exception) {
+            _errorCode = exception.SqliteErrorCode;
+            _errorMessage = exception.Message;
+            return false;
+        }
+    }
+
+    private void CloseOwnConnection() {
+        if (_ownConnection == null)
+            return;
+
+        CloseReader();
+        _ownConnection.Dispose();
+        _ownConnection = null;
     }
 
     /// <summary>
@@ -208,6 +272,8 @@ public sealed class DreamObjectDatabaseQuery(DreamObjectDefinition objectDefinit
     /// <exception cref="ArgumentOutOfRangeException">Unsupported data type</exception>
     private static DreamValue GetDreamValueFromDbObject(object value) {
         return value switch {
+            DBNull => DreamValue.Null,
+            byte[] blob => new DreamValue(Encoding.UTF8.GetString(blob)),
             float floatValue => new DreamValue(floatValue),
             double doubleValue => new DreamValue(doubleValue),
             long longValue => new DreamValue(longValue),

@@ -45,10 +45,18 @@ public static class DllHelper {
             return true;
 
         // Simple load didn't pass, try next to dmb.
+        // Like BYOND, the platform's library extension may be left off the name.
         var root = resource.RootPath;
         var fullPath = Path.Combine(root, dllName);
+        if (!File.Exists(fullPath) && !Path.HasExtension(dllName)) {
+            var extension = OperatingSystem.IsWindows() ? ".dll" : OperatingSystem.IsMacOS() ? ".dylib" : ".so";
+            var withExtension = fullPath + extension;
+            if (File.Exists(withExtension))
+                fullPath = withExtension;
+        }
+
         if (!File.Exists(fullPath))
             throw new DllNotFoundException($"FFI: Unable to load {dllName}. File not found at {fullPath}");
-        return NativeLibrary.TryLoad(fullPath, out dll);
+        return NativeLibrary.TryLoad(Path.GetFullPath(fullPath), out dll);
     }
 }

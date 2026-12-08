@@ -48,6 +48,10 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
         return string.Empty;
     }
 
+    public string[] ExpandElementIds(string controlId) {
+        return [];
+    }
+
     public void OpenAlert(string title, string message, string button1, string? button2, string? button3, Action<DreamValueType, object?>? onClose) {
     }
 

@@ -21,7 +21,7 @@ public sealed class DreamObjectParticles : DreamObject {
     }
 
     protected override void HandleDeletion() {
-        foreach(var owner in _owners.Keys) {
+        foreach(var owner in new List<DreamObjectMovable>(_owners.Keys)) {
             if(owner.Particles != this)
                 // This should never happen, but leaving things in an invalid state would be even worse
                 RemoveOwner(owner);

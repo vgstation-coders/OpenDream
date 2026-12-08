@@ -119,6 +119,47 @@ public sealed partial class WalkManager {
     }
 
     /// <summary>
+    /// Walk away from the target until at least Max steps from it. The walk keeps going, and resumes if the target closes in.
+    /// </summary>
+    public void StartWalkAway(DreamObjectMovable movable, DreamObjectAtom target, int max, int lag, int speed) { // TODO: Implement speed. Speed=0 uses Ref.step_size
+        StopWalks(movable);
+
+        lag = Math.Max(lag, 1); // Minimum of 1 tick lag
+
+        CancellationTokenSource cancelSource = new();
+        _walkTasks[movable] = cancelSource;
+        movable.IncRef();
+
+        DreamThread.Run($"walk_away {movable}", async state => {
+            var moveProc = movable.GetProc("Move");
+
+            while (true) {
+                await _scheduler.CreateDelayTicks(lag);
+                if (cancelSource.IsCancellationRequested)
+                    break;
+                if (target.Deleted)
+                    continue;
+
+                var currentLoc = _atomManager.GetAtomPosition(movable);
+                var targetLoc = _atomManager.GetAtomPosition(target);
+                if (currentLoc.Z != targetLoc.Z)
+                    continue;
+                if (Math.Max(Math.Abs(currentLoc.X - targetLoc.X), Math.Abs(currentLoc.Y - targetLoc.Y)) >= max)
+                    continue;
+
+                AtomDirection dir = DreamProcNativeHelpers.GetDir(targetLoc, currentLoc);
+                if (dir == AtomDirection.None)
+                    continue;
+
+                DreamObjectTurf? newLoc = DreamProcNativeHelpers.GetStep(_atomManager, _dreamMapManager, movable, dir);
+                await state.CallNoWait(moveProc, movable, null, new(newLoc), new((int)dir));
+            }
+
+            return DreamValue.Null;
+        }).Dispose();
+    }
+
+    /// <summary>
     /// Walk towards the target with pathfinding taken into account
     /// </summary>
     public void StartWalkTo(DreamObjectMovable movable, DreamObjectAtom target, int min, int lag, int speed) { // TODO: Implement speed. Speed=0 uses Ref.step_size

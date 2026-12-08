@@ -332,6 +332,29 @@ public sealed partial class DreamConnection {
         return task;
     }
 
+    /// <summary>Ask the client for the size of some maptext, as "WIDTHxHEIGHT"</summary>
+    public Task<DreamValue> MeasureText(string text, int width) {
+        var task = MakePromptTask(out var promptId);
+        var msg = new MsgMeasureText {
+            PromptId = promptId,
+            Text = text,
+            Width = width
+        };
+
+        Session?.Channel.SendMessage(msg);
+        return task;
+    }
+
+    public void HandleMsgMeasureTextResponse(MsgMeasureTextResponse message) {
+        if (!_promptEvents.TryGetValue(message.PromptId, out var promptEvent)) {
+            _sawmill.Warning($"{message.MsgChannel}: Received MsgMeasureTextResponse for prompt {message.PromptId} which does not exist.");
+            return;
+        }
+
+        promptEvent.Invoke(new DreamValue($"{message.Width}x{message.Height}"));
+        _promptEvents.Remove(message.PromptId);
+    }
+
     public Task<DreamValue> SoundQuery() {
         var task = MakePromptTask(out var promptId);
         var msg = new MsgSoundQuery {

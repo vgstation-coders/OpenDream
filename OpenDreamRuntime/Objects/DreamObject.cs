@@ -467,6 +467,17 @@ public class DreamObject {
         throw new InvalidOperationException($"Cannot append {b} to {this}");
     }
 
+    /// <summary>
+    /// += on a datum with an operator+= or operator+ overload. Like BYOND, operator+= is preferred,
+    /// and either result is assigned to the var by the caller.
+    /// </summary>
+    public bool TryOperatorAppendOverload(DreamValue b, DMProcState state, [MustDisposeResource] out DreamValue result) {
+        if (TryExecuteOperatorOverload(state, "operator+=", new DreamProcArguments(b), out result, dotIsSrc: true))
+            return true;
+
+        return TryExecuteOperatorOverload(state, "operator+", new DreamProcArguments(b), out result);
+    }
+
     // -
     [MustDisposeResource]
     public virtual DreamValue OperatorSubtract(DreamValue b, DMProcState state) {
@@ -482,6 +493,17 @@ public class DreamObject {
         throw new InvalidOperationException($"Cannot remove {b} from {this}");
     }
 
+    /// <summary>
+    /// -= on a datum with an operator-= or operator- overload. Like BYOND, operator-= is preferred,
+    /// and either result is assigned to the var by the caller.
+    /// </summary>
+    public bool TryOperatorRemoveOverload(DreamValue b, DMProcState state, [MustDisposeResource] out DreamValue result) {
+        if (TryExecuteOperatorOverload(state, "operator-=", new DreamProcArguments(b), out result, dotIsSrc: true))
+            return true;
+
+        return TryExecuteOperatorOverload(state, "operator-", new DreamProcArguments(b), out result);
+    }
+
     // *
     [MustDisposeResource]
     public virtual DreamValue OperatorMultiply(DreamValue b, DMProcState state) {
@@ -495,7 +517,7 @@ public class DreamObject {
     [MustDisposeResource]
     public virtual DreamValue OperatorMultiplyRef(DreamValue b, DMProcState state) {
         var args = new DreamProcArguments(b);
-        if (TryExecuteOperatorOverload(state, "operator*=", args, out var result))
+        if (TryExecuteOperatorOverload(state, "operator*=", args, out var result, dotIsSrc: true))
             return result;
 
         return OperatorMultiply(b, state);
@@ -514,7 +536,7 @@ public class DreamObject {
     [MustDisposeResource]
     public virtual DreamValue OperatorDivideRef(DreamValue b, DMProcState state) {
         var args = new DreamProcArguments(b);
-        if (TryExecuteOperatorOverload(state, "operator/=", args, out var result))
+        if (TryExecuteOperatorOverload(state, "operator/=", args, out var result, dotIsSrc: true))
             return result;
 
         return OperatorDivide(b, state);
@@ -532,7 +554,7 @@ public class DreamObject {
     // |=
     [MustDisposeResource]
     public virtual DreamValue OperatorCombine(DreamValue b, DMProcState state) {
-        if (TryExecuteOperatorOverload(state, "operator|=", new(b), out var result))
+        if (TryExecuteOperatorOverload(state, "operator|=", new(b), out var result, dotIsSrc: true))
             return result;
 
         return OperatorOr(b, state);
@@ -550,7 +572,7 @@ public class DreamObject {
     // &=
     [MustDisposeResource]
     public virtual DreamValue OperatorMask(DreamValue b, DMProcState state) {
-        if (TryExecuteOperatorOverload(state, "operator&=", new(b), out var result))
+        if (TryExecuteOperatorOverload(state, "operator&=", new(b), out var result, dotIsSrc: true))
             return result;
 
         return OperatorAnd(b, state);
@@ -604,7 +626,8 @@ public class DreamObject {
         ProcState parentState,
         string operatorName,
         [HandlesResourceDisposal] DreamProcArguments arguments,
-        [MustDisposeResource] out DreamValue procResult) {
+        [MustDisposeResource] out DreamValue procResult,
+        bool dotIsSrc = false) {
         if (!TryGetProc(operatorName, out var proc)) {
             arguments.Dispose();
             procResult = default;
@@ -614,6 +637,12 @@ public class DreamObject {
         var thread = parentState.Thread;
         var operatorProcState = proc.CreateState(thread, this, parentState.Usr, arguments);
         operatorProcState.WaitFor = false;
+
+        // In BYOND, "." starts as src in assignment operator overloads (operator+= and the like),
+        // and the proc's return value is what gets assigned to the var
+        if (dotIsSrc && operatorProcState is DMProcState dmProcState)
+            dmProcState.SetReturn(new DreamValue(this));
+
         thread.PushProcState(operatorProcState);
         procResult = thread.ReentrantResume(parentState, out var resultStatus);
 

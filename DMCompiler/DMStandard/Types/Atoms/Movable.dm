@@ -2,7 +2,7 @@
 	var/screen_loc
 
 	var/animate_movement = FORWARD_STEPS as opendream_unimplemented
-	var/list/locs = null as opendream_unimplemented
+	var/list/locs = null
 	var/glide_size = 0
 	var/step_size as opendream_unimplemented
 	var/tmp/bound_x as opendream_unimplemented
@@ -44,12 +44,19 @@
 		var/loc_entered = NewLoc.Enter(src, loc)
 		var/area_entered = !consider_area || isnull(newarea) || newarea.Enter(src, loc)
 		if (!loc_entered || !area_entered)
-			if (!area_entered)
-				src.Bump(newarea)
 			if (!loc_entered)
-				for (var/atom/content in NewLoc.contents)
-					src.Bump(content)
-					
+				// Like BYOND, bump one obstacle chosen by density alone: a dense NewLoc,
+				// else the first dense movable in it, else NewLoc itself
+				var/atom/obstacle = NewLoc
+				if (!NewLoc.density)
+					for (var/atom/movable/content in NewLoc)
+						if (content != src && content.density)
+							obstacle = content
+							break
+				src.Bump(obstacle)
+			else
+				src.Bump(newarea)
+
 			return FALSE
 		else
 			var/atom/oldloc = loc

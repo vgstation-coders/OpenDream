@@ -37,9 +37,35 @@ public sealed class DMFLexer(string source) {
     /// </summary>
     private bool _parsingAttributeName = true;
 
+    /// <summary>
+    /// Whether we're inside the statements of a "condition ? true : false" winset
+    /// </summary>
+    private bool _inTernary;
+
+    private TokenType _lastTokenType = TokenType.Newline;
+
     private bool AtEndOfSource => _currentSourceIndex >= source.Length;
 
     public Token NextToken() {
+        var token = LexToken();
+
+        switch (token.Type) {
+            case TokenType.Ternary:
+                _inTernary = true;
+                break;
+            case TokenType.Colon:
+            case TokenType.Newline:
+            case TokenType.Semicolon:
+            case TokenType.EndOfFile:
+                _inTernary = false;
+                break;
+        }
+
+        _lastTokenType = token.Type;
+        return token;
+    }
+
+    private Token LexToken() {
         char c = GetCurrent();
 
         while (c is ' ' or '\r' or '\t') // Skip these
@@ -75,17 +101,23 @@ public sealed class DMFLexer(string source) {
 
                         switch (GetCurrent()) {
                             case '"':
+                            case '\'':
                             case '\\': textBuilder.Append(GetCurrent()); break;
                             case 't': textBuilder.Append('\t'); break;
                             case 'n': textBuilder.Append('\n'); break;
-                            default: throw new Exception($"Invalid escape sequence '\\{GetCurrent()}'");
+                            case '\0' when AtEndOfSource: textBuilder.Append('\\'); break;
+                            default: // Not an escape code, so keep the backslash
+                                textBuilder.Append('\\');
+                                textBuilder.Append(GetCurrent());
+                                break;
                         }
                     } else {
                         textBuilder.Append(GetCurrent());
                     }
                 }
 
-                if (GetCurrent() != c) throw new Exception($"Expected '{c}' got '{GetCurrent()}'");
+                // Like BYOND, a string left open runs to the end of the text
+                if (GetCurrent() != c && !AtEndOfSource) throw new Exception($"Expected '{c}' got '{GetCurrent()}'");
                 textBuilder.Append(c);
                 Advance();
 
@@ -99,7 +131,8 @@ public sealed class DMFLexer(string source) {
                 return new(TokenType.Ternary, c);
             }
             // If _parsingAttributeName is true, we're parsing ":[type].whatever"
-            case ':' when _parsingAttributeName == false: {
+            // unless the colon follows a value in a ternary, where it starts the false statements
+            case ':' when _parsingAttributeName == false || (_inTernary && _lastTokenType == TokenType.Value): {
                 Advance();
                 return new(TokenType.Colon, c);
             }

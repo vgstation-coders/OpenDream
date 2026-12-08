@@ -21,6 +21,15 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
         return ObjectDefinition.Type;
     }
 
+    /// <summary>
+    /// Drops the cached filters list, whose filter objects mirror the appearance's filters,
+    /// for when this atom gets a fresh appearance without them (a turf changing type, as in BYOND)
+    /// </summary>
+    protected void ResetFilters() {
+        _filters?.DecRef();
+        _filters = null;
+    }
+
     protected override void HandleDeletion() {
         _overlays?.DecRef();
         _underlays?.DecRef();

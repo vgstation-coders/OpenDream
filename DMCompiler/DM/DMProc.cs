@@ -308,8 +308,6 @@ internal sealed class DMProc {
                         VerbSrc = VerbSrcEnum.InUsr;
                     }  else if (deref == "loc") {
                         VerbSrc = VerbSrcEnum.UsrLoc;
-                        _compiler.UnimplementedWarning(statementSet.Location,
-                            "'set src = usr.loc' is unimplemented");
                     } else if (deref == "group") {
                         VerbSrc = VerbSrcEnum.UsrGroup;
                         _compiler.UnimplementedWarning(statementSet.Location,
@@ -623,6 +621,11 @@ internal sealed class DMProc {
 
     public void PushReferenceValue(DMReference reference) {
         WriteOpcode(DreamProcOpcode.PushReferenceValue);
+        WriteReference(reference);
+    }
+
+    public void CreatePointer(DMReference reference) {
+        WriteOpcode(DreamProcOpcode.CreatePointer);
         WriteReference(reference);
     }
 

@@ -21,49 +21,203 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
 
     private readonly Color _defaultColor = Color.White;
 
+    // The map style the cached stylesheet was read from
+    private string? _styleSheetCss;
+    private StyleSheet? _styleSheet;
+
+    // Reused by every render
+    private readonly List<Glyph> _glyphs = new();
+    private readonly List<Line> _lines = new();
+    private readonly Stack<TextStyle> _styleStack = new();
+
+    /// <summary>The CSS of the tags around a glyph that isn't a font or color</summary>
+    private readonly record struct TextStyle(string? Align, int OutlineWidth, Color OutlineColor);
+
+    private readonly record struct Glyph(Rune Rune, Font Font, Color Color, TextStyle Style, int Line, float X, float OffsetY);
+
+    private readonly record struct Line(bool HasGlyph, string? Align, float Width);
+
+    /// <summary>
+    /// The size maptext takes up when drawn, for client.MeasureText()
+    /// </summary>
+    /// <param name="maxWidth">Width to wrap the text at, or 0 for no wrapping</param>
+    public (int Width, int Height) Measure(string maptext, int maxWidth) {
+        var message = new FormattedMessage();
+        HtmlParser.Parse(StringFormatDecoder.RemoveFormatting(maptext), message);
+
+        var (height, lineBreaks) = ProcessWordWrap(message, maxWidth > 0 ? maxWidth : float.PositiveInfinity);
+
+        // The width is the widest line, walking the runes the same way RenderToTarget() does
+        var context = new MarkupDrawingContext();
+        context.Font.Push(_defaultFont);
+        float lineWidth = 0, widest = 0;
+        int lineBreakIndex = 0, globalBreakCounter = 0;
+        foreach (var node in message) {
+            var text = ProcessNode(node, context);
+            if (!context.Font.TryPeek(out var font))
+                font = _defaultFont;
+
+            foreach (var rune in text.EnumerateRunes()) {
+                if (lineBreakIndex < lineBreaks.Count && lineBreaks[lineBreakIndex] == globalBreakCounter) {
+                    widest = Math.Max(widest, lineWidth);
+                    lineWidth = 0;
+                    lineBreakIndex += 1;
+                }
+
+                if (font.TryGetCharMetrics(rune, Scale, out var metrics))
+                    lineWidth += metrics.Advance;
+
+                globalBreakCounter += 1;
+            }
+        }
+
+        widest = Math.Max(widest, lineWidth);
+        if (maxWidth > 0)
+            widest = Math.Min(widest, maxWidth);
+
+        return ((int)MathF.Ceiling(widest), height);
+    }
+
     // TODO: This is probably unoptimal and could cache a lot of things between frames
-    public void RenderToTarget(DrawingHandleWorld handle, IRenderTexture texture, string maptext) {
+    /// <param name="styleSheetCss">The map control's style parameter, which the maptext's classes refer to</param>
+    public void RenderToTarget(DrawingHandleWorld handle, IRenderTexture texture, string maptext, string? styleSheetCss = null) {
         handle.RenderInRenderTarget(texture, () => {
             handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(texture.Size, Vector2.Zero));
 
             var message = new FormattedMessage();
-            HtmlParser.Parse(StringFormatDecoder.RemoveFormatting(maptext), message);
+            HtmlParser.Parse(StringFormatDecoder.RemoveFormatting(maptext), message, GetStyleSheet(styleSheetCss));
 
             var (height, lineBreaks) = ProcessWordWrap(message, texture.Size.X);
             var lineHeight = _defaultFont.GetLineHeight(Scale);
-            var context = new MarkupDrawingContext();
-            context.Color.Push(_defaultColor);
-            context.Font.Push(_defaultFont);
+            LayOut(message, lineBreaks);
 
-            var baseLine = new Vector2(0, height - lineHeight);
-            var lineBreakIndex = 0;
-            var globalBreakCounter = 0;
+            // Every outline goes under all of the text, so one glyph's outline never covers the next glyph
+            foreach (var glyph in _glyphs) {
+                var outlineWidth = glyph.Style.OutlineWidth;
+                if (outlineWidth <= 0)
+                    continue;
 
-            foreach (var node in message) {
-                var text = ProcessNode(node, context);
-                if (!context.Color.TryPeek(out var color))
-                    color = _defaultColor;
-                if (!context.Font.TryPeek(out var font))
-                    font = _defaultFont;
-
-                foreach (var rune in text.EnumerateRunes()) {
-                    if (lineBreakIndex < lineBreaks.Count && lineBreaks[lineBreakIndex] == globalBreakCounter) {
-                        baseLine = new(0, baseLine.Y - lineHeight);
-                        lineBreakIndex += 1;
+                var position = GlyphPosition(glyph, texture.Size.X, height, lineHeight);
+                for (var x = -outlineWidth; x <= outlineWidth; x++) {
+                    for (var y = -outlineWidth; y <= outlineWidth; y++) {
+                        if (x != 0 || y != 0)
+                            glyph.Font.DrawChar(handle, glyph.Rune, position + new Vector2(x, y), Scale, glyph.Style.OutlineColor);
                     }
-
-                    var metric = font.GetCharMetrics(rune, Scale);
-                    Vector2 mod = new Vector2(0);
-                    if (metric.HasValue)
-                        mod.Y += metric.Value.BearingY - (metric.Value.Height - metric.Value.BearingY);
-
-                    var advance = font.DrawChar(handle, rune, baseLine + mod, Scale, color);
-                    baseLine.X += advance;
-
-                    globalBreakCounter += 1;
                 }
             }
+
+            foreach (var glyph in _glyphs)
+                glyph.Font.DrawChar(handle, glyph.Rune, GlyphPosition(glyph, texture.Size.X, height, lineHeight), Scale, glyph.Color);
         }, Color.Transparent);
+    }
+
+    /// <summary>
+    /// Places every glyph on its line, and finds each line's width and alignment, which is the text-align in effect at its first glyph
+    /// </summary>
+    private void LayOut(FormattedMessage message, List<int> lineBreaks) {
+        _glyphs.Clear();
+        _lines.Clear();
+        _styleStack.Clear();
+        _lines.Add(new Line());
+
+        var context = new MarkupDrawingContext();
+        context.Color.Push(_defaultColor);
+        context.Font.Push(_defaultFont);
+
+        var style = new TextStyle(null, 0, Color.Black);
+        var lineIndex = 0;
+        var lineBreakIndex = 0;
+        var globalBreakCounter = 0;
+        var x = 0f;
+
+        foreach (var node in message) {
+            // Every tag gets a closing node, even a self-closing one, so this stack stays balanced
+            if (node.Name != null) {
+                if (node.Closing) {
+                    if (_styleStack.TryPop(out var outerStyle))
+                        style = outerStyle;
+                } else {
+                    _styleStack.Push(style);
+                    style = ApplyNodeStyle(node, style);
+                }
+            }
+
+            var text = ProcessNode(node, context);
+            if (!context.Color.TryPeek(out var color))
+                color = _defaultColor;
+            if (!context.Font.TryPeek(out var font))
+                font = _defaultFont;
+
+            foreach (var rune in text.EnumerateRunes()) {
+                while (lineBreakIndex < lineBreaks.Count && lineBreaks[lineBreakIndex] == globalBreakCounter) {
+                    _lines.Add(new Line());
+                    lineIndex += 1;
+                    lineBreakIndex += 1;
+                    x = 0;
+                }
+
+                globalBreakCounter += 1;
+                if (rune == new Rune('\n'))
+                    continue;
+
+                var line = _lines[lineIndex];
+                if (!line.HasGlyph)
+                    line = line with { HasGlyph = true, Align = style.Align };
+
+                var offsetY = 0f;
+                var advance = 0f;
+                if (font.TryGetCharMetrics(rune, Scale, out var metrics)) {
+                    offsetY = metrics.BearingY - (metrics.Height - metrics.BearingY);
+                    advance = metrics.Advance;
+                }
+
+                _glyphs.Add(new Glyph(rune, font, color, style, lineIndex, x, offsetY));
+                x += advance;
+
+                // Trailing spaces don't count toward the width a line is aligned by
+                if (!Rune.IsWhiteSpace(rune))
+                    line = line with { Width = x };
+
+                _lines[lineIndex] = line;
+            }
+        }
+    }
+
+    private Vector2 GlyphPosition(in Glyph glyph, int boxWidth, int height, int lineHeight) {
+        var line = _lines[glyph.Line];
+        var offsetX = line.Align switch {
+            "center" => MathF.Floor((boxWidth - line.Width) / 2),
+            "right" => MathF.Floor(boxWidth - line.Width),
+            _ => 0f
+        };
+
+        // Y points up here, so a line's baseline sits its font's descent above the line's bottom, or the last line's descenders get cut off
+        var baseline = height - lineHeight * (glyph.Line + 1) + _defaultFont.GetDescent(Scale);
+        return new Vector2(glyph.X + Math.Max(offsetX, 0f), baseline + glyph.OffsetY);
+    }
+
+    private static TextStyle ApplyNodeStyle(MarkupNode node, TextStyle style) {
+        if (node.Attributes.TryGetValue("align", out var align) && align.StringValue != null)
+            style = style with { Align = align.StringValue };
+
+        if (node.Attributes.TryGetValue("outline-width", out var outlineWidth) && outlineWidth.LongValue is { } width) {
+            node.Attributes.TryGetValue("outline-color", out var outlineColor);
+            style = style with { OutlineWidth = (int)width, OutlineColor = outlineColor.ColorValue ?? Color.Black };
+        }
+
+        return style;
+    }
+
+    private StyleSheet? GetStyleSheet(string? css) {
+        if (string.IsNullOrWhiteSpace(css))
+            return null;
+
+        if (css != _styleSheetCss) {
+            _styleSheet = new StyleSheet(css);
+            _styleSheetCss = css;
+        }
+
+        return _styleSheet;
     }
 
     private string ProcessNode(MarkupNode node, MarkupDrawingContext context) {
@@ -72,7 +226,8 @@ public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManag
             return node.Value.StringValue ?? "";
 
         //Skip the node if there is no markup tag for it.
-        if (!tagManager.TryGetMarkupTag(node.Name, null, out var tag))
+        //Look up handlers, not only legacy IMarkupTags, or OpenDream's own tags (font, span) are skipped.
+        if (!tagManager.TryGetMarkupTagHandler(node.Name, null, out var tag))
             return "";
 
         if (!node.Closing) {
