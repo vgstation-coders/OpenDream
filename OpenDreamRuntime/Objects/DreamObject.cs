@@ -281,10 +281,12 @@ public class DreamObject {
     public void SetVariableValue(string name, DreamValue value) {
         DebugTools.Assert(!Deleted, "Cannot call SetVariableValue() on a deleted object");
 
-        Variables ??= new(4);
+        Variables ??= new(ObjectDefinition.InstanceVariablesCapacity);
         value.IncRef();
         if (Variables.TryGetValue(name, out var oldValue))
             oldValue.DecRef();
+        else if (Variables.Count >= ObjectDefinition.InstanceVariablesCapacity)
+            ObjectDefinition.InstanceVariablesCapacity = Variables.Count + 1;
         Variables[name] = value;
     }
 
@@ -312,7 +314,7 @@ public class DreamObject {
             return;
         }
 
-        var thread = new DreamThread("new " + ObjectDefinition.Type);
+        var thread = new DreamThread(ObjectDefinition);
         var procState = InitProc(thread, null, creationArguments);
 
         thread.PushProcState(procState);

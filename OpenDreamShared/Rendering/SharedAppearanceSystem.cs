@@ -20,10 +20,17 @@ public abstract class SharedAppearanceSystem : EntitySystem {
     }
 
     [Serializable, NetSerializable]
-    public sealed class AnimationEvent(NetEntity entity, uint targetAppearanceId, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, uint? turfId)
+    public sealed class AnimationEvent(NetEntity entity, uint targetAppearanceId, uint? startAppearanceId, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, uint? turfId)
         : EntityEventArgs {
         public NetEntity Entity = entity;
         public uint TargetAppearanceId = targetAppearanceId;
+
+        /// <summary>
+        /// The appearance the server animated from. The client may have been sent the end appearance already,
+        /// like an image created and animated in the same tick, and needs this to show the transition.
+        /// </summary>
+        public uint? StartAppearanceId = startAppearanceId;
+
         public TimeSpan Duration = duration;
         public AnimationEasing Easing = easing;
         public int Loop = loop;

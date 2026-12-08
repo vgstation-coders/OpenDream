@@ -959,8 +959,8 @@ internal static class DreamProcNativeRoot {
     [DreamProc("hearers")]
     [DreamProcParameter("Depth", Type = DreamValueTypeFlag.Float)]
     [DreamProcParameter("Center", Type = DreamValueTypeFlag.DreamObject)]
-    public static DreamValue NativeProc_hearers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) { //TODO: Change depending on center
-        return DreamProcNativeHelpers.HandleViewersHearers(bundle, usr, true);
+    public static DreamValue NativeProc_hearers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return DreamProcNativeHelpers.HandleViewersHearers(bundle, usr, ignoreLight: true, excludeCenter: false);
     }
 
     [DreamProc("html_decode")]
@@ -1846,8 +1846,8 @@ internal static class DreamProcNativeRoot {
     [DreamProc("ohearers")]
     [DreamProcParameter("Depth", Type = DreamValueTypeFlag.Float)]
     [DreamProcParameter("Center", Type = DreamValueTypeFlag.DreamObject)]
-    public static DreamValue NativeProc_ohearers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) { //TODO: Change depending on center
-        return DreamProcNativeHelpers.HandleOviewersOhearers(bundle, usr, true);
+    public static DreamValue NativeProc_ohearers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return DreamProcNativeHelpers.HandleViewersHearers(bundle, usr, ignoreLight: true, excludeCenter: true);
     }
 
     [DreamProc("orange")]
@@ -1865,38 +1865,14 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("Dist", Type = DreamValueTypeFlag.Float, DefaultValue = 5)]
     [DreamProcParameter("Center", Type = DreamValueTypeFlag.DreamObject)]
     public static DreamValue NativeProc_oview(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        DreamList view = bundle.ObjectTree.CreateList();
-
-        (DreamObjectAtom? center, ViewRange range) = DreamProcNativeHelpers.ResolveViewArguments(bundle.DreamManager, usr as DreamObjectAtom, bundle.Arguments);
-        if (center is null)
-            return new(view);
-
-        var eyePos = bundle.AtomManager.GetAtomPosition(center);
-        var viewData = DreamProcNativeHelpers.CollectViewData(bundle.AtomManager, bundle.MapManager, eyePos, range);
-
-        ViewAlgorithm.CalculateVisibility(viewData);
-
-        var mapManager = bundle.MapManager;
-        foreach (var tile in DreamProcNativeHelpers.MakeViewSpiral(viewData, false)) {
-            if (tile == null || tile.IsVisible == false)
-                continue;
-            if (!mapManager.TryGetCellAt((eyePos.X + tile.DeltaX, eyePos.Y + tile.DeltaY), eyePos.Z, out var cell))
-                continue;
-
-            view.Add(new(cell.Turf));
-            foreach (var movable in cell.Movables) {
-                view.Add(new(movable));
-            }
-        }
-
-        return new DreamValue(view);
+        return new(DreamProcNativeHelpers.HandleView(bundle, usr, excludeCenter: true));
     }
 
     [DreamProc("oviewers")]
     [DreamProcParameter("Depth", Type = DreamValueTypeFlag.Float)]
     [DreamProcParameter("Center", Type = DreamValueTypeFlag.DreamObject)]
-    public static DreamValue NativeProc_oviewers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) { //TODO: Change depending on center
-        return DreamProcNativeHelpers.HandleOviewersOhearers(bundle, usr, false);
+    public static DreamValue NativeProc_oviewers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return DreamProcNativeHelpers.HandleViewersHearers(bundle, usr, ignoreLight: false, excludeCenter: true);
     }
 
     private static string List2Params(IDreamList list) {
@@ -3142,47 +3118,15 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("Dist", Type = DreamValueTypeFlag.Float, DefaultValue = 5)]
     [DreamProcParameter("Center", Type = DreamValueTypeFlag.DreamObject)]
     public static DreamValue NativeProc_view(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        DreamList view = bundle.ObjectTree.CreateList();
-
-        (DreamObjectAtom? center, ViewRange range) = DreamProcNativeHelpers.ResolveViewArguments(bundle.DreamManager, usr as DreamObjectAtom, bundle.Arguments);
-        if (center is null)
-            return new(view);
-
-        if (center.TryGetVariable("contents", out var centerContents) && centerContents.TryGetValueAsDreamList(out var centerContentsList)) {
-            foreach (var item in centerContentsList.Enumerate()) {
-                view.Add(item);
-            }
-        }
-
-        centerContents.Dispose();
-
         // Center gets included during the walk through the tiles
-
-        var eyePos = bundle.AtomManager.GetAtomPosition(center);
-        var viewData = DreamProcNativeHelpers.CollectViewData(bundle.AtomManager, bundle.MapManager, eyePos, range);
-
-        ViewAlgorithm.CalculateVisibility(viewData);
-
-        foreach (var tile in DreamProcNativeHelpers.MakeViewSpiral(viewData, true)) {
-            if (tile == null || tile.IsVisible == false)
-                continue;
-            if (!bundle.MapManager.TryGetCellAt((eyePos.X + tile.DeltaX, eyePos.Y + tile.DeltaY), eyePos.Z, out var cell))
-                continue;
-
-            view.Add(new(cell.Turf));
-            foreach (var movable in cell.Movables) {
-                view.Add(new(movable));
-            }
-        }
-
-        return new DreamValue(view);
+        return new(DreamProcNativeHelpers.HandleView(bundle, usr, excludeCenter: false));
     }
 
     [DreamProc("viewers")]
     [DreamProcParameter("Depth", Type = DreamValueTypeFlag.Float)]
     [DreamProcParameter("Center", Type = DreamValueTypeFlag.DreamObject)]
-    public static DreamValue NativeProc_viewers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) { //TODO: Change depending on center
-        return DreamProcNativeHelpers.HandleViewersHearers(bundle, usr, false);
+    public static DreamValue NativeProc_viewers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return DreamProcNativeHelpers.HandleViewersHearers(bundle, usr, ignoreLight: false, excludeCenter: false);
     }
 
     [DreamProc("walk")]

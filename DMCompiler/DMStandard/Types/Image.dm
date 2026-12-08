@@ -16,7 +16,7 @@
 	var/invisibility as opendream_unimplemented
 	var/list/filters = list()
 	var/layer = FLOAT_LAYER
-	var/luminosity = 0 as opendream_unimplemented
+	var/luminosity = 0
 	var/maptext = null
 	var/maptext_width = 32
 	var/maptext_height = 32

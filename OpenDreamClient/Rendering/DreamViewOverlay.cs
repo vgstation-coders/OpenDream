@@ -13,7 +13,7 @@ using Robust.Shared.Map.Components;
 using Robust.Shared.Profiling;
 using Matrix3x2 = System.Numerics.Matrix3x2;
 using Robust.Client.ResourceManagement;
-using Robust.Client.UserInterface.RichText;
+using Robust.Shared.Configuration;
 using Robust.Shared.Enums;
 
 namespace OpenDreamClient.Rendering;
@@ -48,7 +48,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     [Dependency] private IPrototypeManager _protoManager = default!;
     [Dependency] private ProfManager _prof = default!;
     [Dependency] private IResourceCache _resourceCache = default!;
-    [Dependency] private MarkupTagManager _tagManager = default!;
+    [Dependency] private IConfigurationManager _configurationManager = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.view");
 
@@ -73,7 +73,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly RenderTargetPool _renderTargetPool;
     private readonly Stack<RendererMetaData> _rendererMetaDataRental = new();
     private readonly Stack<RendererMetaData> _rendererMetaDataToReturn = new();
-    private readonly MapTextRenderer _mapTextRenderer;
+    private readonly MapTextTextures _mapTextTextures;
 
     private static readonly Matrix3x2 FlipMatrix = Matrix3x2.Identity with {
         M22 = -1
@@ -125,7 +125,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             shader.SetParameter("isPlaneMaster", false);
         }
 
-        _mapTextRenderer = new(_resourceCache, _tagManager);
+        _mapTextTextures = new(new MapTextRenderer(_resourceCache, _configurationManager), _renderTargetPool, _protoManager);
     }
 
     protected override void Draw(in OverlayDrawArgs args) {
@@ -149,6 +149,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         RenderSourceLookup.Clear();
 
+        _mapTextTextures.EndFrame();
         _renderTargetPool.HandleEndOfFrame();
 
         //RendererMetaData objects get reused instead of garbage collected
@@ -178,11 +179,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         var eyeTile = _mapSystem.GetTileRef(gridUid, grid, eyeCoords);
-        var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis);
+        var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis, mobSight?.SeeInDark);
 
         RefreshRenderTargets(args.WorldHandle, viewportSize);
 
-        CollectVisibleSprites(tiles, gridUid, grid, eyeTile, seeVis, sight, worldAABB);
+        CollectVisibleSprites(tiles, gridUid, grid, eye, eyeTile, seeVis, sight, worldAABB);
         ClearPlanes();
         ProcessSprites(worldHandle, viewportSize, worldAABB);
 
@@ -526,11 +527,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if (maptextSize.Y == 0)
                 maptextSize.Y = 32;
 
-            var renderTarget = _renderTargetPool.Rent(maptextSize);
-
-            _mapTextRenderer.RenderToTarget(handle, renderTarget, iconMetaData.Maptext, _interfaceManager.DefaultMap?.Style);
-            _renderTargetPool.ReturnAtEndOfFrame(renderTarget);
-            iconMetaData.TextureOverride = renderTarget.Texture;
+            iconMetaData.TextureOverride = _mapTextTextures.GetTexture(handle, iconMetaData.Maptext, maptextSize,
+                _interfaceManager.DefaultMap?.MapTextDefaults ?? default);
         }
 
         var frame = iconMetaData.GetTexture(this, handle);
@@ -688,16 +686,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
     }
 
-    private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 worldAABB) {
+    private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, EntityUid eye, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 worldAABB) {
         _spriteContainer.Clear();
 
         // This exists purely because the tiebreaker var needs to exist somewhere
         // It's set to 0 again before every unique call to ProcessIconComponents
         int tValue;
 
+        // A blind eye sees nothing on the map, only screen objects
+        var blind = (sight & SightFlags.Blind) != 0;
+
         // Visible turf sprites
         foreach (var tile in tiles) {
-            if (tile == null)
+            if (tile == null || blind)
                 continue;
             if (!tile.IsVisible && (sight & SightFlags.SeeTurfs) == 0)
                 continue;
@@ -716,6 +717,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // Visible entities
         using (var _ = _prof.Group("process entities")) {
             foreach (EntityUid entity in EntitiesInView) {
+                if (blind)
+                    break;
+
                 // TODO use a sprite tree.
                 if (!_spriteQuery.TryGetComponent(entity, out var sprite))
                     continue;
@@ -726,11 +730,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
                 var worldPos = _transformSystem.GetWorldPosition(transform);
 
-                // Check for visibility if the eye doesn't have SEE_OBJS or SEE_MOBS
-                // TODO: Differentiate between objs and mobs
-                if ((sight & (SightFlags.SeeObjs|SightFlags.SeeMobs)) == 0 && _tileInfo != null) {
+                // Things on tiles the eye can't see (out of sight or unlit) are hidden,
+                // unless the eye's sight flags let it see that kind of thing anywhere
+                if (!SightSeesEverywhere(entity, eye, sight)) {
                     var tilePos = _mapSystem.WorldToTile(gridUid, grid, worldPos) - eyeTile.GridIndices + _interfaceManager.View.Center + 1;
-                    if (tilePos.X < 0 || tilePos.Y < 0 || tilePos.X >= _tileInfo.GetLength(0) || tilePos.Y >= _tileInfo.GetLength(1))
+                    if (tilePos.X < 0 || tilePos.Y < 0 || tilePos.X >= tiles.GetLength(0) || tilePos.Y >= tiles.GetLength(1))
                         continue;
 
                     var tile = tiles[tilePos.X, tilePos.Y];
@@ -772,6 +776,23 @@ internal sealed partial class DreamViewOverlay : Overlay {
         using (_prof.Group("sort sprites")) {
             _spriteContainer.Sort();
         }
+    }
+
+    /// <summary>
+    /// Whether the eye's sight flags show this entity wherever it is: SEE_MOBS for mobs, SEE_OBJS for everything else,
+    /// and SEE_SELF for the eye itself
+    /// </summary>
+    private bool SightSeesEverywhere(EntityUid entity, EntityUid eye, SightFlags sight) {
+        const SightFlags typeFlags = SightFlags.SeeMobs | SightFlags.SeeObjs | SightFlags.SeeSelf;
+        if ((sight & typeFlags) == 0)
+            return false;
+
+        if (entity == eye && (sight & SightFlags.SeeSelf) != 0)
+            return true;
+
+        return _mobSightQuery.HasComponent(entity)
+            ? (sight & SightFlags.SeeMobs) != 0
+            : (sight & SightFlags.SeeObjs) != 0;
     }
 
     private RendererMetaData RentRendererMetaData() {

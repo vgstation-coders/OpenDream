@@ -7,6 +7,7 @@ namespace OpenDreamRuntime.Rendering;
 
 public sealed partial class ServerClientImagesSystem : SharedClientImagesSystem {
     [Dependency] private PvsOverrideSystem _pvsOverrideSystem = default!;
+    [Dependency] private ServerAppearanceSystem _appearanceSystem = default!;
 
     public void AddImageObject(DreamConnection connection, DreamObjectImage imageObject) {
         if (connection.Session == null || imageObject.GetAttachedLoc() is not { } loc)
@@ -23,8 +24,10 @@ public sealed partial class ServerClientImagesSystem : SharedClientImagesSystem 
         NetEntity ent = GetNetEntity(locEntity);
         EntityUid imageObjectEntity = imageObject.Entity;
         NetEntity imageObjectNetEntity = GetNetEntity(imageObjectEntity);
-        if (imageObjectEntity != EntityUid.Invalid)
+        if (imageObjectEntity != EntityUid.Invalid) {
             _pvsOverrideSystem.AddSessionOverride(imageObjectEntity, connection.Session);
+            _appearanceSystem.AddOverrideViewer(imageObjectEntity, connection.Session);
+        }
         RaiseNetworkEvent(new AddClientImageEvent(ent, turfCoords, imageObjectNetEntity), connection.Session.Channel);
     }
 
@@ -42,8 +45,10 @@ public sealed partial class ServerClientImagesSystem : SharedClientImagesSystem 
 
         NetEntity ent = GetNetEntity(locEntity);
         EntityUid imageObjectEntity = imageObject.Entity;
-        if (imageObjectEntity != EntityUid.Invalid)
+        if (imageObjectEntity != EntityUid.Invalid) {
             _pvsOverrideSystem.RemoveSessionOverride(imageObjectEntity, connection.Session);
+            _appearanceSystem.RemoveOverrideViewer(imageObjectEntity, connection.Session);
+        }
         NetEntity imageObjectNetEntity = GetNetEntity(imageObject.Entity);
         RaiseNetworkEvent(new RemoveClientImageEvent(ent, turfCoords, imageObjectNetEntity), connection.Session.Channel);
     }

@@ -61,6 +61,7 @@ internal sealed partial class IconDebugWindow : OSWindow {
         AddPropertyIfNotDefault("Vis Flags", appearance.VisFlags, MutableAppearance.Default.VisFlags);
         AddPropertyIfNotDefault("Invisibility", appearance.Invisibility, MutableAppearance.Default.Invisibility);
         AddPropertyIfNotDefault("Opacity", appearance.Opacity, MutableAppearance.Default.Opacity);
+        AddPropertyIfNotDefault("Luminosity", appearance.Luminosity, MutableAppearance.Default.Luminosity);
         AddPropertyIfNotDefault("Override", appearance.Override, MutableAppearance.Default.Override);
         AddPropertyIfNotDefault("Render Source", appearance.RenderSource, MutableAppearance.Default.RenderSource);
         AddPropertyIfNotDefault("Render Target", appearance.RenderTarget, MutableAppearance.Default.RenderTarget);

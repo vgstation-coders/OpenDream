@@ -8,11 +8,15 @@ internal partial class DreamViewOverlay {
     private ViewAlgorithm.Tile?[,]? _tileInfo;
     private bool _tileInfoDirty;
 
+    // The eye's see_in_dark the tiles were last worked out with, or null if lighting was ignored
+    private int? _tileInfoSeeInDark;
+
     public void DirtyTileVisibility() {
         _tileInfoDirty = true;
     }
 
-    private ViewAlgorithm.Tile?[,] CalculateTileVisibility(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, int seeVis) {
+    /// <param name="seeInDark">The eye's see_in_dark, or null to ignore lighting (an eye that isn't a mob)</param>
+    private ViewAlgorithm.Tile?[,] CalculateTileVisibility(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, int seeVis, int? seeInDark) {
         using var _ = _prof.Group("visible turfs");
 
         var viewRange = _interfaceManager.View;
@@ -24,8 +28,16 @@ internal partial class DreamViewOverlay {
             _tileInfoDirty = true;
         }
 
+        if (seeInDark != _tileInfoSeeInDark) {
+            _tileInfoSeeInDark = seeInDark;
+            _tileInfoDirty = true;
+        }
+
         if (!_tileInfoDirty)
             return _tileInfo;
+
+        // Tiles off the edge of the map aren't overwritten below
+        Array.Clear(_tileInfo);
 
         var eyeWorldPos = _mapSystem.GridTileToWorld(gridUid, grid, eyeTile.GridIndices);
         var tileRefs = _mapSystem.GetTilesEnumerator(gridUid, grid,
@@ -45,7 +57,8 @@ internal partial class DreamViewOverlay {
 
             var tile = new ViewAlgorithm.Tile {
                 Opaque = appearance.Opacity,
-                Luminosity = 0,
+                Luminosity = appearance.Luminosity,
+                Lit = (tileRef.Tile.Flags & DreamTileFlags.AreaLit) != 0,
                 DeltaX = delta.X,
                 DeltaY = delta.Y
             };
@@ -53,16 +66,24 @@ internal partial class DreamViewOverlay {
             _tileInfo[xIndex, yIndex] = tile;
         }
 
-        // Apply entities' opacity
+        // Apply entities' opacity and luminosity
         foreach (EntityUid entity in EntitiesInView) {
             // TODO use a sprite tree.
             if (!_spriteQuery.TryGetComponent(entity, out var sprite))
                 continue;
 
+            // Things inside other things neither block sight nor light up the tile
             var transform = _xformQuery.GetComponent(entity);
-            if (!_spriteSystem.IsVisible(sprite, transform, seeVis, null))
+            if (!_spriteSystem.IsVisible(sprite, transform, null, null))
                 continue;
-            if (sprite.Icon.Appearance == null) //appearance hasn't loaded yet
+
+            var entityAppearance = sprite.Icon.Appearance;
+            if (entityAppearance == null) //appearance hasn't loaded yet
+                continue;
+
+            // Invisible things still give light (vg's lighting overlays are invisible to some mobs)
+            var blocksSight = entityAppearance.Opacity && entityAppearance.Invisibility <= seeVis;
+            if (!blocksSight && entityAppearance.Luminosity <= 0)
                 continue;
 
             var worldPos = _transformSystem.GetWorldPosition(transform);
@@ -72,11 +93,13 @@ internal partial class DreamViewOverlay {
                 continue;
 
             var tile = _tileInfo[tilePos.X, tilePos.Y];
-            if (tile != null)
-                tile.Opaque |= sprite.Icon.Appearance.Opacity;
+            if (tile != null) {
+                tile.Opaque |= blocksSight;
+                tile.Luminosity = Math.Max(tile.Luminosity, entityAppearance.Luminosity);
+            }
         }
 
-        ViewAlgorithm.CalculateVisibility(_tileInfo);
+        ViewAlgorithm.CalculateVisibility(_tileInfo, ignoreLight: seeInDark == null, seeInDark ?? 0);
         _tileInfoDirty = false;
         return _tileInfo;
     }

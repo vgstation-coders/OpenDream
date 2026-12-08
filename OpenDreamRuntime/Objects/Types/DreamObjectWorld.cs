@@ -357,7 +357,9 @@ public sealed partial class DreamObjectWorld : DreamObject {
 
         // Also set the replicated net.tickrate cvar so clients tick at the same rate.
         // Their gliding depends on it, because glide_size is measured in server ticks.
-        _cfg.SetCVar(CVars.NetTickrate, (int)tickRate);
+        // Setting a replicated cvar sends it to clients, which needs a server net manager (the DM tests have none).
+        if (_netManager.IsServer)
+            _cfg.SetCVar(CVars.NetTickrate, (int)tickRate);
     }
 
     /// <summary>

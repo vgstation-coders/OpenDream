@@ -10,15 +10,13 @@ namespace OpenDreamClient.Interface.Html;
 public static class HtmlParser {
     private const string TagNotClosedError = "HTML tag was not closed";
 
-    private static readonly ISawmill Sawmill;
+    private static ISawmill? _sawmill;
+    private static ISawmill Sawmill => _sawmill ??= IoCManager.Resolve<ILogManager>().GetSawmill("opendream.html_parser");
     private static readonly HashSet<string> WarnedAttributes = new();
 
+    // An attribute's value may be quoted or bare, with spaces around the = (<font size = 8>)
     private static Regex? _attributeMatchRegex;
-    private static Regex AttributeMatchRegex => _attributeMatchRegex ??= new Regex(@"[^ =]+(?:=(?:\w+|""[^""]*""|'[^']*'))?");
-
-    static HtmlParser() {
-        Sawmill = IoCManager.Resolve<ILogManager>().GetSawmill("opendream.html_parser");
-    }
+    private static Regex AttributeMatchRegex => _attributeMatchRegex ??= new Regex(@"[^\s=]+(?:\s*=\s*(?:""[^""]*""|'[^']*'|[^\s""'>]+))?");
 
     /// <param name="styleSheet">The control's style parameter, for the classes in the text</param>
     public static void Parse(string text, FormattedMessage appendTo, StyleSheet? styleSheet = null) {
@@ -240,17 +238,32 @@ public static class HtmlParser {
             if (equalsIndex == -1)
                 continue;
 
-            string attributeName = attribute.Substring(0, equalsIndex);
-            string attributeValue = attribute.Substring(equalsIndex + 1);
-            if (attributeValue[0] is not '"' and not '\'' || attributeValue[^1] is not '"' and not '\'')
+            string attributeName = attribute.Substring(0, equalsIndex).TrimEnd().ToLowerInvariant();
+            string attributeValue = attribute.Substring(equalsIndex + 1).TrimStart();
+            if (attributeValue.Length == 0)
                 continue;
 
-            string attributeTextValue = attributeValue.Substring(1, attributeValue.Length - 2);
+            // Quotes are optional, as in BYOND: <font size=1> and <font size='1'> are the same
+            string attributeTextValue = attributeValue;
+            if (attributeValue.Length >= 2 && attributeValue[0] is '"' or '\'' && attributeValue[^1] == attributeValue[0])
+                attributeTextValue = attributeValue.Substring(1, attributeValue.Length - 2);
+
             MarkupParameter parameter;
             switch (attributeName) {
                 case "size":
-                    long.TryParse(attributeTextValue, out var longValue);
+                    // <font size=+1> and size=-1 are relative to the default size, 3
+                    var sizeText = attributeTextValue.Trim();
+                    long.TryParse(sizeText, out var longValue);
+                    if (sizeText.StartsWith('+') || sizeText.StartsWith('-'))
+                        longValue += 3;
+
                     parameter = new(longValue);
+                    break;
+                case "face":
+                    parameter = new(attributeTextValue);
+                    break;
+                case "valign":
+                    parameter = new(attributeTextValue.Trim().ToLowerInvariant());
                     break;
                 case "color":
                     if (!Color.TryFromName(attributeTextValue, out var color))
@@ -284,7 +297,9 @@ public static class HtmlParser {
 
     /// <summary>
     /// Turns the CSS of a tag's classes and style attribute into the attributes our tags read.
-    /// Supported: color (text color), text-align ("align"), and -dm-text-outline ("outline-width" and "outline-color").
+    /// Supported: color (text color), text-align ("align"), vertical-align ("valign"), -dm-text-outline ("outline-width" and "outline-color"),
+    /// and the font properties font-family, font-size, font-weight, font-style and line-height (and the font shorthand), kept as text for
+    /// <see cref="Rendering.MapTextStyle"/> to read, as sizes like em and % depend on the parent's font.
     /// </summary>
     private static void ApplyStyle(Dictionary<string, MarkupParameter> attributes, string? classNames, string? inlineStyle, StyleSheet? styleSheet) {
         var style = new Dictionary<string, string>();
@@ -294,8 +309,16 @@ public static class HtmlParser {
         // The style attribute beats any class
         if (inlineStyle != null) {
             foreach (var (property, value) in StyleSheet.ParseDeclarations(inlineStyle))
-                style[property] = value;
+                StyleSheet.SetDeclaration(style, property, value);
         }
+
+        foreach (var property in FontProperties) {
+            if (style.TryGetValue(property, out var value))
+                attributes[property] = new(value);
+        }
+
+        if (style.TryGetValue("vertical-align", out var verticalAlign))
+            attributes["valign"] = new(verticalAlign.ToLowerInvariant());
 
         // CSS also beats the color attribute of <font>
         if (style.TryGetValue("color", out var colorText) && TryParseColor(colorText, out var color))
@@ -309,6 +332,8 @@ public static class HtmlParser {
             attributes["outline-color"] = new(outlineColor);
         }
     }
+
+    private static readonly string[] FontProperties = ["font-family", "font-size", "font-weight", "font-style", "line-height"];
 
     private static bool TryParseColor(string text, out Color color) {
         return Color.TryFromName(text, out color) || Color.TryFromHex(text, out color);

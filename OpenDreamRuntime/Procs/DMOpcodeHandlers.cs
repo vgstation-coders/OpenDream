@@ -132,7 +132,7 @@ namespace OpenDreamRuntime.Procs {
             if (!value.TryGetValueAsIDreamList(out var list)) {
                 if (value.TryGetValueAsDreamObject(out var dreamObject)) {
                     if (dreamObject == null)
-                        return new DreamValueArrayEnumerator([], null);
+                        return EmptyEnumerator.Instance;
 
                     if (dreamObject is DreamObjectAtom) {
                         using var contents = dreamObject.GetVariable("contents");
@@ -149,21 +149,16 @@ namespace OpenDreamRuntime.Procs {
                 if (list is WorldContentsList)
                     return new WorldContentsEnumerator(atomManager, filterType);
 
-                var values = list.ToArray();
-                var assocValues = list.IsAssociative ? list.CopyPairs() : null;
-                foreach (var copiedValue in values)
-                    copiedValue.IncRef();
-                if (assocValues != null)
-                    foreach (var copiedAssocValue in assocValues.Values)
-                        copiedAssocValue.IncRef();
+                // Like BYOND, loop over a copy of the list
+                var snapshot = ListSnapshot.Take(list);
 
                 return filterType == null
-                    ? new DreamValueArrayEnumerator(values, assocValues)
-                    : new FilteredDreamValueArrayEnumerator(values, assocValues, filterType);
+                    ? new DreamValueArrayEnumerator(snapshot)
+                    : new FilteredDreamValueArrayEnumerator(snapshot, filterType);
             }
 
             // BYOND ignores all floats, strings, types, etc. here and just doesn't run the loop.
-            return new DreamValueArrayEnumerator([], null);
+            return EmptyEnumerator.Instance;
         }
 
         public static ProcStatus CreateListEnumerator(DMProcState state) {
@@ -1974,12 +1969,7 @@ namespace OpenDreamRuntime.Procs {
                 // TODO: Does the rest of the proc get scheduled?
                 // Does the value of the delay mean anything?
             } else {
-                async void Wait() {
-                    await state.ProcScheduler.CreateDelay(delay);
-                    newContext.Resume().Dispose();
-                }
-
-                Wait();
+                state.ProcScheduler.ResumeAfterDelay(newContext, delay);
             }
 
             state.Jump(jumpTo);
@@ -2383,24 +2373,7 @@ namespace OpenDreamRuntime.Procs {
                     return ProcStatus.Continue;
                 }
 
-                foreach (DreamValue containerItem in containerList.GetKeys()) {
-                    DreamObjectDefinition itemDef;
-                    if (containerItem.TryGetValueAsType(out var type)) {
-                        itemDef = type.ObjectDefinition;
-                    } else if (containerItem.TryGetValueAsDreamObject(out var dmObject) && dmObject != null) {
-                        itemDef = dmObject.ObjectDefinition;
-                    } else {
-                        continue;
-                    }
-
-                    if (itemDef.IsSubtypeOf(ancestor)) {
-                        state.Push(containerItem);
-
-                        return ProcStatus.Continue;
-                    }
-                }
-
-                state.Push(DreamValue.Null);
+                state.Push(LocateTypeInList(containerList, ancestor));
             } else {
                 if (containerList == null) {
                     state.Push(DreamValue.Null);
@@ -2412,6 +2385,47 @@ namespace OpenDreamRuntime.Procs {
             }
 
             return ProcStatus.Continue;
+        }
+
+        /// <summary>
+        /// locate(Type) in Container: the first element that is Type or a subtype of it (an instance, or a type path)
+        /// </summary>
+        /// <remarks>
+        /// Searches the list itself rather than a copy of it. Nothing here runs DM code, so the list can't change during the search.
+        /// </remarks>
+        private static DreamValue LocateTypeInList(DreamList list, TreeEntry ancestor) {
+            if (list is TurfContentsList turfContents) {
+                foreach (var movable in turfContents.Movables) {
+                    var item = new DreamValue(movable);
+                    if (IsLocateMatch(item, ancestor))
+                        return item;
+                }
+            } else if (list.GetType() == typeof(DreamList)) {
+                foreach (var item in list.ElementsSpan) {
+                    if (IsLocateMatch(item, ancestor))
+                        return item;
+                }
+            } else {
+                foreach (var item in list.Enumerate()) {
+                    if (IsLocateMatch(item, ancestor))
+                        return item;
+                }
+            }
+
+            return DreamValue.Null;
+        }
+
+        private static bool IsLocateMatch(DreamValue item, TreeEntry ancestor) {
+            DreamObjectDefinition itemDef;
+            if (item.TryGetValueAsType(out var type)) {
+                itemDef = type.ObjectDefinition;
+            } else if (item.TryGetValueAsDreamObject(out var dmObject) && dmObject != null) {
+                itemDef = dmObject.ObjectDefinition;
+            } else {
+                return false;
+            }
+
+            return itemDef.IsSubtypeOf(ancestor);
         }
 
         public static ProcStatus PickWeighted(DMProcState state) {
@@ -2448,6 +2462,16 @@ namespace OpenDreamRuntime.Procs {
 
                 List<DreamValue> values;
                 if (value.TryGetValueAsDreamList(out var list)) {
+                    if (list.GetType() == typeof(DreamList)) {
+                        // Pick from the list's own elements rather than a copy of them
+                        var elements = list.ElementsSpan;
+                        if (elements.Length == 0)
+                            throw new DMException("pick() from empty list");
+
+                        state.Push(elements[state.DreamManager.Random.Next(0, elements.Length)]);
+                        return ProcStatus.Continue;
+                    }
+
                     values = list.GetKeys();
                 } else {
                     state.Push(value);

@@ -16,7 +16,7 @@ using Robust.Client.Input;
 using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
-using Robust.Client.UserInterface.RichText;
+using Robust.Shared.Configuration;
 using Robust.Shared.ContentPack;
 using Robust.Shared.Network;
 using Robust.Shared.Random;
@@ -49,7 +49,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     [Dependency] private IUriOpener _uriOpener = default!;
     [Dependency] private IGameController _gameController = default!;
     [Dependency] private IResourceCache _resourceCache = default!;
-    [Dependency] private MarkupTagManager _tagManager = default!;
+    [Dependency] private IConfigurationManager _configurationManager = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.interface");
 
@@ -270,8 +270,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private void RxMeasureText(MsgMeasureText message) {
-        _mapTextMeasurer ??= new MapTextRenderer(_resourceCache, _tagManager);
-        var (width, height) = _mapTextMeasurer.Measure(message.Text, message.Width);
+        // Measured with the map's style sheet and font, as the maptext will be drawn
+        _mapTextMeasurer ??= new MapTextRenderer(_resourceCache, _configurationManager);
+        var (width, height) = _mapTextMeasurer.Measure(message.Text, message.Width, DefaultMap?.MapTextDefaults ?? default);
 
         _netManager.ClientSendMessage(new MsgMeasureTextResponse {
             PromptId = message.PromptId,

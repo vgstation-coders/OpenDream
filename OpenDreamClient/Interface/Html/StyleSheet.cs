@@ -44,8 +44,74 @@ public sealed class StyleSheet {
                 continue;
 
             foreach (var (property, value) in declarations)
-                style[property] = value;
+                SetDeclaration(style, property, value);
         }
+    }
+
+    /// <summary>
+    /// Sets one declaration, expanding the font shorthand into the properties it sets, so a later declaration overrides it as in CSS
+    /// </summary>
+    public static void SetDeclaration(Dictionary<string, string> style, string property, string value) {
+        if (property == "font")
+            ExpandFontShorthand(value, style);
+        else
+            style[property] = value;
+    }
+
+    /// <summary>
+    /// The font shorthand: <c>[style] [variant] [weight] size[/line-height] family</c>, e.g. <c>italic bold 9px/1.2 Verdana, sans-serif</c>.
+    /// The style, weight and line-height it leaves out go back to normal, as in CSS.
+    /// </summary>
+    public static void ExpandFontShorthand(string value, Dictionary<string, string> style) {
+        var fontStyle = "normal";
+        var fontWeight = "normal";
+        var rest = value.Trim();
+
+        while (rest.Length > 0) {
+            var word = NextWord(rest, out var restAfter);
+            var lower = word.ToLowerInvariant();
+
+            if (lower is "italic" or "oblique") {
+                fontStyle = lower;
+            } else if (lower is "bold" or "bolder" or "lighter" || (lower.Length == 3 && lower.EndsWith("00") && char.IsDigit(lower[0]))) {
+                fontWeight = lower;
+            } else if (lower is not ("normal" or "small-caps")) { // normal resets what's already the default; we don't draw small caps
+                break;
+            }
+
+            rest = restAfter;
+        }
+
+        // The size, which may run into a /line-height with or without spaces around the slash
+        var size = NextWord(rest, out rest);
+        string? lineHeight = null;
+        var slash = size.IndexOf('/');
+        if (slash != -1) {
+            lineHeight = size[(slash + 1)..];
+            size = size[..slash];
+            if (lineHeight.Length == 0)
+                lineHeight = NextWord(rest, out rest);
+        } else if (rest.StartsWith('/')) {
+            rest = rest[1..].TrimStart();
+            lineHeight = NextWord(rest, out rest);
+        }
+
+        // Without a size and a family it isn't a valid font shorthand
+        if (size.Length == 0 || rest.Length == 0)
+            return;
+
+        style["font-style"] = fontStyle;
+        style["font-weight"] = fontWeight;
+        style["font-size"] = size;
+        style["line-height"] = string.IsNullOrEmpty(lineHeight) ? "normal" : lineHeight;
+        style["font-family"] = rest;
+    }
+
+    private static string NextWord(string text, out string rest) {
+        var space = text.IndexOf(' ');
+        var word = space == -1 ? text : text[..space];
+        rest = space == -1 ? "" : text[(space + 1)..].TrimStart();
+        return word;
     }
 
     /// <summary>

@@ -185,6 +185,14 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
 
                 break;
             }
+            case "luminosity":
+                // vg sets the same luminosity on every lit turf and lighting overlay over and over;
+                // skip the appearance churn when nothing changes
+                if (AtomManager.TryGetAppearance(this, out var currentAppearance) &&
+                    currentAppearance.Luminosity == AtomManager.GetLuminosityValue(value))
+                    break;
+
+                goto default;
             default:
                 if (AtomManager.IsValidAppearanceVar(varName)) {
                     // Basically AtomManager.UpdateAppearance() but without the performance impact of using actions

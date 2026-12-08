@@ -26,6 +26,17 @@ public sealed class DreamObjectMob : DreamObjectMovable {
         }
     }
 
+    public int SeeInDark {
+        get => _sightComponent.SeeInDark;
+        private set {
+            if (_sightComponent.SeeInDark == value)
+                return;
+
+            _sightComponent.SeeInDark = value;
+            EntityManager.Dirty(Entity, _sightComponent);
+        }
+    }
+
     private readonly DreamMobSightComponent _sightComponent;
 
     public DreamObjectMob(DreamObjectDefinition objectDefinition) : base(objectDefinition) {
@@ -33,9 +44,11 @@ public sealed class DreamObjectMob : DreamObjectMovable {
 
         objectDefinition.Variables["see_invisible"].TryGetValueAsInteger(out var seeVis);
         objectDefinition.Variables["sight"].TryGetValueAsInteger(out var sight);
+        objectDefinition.TryGetVariable("see_in_dark", out var seeInDark);
 
         SeeInvisible = seeVis;
         Sight = (SightFlags)sight;
+        _sightComponent.SeeInDark = AtomManager.GetLuminosityValue(seeInDark);
     }
 
     protected override bool TryGetVar(string varName, out DreamValue value) {
@@ -55,6 +68,9 @@ public sealed class DreamObjectMob : DreamObjectMovable {
                 return true;
             case "sight":
                 value = new((int)Sight);
+                return true;
+            case "see_in_dark":
+                value = new(SeeInDark);
                 return true;
             default:
                 return base.TryGetVar(varName, out value);
@@ -99,6 +115,10 @@ public sealed class DreamObjectMob : DreamObjectMovable {
                 value.TryGetValueAsInteger(out int sight);
 
                 Sight = (SightFlags)sight;
+                break;
+            case "see_in_dark":
+                // Same scale as luminosity: whole numbers, fractions truncated
+                SeeInDark = AtomManager.GetLuminosityValue(value);
                 break;
             default:
                 base.SetVar(varName, value);

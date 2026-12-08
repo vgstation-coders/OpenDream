@@ -30,6 +30,8 @@ public sealed class DummyDreamMapManager : IDreamMapManager {
 
     public void SetTurfAppearance(DreamObjectTurf turf, MutableAppearance appearance) { }
 
+    public void UpdateTileFlags(DreamObjectTurf turf) { }
+
     public void SetAreaAppearance(DreamObjectArea area, MutableAppearance appearance) { }
 
     public bool TryGetCellAt(Vector2i pos, int z, [NotNullWhen(true)] out IDreamMapManager.Cell? cell) {
@@ -50,7 +52,7 @@ public sealed class DummyDreamMapManager : IDreamMapManager {
         return EntityUid.Invalid;
     }
 
-    public IEnumerable<DreamObjectMob> GetMobsInRange((int X, int Y, int Z) loc, int distance) {
+    public IEnumerable<DreamObjectMob> GetMobsInRange((int X, int Y, int Z) loc, int distanceX, int distanceY) {
         yield break;
     }
 

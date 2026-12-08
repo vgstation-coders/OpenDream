@@ -169,6 +169,34 @@ public class DreamList : DreamObject, IDreamList {
         return _associativeValues ??= new Dictionary<DreamValue, DreamValue>();
     }
 
+    /// <summary>
+    /// The associations kept in this list itself (what <see cref="CopyPairs"/> copies), or null if there are none.
+    /// Doesn't allocate, unlike <see cref="GetPairs"/>.
+    /// </summary>
+    public Dictionary<DreamValue, DreamValue>? GetAssociationsOrNull() {
+        return _associativeValues is { Count: > 0 } ? _associativeValues : null;
+    }
+
+    /// <summary>
+    /// Copies the elements, as <see cref="Enumerate"/> gives them, into an array rented from <see cref="System.Buffers.ArrayPool{T}.Shared"/>.
+    /// No references are added.
+    /// </summary>
+    /// <returns>The amount of elements copied</returns>
+    public int RentElementsCopy(out DreamValue[] buffer) {
+        if (GetType() != typeof(DreamList)) // Special lists enumerate something other than _elements
+            return ListSnapshot.RentCopy(Enumerate(), 16, out buffer);
+
+        buffer = System.Buffers.ArrayPool<DreamValue>.Shared.Rent(_elements.Count);
+        CollectionsMarshal.AsSpan(_elements).CopyTo(buffer);
+        return _elements.Count;
+    }
+
+    /// <summary>
+    /// The elements kept in this list itself, without copying them. Special lists keep theirs elsewhere; use <see cref="Enumerate"/> for those.
+    /// Don't run DM code while using it, it could change the list.
+    /// </summary>
+    public ReadOnlySpan<DreamValue> ElementsSpan => CollectionsMarshal.AsSpan(_elements);
+
     [MustDisposeResource]
     public virtual DreamValue GetElement(DreamValue key) {
         if (key.TryGetValueAsInteger(out int keyInteger)) {
@@ -1602,6 +1630,11 @@ public sealed class WorldContentsList(DreamObjectDefinition listDef, AtomManager
 // turf.contents list
 public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectTurf turf) : DreamList(listDef, 0) {
     private IDreamMapManager.Cell Cell => turf.Cell;
+
+    /// <summary>
+    /// The movables on the turf, in contents order, without copying them. Don't run DM code while using it.
+    /// </summary>
+    public List<DreamObjectMovable> Movables => Cell.Movables;
 
     public override DreamValue GetElement(DreamValue key) {
         if (!key.TryGetValueAsInteger(out var index))

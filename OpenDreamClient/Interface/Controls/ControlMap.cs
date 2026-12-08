@@ -24,6 +24,10 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     /// <summary>The map's style parameter: the CSS that classes in maptext refer to</summary>
     public string Style => MapDescriptor.Style.Value;
 
+    /// <summary>The map's style sheet and its font-family, font-size and font-style parameters, which maptext is drawn with by default</summary>
+    public MapTextDefaults MapTextDefaults =>
+        new(Style, MapDescriptor.FontFamily.Value, MapDescriptor.FontSize.Value, MapDescriptor.FontStyle.Value);
+
     private ClientObjectReference? _atomUnderMouse;
 
     protected override void UpdateElementDescriptor() {

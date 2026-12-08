@@ -1,4 +1,5 @@
-﻿using OpenDreamRuntime.Objects;
+﻿using System.Buffers;
+using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 
 namespace OpenDreamRuntime.Procs;
@@ -66,56 +67,183 @@ internal sealed class DreamObjectEnumerator(IEnumerable<DreamObject> dreamObject
 }
 
 /// <summary>
-/// Enumerates over an array of DreamValues
+/// The copy of a list that a for-in loop iterates over, like BYOND's: changes to the list during the loop don't affect it.
+/// The copy holds a reference to each element and associated value, so an element removed from the list by the loop body
+/// isn't garbage collected before the loop reaches it.
+/// The arrays are rented from <see cref="ArrayPool{T}.Shared"/> and returned by <see cref="Release"/>, instead of every loop allocating its own.
+/// </summary>
+internal struct ListSnapshot {
+    private static ArrayPool<DreamValue> Pool => ArrayPool<DreamValue>.Shared;
+
+    /// <summary>The list's elements. Only the first <see cref="Count"/> are used.</summary>
+    public DreamValue[] Values;
+
+    /// <summary>The value associated with each element, or null if the list has no associations.</summary>
+    public DreamValue[]? AssocValues;
+
+    public int Count;
+
+    public static ListSnapshot Take(IDreamList list) {
+        var snapshot = new ListSnapshot();
+
+        switch (list) {
+            case DreamAssocList assocList: {
+                var pairs = assocList.GetPairs();
+
+                snapshot.Count = pairs.Count;
+                snapshot.Values = Pool.Rent(pairs.Count);
+                snapshot.AssocValues = Pool.Rent(pairs.Count);
+
+                int i = 0;
+                foreach (var pair in pairs) {
+                    snapshot.Values[i] = pair.Key;
+                    snapshot.AssocValues[i] = pair.Value;
+                    i++;
+                }
+
+                break;
+            }
+            case DreamList dreamList:
+                snapshot.Count = dreamList.RentElementsCopy(out snapshot.Values);
+
+                // Matches DreamList.CopyPairs(), which only covers associations kept in the list itself
+                var associations = dreamList.GetAssociationsOrNull();
+                if (associations != null) {
+                    snapshot.AssocValues = Pool.Rent(snapshot.Count);
+                    for (int i = 0; i < snapshot.Count; i++)
+                        snapshot.AssocValues[i] = associations.GetValueOrDefault(snapshot.Values[i], DreamValue.Null);
+                }
+
+                break;
+            default:
+                snapshot.Count = RentCopy(list.Enumerate(), 16, out snapshot.Values);
+                if (list.IsAssociative) {
+                    var pairsCopy = list.CopyPairs();
+
+                    snapshot.AssocValues = Pool.Rent(snapshot.Count);
+                    for (int i = 0; i < snapshot.Count; i++)
+                        snapshot.AssocValues[i] = pairsCopy.GetValueOrDefault(snapshot.Values[i], DreamValue.Null);
+                }
+
+                break;
+        }
+
+        for (int i = 0; i < snapshot.Count; i++)
+            snapshot.Values[i].IncRef();
+        if (snapshot.AssocValues != null) {
+            for (int i = 0; i < snapshot.Count; i++)
+                snapshot.AssocValues[i].IncRef();
+        }
+
+        return snapshot;
+    }
+
+    /// <summary>
+    /// Copies the values into an array rented from the pool, growing it as needed
+    /// </summary>
+    /// <returns>The amount of values copied</returns>
+    public static int RentCopy(IEnumerable<DreamValue> values, int sizeHint, out DreamValue[] buffer) {
+        buffer = Pool.Rent(Math.Max(sizeHint, 1));
+
+        int count = 0;
+        foreach (var value in values) {
+            if (count == buffer.Length) {
+                var bigger = Pool.Rent(buffer.Length * 2);
+
+                Array.Copy(buffer, bigger, count);
+                Array.Clear(buffer, 0, count);
+                Pool.Return(buffer);
+                buffer = bigger;
+            }
+
+            buffer[count++] = value;
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// Drops the references held on values from <paramref name="firstValue"/> on and on every associated value,
+    /// then returns the arrays to the pool
+    /// </summary>
+    public void Release(int firstValue) {
+        var values = Values;
+        var assocValues = AssocValues;
+        var count = Count;
+        if (values == null)
+            return;
+
+        // Clear our fields first, so the snapshot can't be released twice
+        Values = null!;
+        AssocValues = null;
+        Count = 0;
+
+        // Dropping a reference can delete an object, and run its Del()
+        for (int i = firstValue; i < count; i++)
+            values[i].Dispose();
+        if (assocValues != null) {
+            for (int i = 0; i < count; i++)
+                assocValues[i].Dispose();
+
+            Array.Clear(assocValues, 0, count);
+            if (assocValues.Length > 0) // Rent(0) gives Array.Empty(), which isn't the pool's
+                Pool.Return(assocValues);
+        }
+
+        Array.Clear(values, 0, count);
+        if (values.Length > 0)
+            Pool.Return(values);
+    }
+}
+
+/// <summary>
+/// Enumerates over a copy of a list
 /// <code>for (var/i in list(1, 2, 3))</code>
 /// </summary>
-internal sealed class DreamValueArrayEnumerator(DreamValue[] values, Dictionary<DreamValue, DreamValue>? assocValues) : IDreamValueEnumerator {
+internal sealed class DreamValueArrayEnumerator(ListSnapshot snapshot) : IDreamValueEnumerator {
+    private ListSnapshot _snapshot = snapshot;
     private int _current = -1;
 
     public bool Enumerate(DMProcState state, DreamReference reference, DreamReference assocReference) {
         _current++;
 
-        bool success = _current < values.Length;
-        var value = success ? values[_current] : DreamValue.Null;
+        bool success = _current < _snapshot.Count;
+        var value = success ? _snapshot.Values[_current] : DreamValue.Null;
 
         // Assign regardless of success
         state.AssignReference(reference, value);
         if (assocReference != DreamReference.NoRef)
-            state.AssignReference(assocReference, assocValues?.GetValueOrDefault(value, DreamValue.Null) ?? DreamValue.Null);
+            state.AssignReference(assocReference, (success && _snapshot.AssocValues != null) ? _snapshot.AssocValues[_current] : DreamValue.Null);
         return success;
     }
 
     public void Dispose() {
-        foreach (var value in values)
-            value.Dispose();
-        if (assocValues != null)
-            foreach (var assocValue in assocValues.Values)
-                assocValue.Dispose();
+        _snapshot.Release(0);
     }
 }
 
 /// <summary>
-/// Enumerates over an array of DreamValues, filtering for a certain type
+/// Enumerates over a copy of a list, filtering for a certain type
 /// <code>for (var/obj/item/I in contents)</code>
 /// </summary>
-internal sealed class FilteredDreamValueArrayEnumerator(DreamValue[] values, Dictionary<DreamValue, DreamValue>? assocValues, TreeEntry filterType)
-    : IDreamValueEnumerator {
+internal sealed class FilteredDreamValueArrayEnumerator(ListSnapshot snapshot, TreeEntry filterType) : IDreamValueEnumerator {
+    private ListSnapshot _snapshot = snapshot;
     private int _current = -1;
 
     public bool Enumerate(DMProcState state, DreamReference reference, DreamReference assocReference) {
         do {
             _current++;
-            if (_current >= values.Length) {
+            if (_current >= _snapshot.Count) {
                 state.AssignReference(reference, DreamValue.Null);
                 state.AssignReference(assocReference, DreamValue.Null);
                 return false;
             }
 
-            DreamValue value = values[_current];
+            DreamValue value = _snapshot.Values[_current];
             if (value.TryGetValueAsDreamObject(out var dreamObject) && (dreamObject?.IsSubtypeOf(filterType) ?? false)) {
                 state.AssignReference(reference, value);
                 if (assocReference != DreamReference.NoRef)
-                    state.AssignReference(assocReference, assocValues?.GetValueOrDefault(value, DreamValue.Null) ?? DreamValue.Null);
+                    state.AssignReference(assocReference, _snapshot.AssocValues?[_current] ?? DreamValue.Null);
                 value.Dispose();
                 return true;
             } else {
@@ -125,13 +253,25 @@ internal sealed class FilteredDreamValueArrayEnumerator(DreamValue[] values, Dic
     }
 
     public void Dispose() {
-        for (int i = _current + 1; i < values.Length; i++)
-            values[i].Dispose();
-
-        if (assocValues != null)
-            foreach (var assocValue in assocValues.Values)
-                assocValue.Dispose();
+        // Values up to _current had their reference dropped as the loop went past them
+        _snapshot.Release(_current + 1);
     }
+}
+
+/// <summary>
+/// A for-in loop over something that isn't a list, or an empty list
+/// </summary>
+internal sealed class EmptyEnumerator : IDreamValueEnumerator {
+    public static readonly EmptyEnumerator Instance = new();
+
+    public bool Enumerate(DMProcState state, DreamReference reference, DreamReference assocReference) {
+        state.AssignReference(reference, DreamValue.Null);
+        if (assocReference != DreamReference.NoRef)
+            state.AssignReference(assocReference, DreamValue.Null);
+        return false;
+    }
+
+    public void Dispose() { }
 }
 
 /// <summary>

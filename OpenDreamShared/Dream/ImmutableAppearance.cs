@@ -45,6 +45,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
     [ViewVariables] public readonly VisFlags VisFlags = MutableAppearance.Default.VisFlags;
     [ViewVariables] public readonly sbyte Invisibility = MutableAppearance.Default.Invisibility;
     [ViewVariables] public readonly bool Opacity = MutableAppearance.Default.Opacity;
+    [ViewVariables] public readonly int Luminosity = MutableAppearance.Default.Luminosity;
     [ViewVariables] public readonly bool Override = MutableAppearance.Default.Override;
     [ViewVariables] public readonly string? RenderSource = MutableAppearance.Default.RenderSource;
     [ViewVariables] public readonly string? RenderTarget = MutableAppearance.Default.RenderTarget;
@@ -100,6 +101,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         VisFlags = appearance.VisFlags;
         Invisibility = appearance.Invisibility;
         Opacity = appearance.Opacity;
+        Luminosity = appearance.Luminosity;
         MouseOpacity = appearance.MouseOpacity;
         Maptext = appearance.Maptext;
         MaptextSize = appearance.MaptextSize;
@@ -174,6 +176,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (immutableAppearance.VisFlags != VisFlags) return false;
         if (immutableAppearance.Invisibility != Invisibility) return false;
         if (immutableAppearance.Opacity != Opacity) return false;
+        if (immutableAppearance.Luminosity != Luminosity) return false;
         if (immutableAppearance.MouseOpacity != MouseOpacity) return false;
         if (immutableAppearance.Overlays.Length != Overlays.Length) return false;
         if (immutableAppearance.Underlays.Length != Underlays.Length) return false;
@@ -216,6 +219,74 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         return true;
     }
 
+    /// <summary>
+    /// Whether this equals what <c>new ImmutableAppearance(appearance, ...)</c> would make, without making it.
+    /// Must compare the same things as <see cref="Equals(ImmutableAppearance?)"/>.
+    /// </summary>
+    public bool EqualsMutable(MutableAppearance appearance) {
+        if (appearance.Name != Name) return false;
+        if (appearance.Desc != Desc) return false;
+        if (appearance.Icon != Icon) return false;
+        if (appearance.IconState != IconState) return false;
+        if (appearance.Direction != Direction) return false;
+        if (appearance.InheritsDirection != InheritsDirection) return false;
+        if (appearance.PixelOffset != PixelOffset) return false;
+        if (appearance.PixelOffset2 != PixelOffset2) return false;
+        if (appearance.Color != Color) return false;
+        if (appearance.Alpha != Alpha) return false;
+        if (!appearance.GlideSize.Equals(GlideSize)) return false;
+        if (!appearance.ColorMatrix.Equals(ColorMatrix)) return false;
+        if (!appearance.Layer.Equals(Layer)) return false;
+        if (appearance.Plane != Plane) return false;
+        if (appearance.RenderSource != RenderSource) return false;
+        if (appearance.RenderTarget != RenderTarget) return false;
+        if (appearance.BlendMode != BlendMode) return false;
+        if (appearance.AppearanceFlags != AppearanceFlags) return false;
+        if (appearance.VisFlags != VisFlags) return false;
+        if (appearance.Invisibility != Invisibility) return false;
+        if (appearance.Opacity != Opacity) return false;
+        if (appearance.MouseOpacity != MouseOpacity) return false;
+        if (appearance.Overlays.Count != Overlays.Length) return false;
+        if (appearance.Underlays.Count != Underlays.Length) return false;
+        if (appearance.VisContents.Count != VisContents.Length) return false;
+        if (appearance.Filters.Count != Filters.Length) return false;
+        if (appearance.Verbs.Count != Verbs.Length) return false;
+        if (appearance.Override != Override) return false;
+        if (appearance.Maptext != Maptext) return false;
+        if (appearance.MaptextSize != MaptextSize) return false;
+        if (appearance.MaptextOffset != MaptextOffset) return false;
+        if (appearance.MouseDragPointer != MouseDragPointer) return false;
+        if (appearance.MouseDropZone != MouseDropZone) return false;
+        if (appearance.MouseOverPointer != MouseOverPointer) return false;
+        if (appearance.MouseDropPointer != MouseDropPointer) return false;
+
+        for (int i = 0; i < Filters.Length; i++) {
+            if (appearance.Filters[i] != Filters[i]) return false;
+        }
+
+        for (int i = 0; i < Overlays.Length; i++) {
+            if (!appearance.Overlays[i].Equals(Overlays[i])) return false;
+        }
+
+        for (int i = 0; i < Underlays.Length; i++) {
+            if (!appearance.Underlays[i].Equals(Underlays[i])) return false;
+        }
+
+        for (int i = 0; i < VisContents.Length; i++) {
+            if (appearance.VisContents[i] != VisContents[i]) return false;
+        }
+
+        for (int i = 0; i < Verbs.Length; i++) {
+            if (appearance.Verbs[i] != Verbs[i]) return false;
+        }
+
+        for (int i = 0; i < 6; i++) {
+            if (!appearance.Transform[i].Equals(Transform[i])) return false;
+        }
+
+        return true;
+    }
+
     public uint MustGetId() {
         if(_registeredId is null)
             throw new InvalidDataException("GetID() was called on an appearance without an ID");
@@ -247,6 +318,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         hashCode.Add(Layer);
         hashCode.Add(Invisibility);
         hashCode.Add(Opacity);
+        hashCode.Add(Luminosity);
         hashCode.Add(Override);
         hashCode.Add(MouseOpacity);
         hashCode.Add(Alpha);
@@ -359,6 +431,9 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
                     break;
                 case IconAppearanceProperty.Opacity:
                     Opacity = buffer.ReadBoolean();
+                    break;
+                case IconAppearanceProperty.Luminosity:
+                    Luminosity = buffer.ReadVariableInt32();
                     break;
                 case IconAppearanceProperty.Override:
                     Override = buffer.ReadBoolean();
@@ -517,6 +592,7 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         result.VisFlags = VisFlags;
         result.Invisibility = Invisibility;
         result.Opacity = Opacity;
+        result.Luminosity = Luminosity;
         result.MouseOpacity = MouseOpacity;
         result.Override = Override;
         result.Maptext = Maptext;
@@ -650,6 +726,11 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         if (Opacity != MutableAppearance.Default.Opacity) {
             buffer.Write((byte)IconAppearanceProperty.Opacity);
             buffer.Write(Opacity);
+        }
+
+        if (Luminosity != MutableAppearance.Default.Luminosity) {
+            buffer.Write((byte)IconAppearanceProperty.Luminosity);
+            buffer.WriteVariableInt32(Luminosity);
         }
 
         if (Override != MutableAppearance.Default.Override) {

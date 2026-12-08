@@ -43,6 +43,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
     [ViewVariables] public VisFlags VisFlags = VisFlags.None;
     [ViewVariables] public sbyte Invisibility;
     [ViewVariables] public bool Opacity;
+    [ViewVariables] public int Luminosity;
     [ViewVariables] public bool Override;
     [ViewVariables] public string? RenderSource;
     [ViewVariables] public string? RenderTarget;
@@ -138,6 +139,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         VisFlags = appearance.VisFlags;
         Invisibility = appearance.Invisibility;
         Opacity = appearance.Opacity;
+        Luminosity = appearance.Luminosity;
         MouseOpacity = appearance.MouseOpacity;
         Override = appearance.Override;
         Maptext = appearance.Maptext;
@@ -194,6 +196,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         if (appearance.VisFlags != VisFlags) return false;
         if (appearance.Invisibility != Invisibility) return false;
         if (appearance.Opacity != Opacity) return false;
+        if (appearance.Luminosity != Luminosity) return false;
         if (appearance.MouseOpacity != MouseOpacity) return false;
         if (appearance.Overlays.Count != Overlays.Count) return false;
         if (appearance.Underlays.Count != Underlays.Count) return false;
@@ -285,6 +288,7 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         hashCode.Add(Layer);
         hashCode.Add(Invisibility);
         hashCode.Add(Opacity);
+        hashCode.Add(Luminosity);
         hashCode.Add(Override);
         hashCode.Add(MouseOpacity);
         hashCode.Add(Alpha);
@@ -481,6 +485,7 @@ public enum IconAppearanceProperty : byte {
         MouseDropZone,
         MouseOverPointer,
         MouseDropPointer,
+        Luminosity,
         Id,
         End
     }

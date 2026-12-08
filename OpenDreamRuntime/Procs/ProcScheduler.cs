@@ -42,6 +42,24 @@ public sealed partial class ProcScheduler {
         return task;
     }
 
+    /// <summary>
+    /// Puts a sleep() proc to sleep. Works like <see cref="Schedule"/> with a task that awaits <see cref="CreateDelay"/>,
+    /// but without allocating tasks, continuations or async state machines for every sleep.
+    /// </summary>
+    public void Sleep(AsyncNativeProc.AsyncNativeProcState state, float deciseconds) {
+        _sleeping.Add(state);
+        EnqueueDelay(DelayToTicks(deciseconds), new DelayEntry(state));
+    }
+
+    private void WakeSleeper(AsyncNativeProc.AsyncNativeProcState state) {
+        state.Result = DreamValue.Null;
+        state.SleepFinished = true;
+        if (!_sleeping.Remove(state))
+            return;
+
+        _scheduled.Enqueue(state);
+    }
+
     public void Process() {
         UpdateDelays();
 
@@ -56,8 +74,8 @@ public sealed partial class ProcScheduler {
                 _current.SafeResume();
             }
 
-            while (_deferredTasks.TryDequeue(out var task)) {
-                task.TrySetResult();
+            while (_deferredTasks.TryDequeue(out var entry)) {
+                CompleteDelay(entry);
             }
         }
     }
