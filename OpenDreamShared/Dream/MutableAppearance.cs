@@ -340,9 +340,15 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
 
         if (!ColorHelpers.TryParseColor(color, out Color)) {
             Color = Color.White;
+            return;
         }
 
-        Alpha = (byte)(Color.A * 255);
+        // BYOND only changes alpha when the color has an alpha component (e.g. "#ff000080" sets alpha to 128).
+        // A color without one, or null, leaves alpha alone. The alpha moves to the alpha var, so it isn't applied twice.
+        if (ColorHelpers.IncludesTransparency(color))
+            Alpha = (byte)(Color.A * 255);
+
+        Color = Color.WithAlpha(1f);
     }
 
     /// <summary>

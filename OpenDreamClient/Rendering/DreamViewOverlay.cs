@@ -284,7 +284,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 current.Plane = effectivePlane;
 
             //FLOAT_LAYER - if this icon's layer is negative, it's a float layer so set it's layer equal to the parent object and sort through the float_layer shit later
-            current.Layer = (effectiveLayer < 0) ? parentIcon.Layer : effectiveLayer;
+            //BYOND also floats a layer of 0 on overlays, underlays and images (but not on vis_contents)
+            var isFloatLayer = isVisChild ? effectiveLayer < 0 : effectiveLayer <= 0;
+            current.Layer = isFloatLayer ? parentIcon.Layer : effectiveLayer;
 
             if (current.BlendMode == BlendMode.Default)
                 current.BlendMode = parentIcon.BlendMode;

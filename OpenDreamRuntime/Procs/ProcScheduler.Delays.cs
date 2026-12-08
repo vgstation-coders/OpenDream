@@ -7,6 +7,7 @@ namespace OpenDreamRuntime.Procs;
 
 public sealed partial class ProcScheduler {
     [Dependency] private IGameTiming _gameTiming = default!;
+    [Dependency] private DreamManager _dreamManager = default!;
 
     private PriorityQueue<DelayTicker, uint> _tickers = new();
 
@@ -23,8 +24,10 @@ public sealed partial class ProcScheduler {
         // BYOND stores sleep/spawn delays with an exact amount of ticks.
         // Yes, this means that if you change world.fps/tick_lag while sleeping,
         // those sleep delays can speed up/slow down. We're replicating that here.
-        var periodDs = _gameTiming.TickPeriod.TotalSeconds * 10;
-        var countTicks = (int)(deciseconds / periodDs);
+        // Count in world.tick_lag, not RT's tick period. They differ when tick_lag isn't a whole number of ticks a second
+        // (tick_lag 0.33 runs 30 ticks a second), and sleep(0.66) should still be 2 ticks there, as in BYOND.
+        var tickLag = _dreamManager.WorldInstance?.TickLag ?? (float)(_gameTiming.TickPeriod.TotalSeconds * 10);
+        var countTicks = (int)(deciseconds / tickLag);
 
         // Anything above 0 deciseconds should be at least 1 tick
         countTicks = (deciseconds > 0f) ? Math.Max(countTicks, 1) : countTicks;

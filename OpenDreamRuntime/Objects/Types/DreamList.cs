@@ -216,7 +216,21 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public virtual void Remove(DreamValue value) {
-        int valueIndex = _elements.LastIndexOf(value);
+        // A live object only equals itself, so compare references directly. DreamValue.Equals dereferences
+        // every element to check Deleted, which is slow on long lists. Everything else keeps the full comparison.
+        int valueIndex;
+        if (value.Type == DreamValue.DreamValueType.DreamObject && value.MustGetValueAsDreamObject() is { } needle) {
+            valueIndex = -1;
+            var span = CollectionsMarshal.AsSpan(_elements);
+            for (int i = span.Length - 1; i >= 0; i--) {
+                if (span[i].RefEqualsObject(needle)) {
+                    valueIndex = i;
+                    break;
+                }
+            }
+        } else {
+            valueIndex = _elements.LastIndexOf(value);
+        }
 
         if (valueIndex != -1) {
             if (_associativeValues?.TryGetValue(value, out var associatedValue) is true)  {

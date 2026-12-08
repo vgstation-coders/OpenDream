@@ -101,7 +101,9 @@ public class DreamObjectMovable : DreamObjectAtom {
                 return true;
             case "bound_width":
             case "bound_height":
+            case "step_size":
                 // Defaults to the icon size. Only bounds(), obounds() and locs use custom bounds; movement doesn't.
+                // step_size is only read back (e.g. to scale glide_size); it doesn't change how far Move() goes.
                 if (base.TryGetVar(varName, out value) && !value.IsNull)
                     return true;
 
@@ -209,22 +211,14 @@ public class DreamObjectMovable : DreamObjectAtom {
         if (loc is DreamObjectArea area) { // Puts the atom on the area's first turf
             loc = null; // Nullspace if we can't find a turf
 
-            // We don't actually keep track of area turfs currently
-            // So do the classic BYOND trick of looping through every turf and checking its area :)
-            // TODO: Remove this monstrosity
-            for (int z = 1; z <= DreamMapManager.Levels; z++) {
-                for (int x = 1; x <= DreamMapManager.Size.X; x++) {
-                    for (int y = 1; y <= DreamMapManager.Size.Y; y++) {
-                        if (!DreamMapManager.TryGetCellAt((x, y), z, out var cell))
-                            continue;
-
-                        if (cell.Area == area) {
-                            loc = cell.Turf;
-                            break;
-                        }
-                    }
-                }
+            // The area's first turf in world order: lowest z, then lowest y, then lowest x
+            DreamObjectTurf? first = null;
+            foreach (var t in area.Turfs) {
+                if (first == null || t.Z < first.Z || (t.Z == first.Z && (t.Y < first.Y || (t.Y == first.Y && t.X < first.X))))
+                    first = t;
             }
+
+            loc = first;
         }
 
         switch (loc) {

@@ -270,6 +270,12 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
         }
     }
 
+    /// <summary>
+    /// True if this value refers to exactly this object. Doesn't dereference the value, so it's cheap to call on every element of a list.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public readonly bool RefEqualsObject(DreamObject obj) => Type == DreamValueType.DreamObject && ReferenceEquals(_refValue, obj);
+
     public DreamObject? MustGetValueAsDreamObject() {
         if (Type != DreamValueType.DreamObject) {
             ThrowInvalidCastDreamObject();

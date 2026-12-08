@@ -61,6 +61,20 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     }
 
     public override void Update(float frameTime) {
+        SendQueuedAppearances();
+
+        base.Update(frameTime);
+    }
+
+    /// <summary>
+    /// Sends clients the appearances registered and removed since the last call.
+    /// </summary>
+    /// <remarks>
+    /// Also called after DM code runs each tick, which is after this system's Update().
+    /// Otherwise a new appearance would reach clients a tick after the entity states that use it,
+    /// and they'd show the change a tick late (an atom's new glide_size would only apply after its move started).
+    /// </remarks>
+    public void SendQueuedAppearances() {
         lock (_lock) {
             if (_appearanceSendQueue.Count > 0) {
                 using var compressed = MsgAllAppearances.CompressAppearances(_appearanceSendQueue, _appearanceSendQueue.Count, _serializer);
@@ -88,8 +102,6 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
                 }
             }
         }
-
-        base.Update(frameTime);
     }
 
     private void OnPlayerStatusChanged(object? sender, SessionStatusEventArgs e) {

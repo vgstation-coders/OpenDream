@@ -34,15 +34,16 @@ public sealed partial class DreamObjectWorld : DreamObject {
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.world");
 
-    private double TickLag {
-        get => _gameTiming.TickPeriod.TotalMilliseconds / 100;
-        set => _gameTiming.TickRate = (byte)(1000 / (value * 100));
-    }
+    // BYOND keeps tick_lag as a whole number of milliseconds, and world.time goes up by exactly tick_lag each tick.
+    // RT can only run a whole number of ticks a second, so the server itself ticks at world.fps.
+    // e.g. tick_lag 0.33 is 33 ms in BYOND; here the server runs 30 ticks a second but world.tick_lag still reads 0.33.
+    private int _tickLagMs = 100;
 
-    private int Fps {
-        get => _gameTiming.TickRate;
-        set => _gameTiming.TickRate = (byte)value;
-    }
+    /// <summary>world.tick_lag, in deciseconds</summary>
+    public float TickLag => (float)(_tickLagMs * 0.01f); // BYOND reads it back as ms * 0.01 in single precision
+
+    /// <summary>world.fps: ticks per second, rounded half up (16 ms reads as 63)</summary>
+    private int Fps => (int)Math.Round(1000.0 / _tickLagMs, MidpointRounding.AwayFromZero);
 
     // world.time accumulates tick_lag tick by tick, so changing tick_lag or fps mustn't rescale the time already passed.
     // These hold world.time at the last change and the tick it happened on, counted from world start.
@@ -52,7 +53,7 @@ public sealed partial class DreamObjectWorld : DreamObject {
     private uint TicksSinceStart => DreamManager.Initialized ? _gameTiming.CurTick.Value - DreamManager.InitializedTick.Value : 0;
 
     /// <summary>world.time, in deciseconds</summary>
-    public double Time => _timeBase + (TicksSinceStart - _timeBaseTick) * TickLag;
+    public double Time => _timeBase + (TicksSinceStart - _timeBaseTick) * (double)TickLag;
 
     /// <summary>Call before tick_lag or fps changes, to keep the time passed so far at the old tick_lag</summary>
     private void RebaseTime() {
@@ -347,20 +348,44 @@ public sealed partial class DreamObjectWorld : DreamObject {
         }
     }
 
-    private void SetFps(DreamValue fps) {
-        if (!fps.TryGetValueAsFloat(out var fpsValue))
-            fpsValue = 10f;
-
+    private void SetTickLagMs(int tickLagMs) {
         RebaseTime();
-        Fps = (int)Math.Round(fpsValue);
+        _tickLagMs = tickLagMs;
+
+        var tickRate = (ushort)Math.Clamp(Fps, 1, 1000);
+        _gameTiming.TickRate = tickRate;
+
+        // Also set the replicated net.tickrate cvar so clients tick at the same rate.
+        // Their gliding depends on it, because glide_size is measured in server ticks.
+        _cfg.SetCVar(CVars.NetTickrate, (int)tickRate);
+    }
+
+    /// <summary>
+    /// Turns a tick length into the whole number of ms BYOND keeps: rounded down, at least 1 ms
+    /// </summary>
+    private static int ToTickLagMs(float milliseconds) {
+        if (float.IsNaN(milliseconds))
+            return 100;
+
+        return (int)Math.Clamp(MathF.Floor(milliseconds), 1f, 1_000_000f);
+    }
+
+    private void SetFps(DreamValue fps) {
+        // An invalid fps or 0 sets tick_lag back to 1, like BYOND
+        var tickLagMs = 100;
+        if (fps.TryGetValueAsFloat(out var fpsValue) && fpsValue != 0)
+            tickLagMs = ToTickLagMs((float)(1000f / fpsValue));
+
+        SetTickLagMs(tickLagMs);
     }
 
     private void SetTicklag(DreamValue value) {
-        if (!value.TryGetValueAsFloat(out var tickLag))
-            tickLag = 1; // An invalid tick_lag gets turned into 1
+        // An invalid tick_lag or 0 gets turned into 1, like BYOND
+        var tickLagMs = 100;
+        if (value.TryGetValueAsFloat(out var tickLag) && tickLag != 0)
+            tickLagMs = ToTickLagMs((float)(tickLag * 100f));
 
-        RebaseTime();
-        TickLag = tickLag;
+        SetTickLagMs(tickLagMs);
     }
 
     private void SetSleepOffline(DreamValue sleepOffline) {
