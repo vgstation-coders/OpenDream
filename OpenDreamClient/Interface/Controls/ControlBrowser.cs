@@ -54,18 +54,6 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
         _webView.AddResourceRequestHandler(RequestHandler);
         _webView.AddBeforeBrowseHandler(BeforeBrowseHandler);
-        _webView.OnVisibilityChanged += (args) => {
-            if (args.Visible) {
-                OnShowEvent();
-            } else {
-                OnHideEvent();
-            }
-        };
-
-        if(ControlDescriptor.IsVisible.Value)
-            OnShowEvent();
-        else
-            OnHideEvent();
 
         return _panel;
     }
@@ -288,6 +276,27 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         // Execute the callback
         var json = jsonBuilder.ToString();
         _webView.ExecuteJavaScript($"{callback}({json})");
+    }
+
+    /// <summary>
+    /// Whether the game is currently showing this browser, i.e. browse() last sent it content rather than null
+    /// </summary>
+    private bool _shownByGame;
+
+    /// <summary>
+    /// Called when browse() sends content to (or clears) this browser.
+    /// Like BYOND, on-show and on-hide run only when the game shows or hides the browser this way,
+    /// not when the control is created, so a skin can use them to swap the browser's pane in and out.
+    /// </summary>
+    public void SetShownByGame(bool shown) {
+        if (_shownByGame == shown)
+            return;
+
+        _shownByGame = shown;
+        if (shown)
+            OnShowEvent();
+        else
+            OnHideEvent();
     }
 
     private void OnShowEvent() {

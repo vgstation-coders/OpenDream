@@ -24,6 +24,7 @@ public sealed partial class ControlWindow : InterfaceControl {
 
     public WindowDescriptor WindowDescriptor => (WindowDescriptor)ElementDescriptor;
 
+    private PanelContainer _background = default!;
     private PanelContainer _menuContainer = default!;
     private LayoutContainer _canvas = default!;
 
@@ -50,6 +51,8 @@ public sealed partial class ControlWindow : InterfaceControl {
             _menuContainer.Visible = false;
         }
 
+        UpdateColors();
+
         if(!WindowDescriptor.IsPane.Value)
             UpdateWindowAttributes(_myWindow);
 
@@ -57,6 +60,36 @@ public sealed partial class ControlWindow : InterfaceControl {
             Macro.SetActive();
         }
     }
+
+    /// <summary>
+    /// Applies background-color and text-color to the window's own surface and its menu bar.
+    /// A pane has no OS window to color, so without this its background-color did nothing.
+    /// </summary>
+    private void UpdateColors() {
+        var background = WindowDescriptor.BackgroundColor.Value;
+        if (background == Color.Transparent) {
+            _background.PanelOverride = null;
+            _menuContainer.PanelOverride = new StyleBoxFlat(Color.White);
+            _menuContainer.Stylesheet = null;
+            _menuTheme = null;
+            return;
+        }
+
+        _background.PanelOverride = new StyleBoxFlat(background);
+
+        // text-color defaults to black, which is unreadable on a dark background the skin didn't pair a text color with
+        var textColor = WindowDescriptor.TextColor.Value;
+        if (textColor == Color.Black || textColor == Color.Transparent)
+            textColor = DreamStylesheet.ContrastingTextColor(background);
+
+        _menuContainer.PanelOverride = new StyleBoxFlat(background);
+        if (_menuTheme != (background, textColor)) {
+            _menuTheme = (background, textColor);
+            _menuContainer.Stylesheet = DreamStylesheet.Extend(DreamStylesheet.MakeThemedMenuBarRules(background, textColor));
+        }
+    }
+
+    private (Color, Color)? _menuTheme;
 
     /// <summary>
     /// Closes the window if it is a child window. No effect if it is either a default window or a pane
@@ -268,20 +301,27 @@ public sealed partial class ControlWindow : InterfaceControl {
     // Because of how windows are not always real windows,
     // UIControl contains the *contents* of the window, not the actual OS window itself.
     protected override Control CreateUIElement() {
-        var container = new BoxContainer {
+        // The background panel paints the window's background-color, which matters for panes (they have no OS window)
+        var container = new PanelContainer {
             RectClipContent = true,
-            Orientation = BoxContainer.LayoutOrientation.Vertical,
             Children = {
-                (_menuContainer = new PanelContainer {
-                    PanelOverride = new StyleBoxFlat(Color.White),
-                    HorizontalExpand = true
-                }),
-                (_canvas = new LayoutContainer {
-                    InheritChildMeasure = false,
-                    VerticalExpand = true
-                })
+                new BoxContainer {
+                    Orientation = BoxContainer.LayoutOrientation.Vertical,
+                    Children = {
+                        (_menuContainer = new PanelContainer {
+                            PanelOverride = new StyleBoxFlat(Color.White),
+                            HorizontalExpand = true
+                        }),
+                        (_canvas = new LayoutContainer {
+                            InheritChildMeasure = false,
+                            VerticalExpand = true
+                        })
+                    }
+                }
             }
         };
+
+        _background = container;
 
         _canvas.OnResized += CanvasOnResized;
 

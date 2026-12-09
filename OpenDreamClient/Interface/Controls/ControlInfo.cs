@@ -283,6 +283,8 @@ public sealed partial class ControlInfo : InterfaceControl {
     private readonly SortedDictionary<string, VerbPanel> _verbPanels = new();
 
     private bool _defaultPanelSent;
+    private bool _shownByGame;
+    private (Color, Color?)? _tabTheme;
 
     public ControlInfo(ControlDescriptor controlDescriptor, ControlWindow window) : base(controlDescriptor, window) {
         IoCManager.InjectDependencies(this);
@@ -297,19 +299,6 @@ public sealed partial class ControlInfo : InterfaceControl {
         };
 
         _tabControl.OnTabChanged += OnSelectionChanged;
-
-        _tabControl.OnVisibilityChanged += args => {
-            if (args.Visible) {
-                OnShowEvent();
-            } else {
-                OnHideEvent();
-            }
-        };
-
-        if (ControlDescriptor.IsVisible.Value)
-            OnShowEvent();
-        else
-            OnHideEvent();
 
         return _container;
     }
@@ -329,11 +318,33 @@ public sealed partial class ControlInfo : InterfaceControl {
         _tabControl.TabFontColorInactiveOverride = (InfoDescriptor.TabTextColor.Value != Color.Transparent)
             ? InfoDescriptor.TabTextColor.Value
             : null;
+        UpdateTabTheme();
 
         foreach (var panel in _statPanels.Values)
             panel.UpdateElementDescriptor(InfoDescriptor);
         foreach (var panel in _verbPanels.Values)
             panel.UpdateElementDescriptor(InfoDescriptor);
+    }
+
+    /// <summary>
+    /// The default tabs are a light texture that tab-background-color can't recolor,
+    /// so a skin that sets it gets flat tabs drawn in its colors instead
+    /// </summary>
+    private void UpdateTabTheme() {
+        var tabBackground = InfoDescriptor.TabBackgroundColor.Value;
+        var tabText = (InfoDescriptor.TabTextColor.Value != Color.Transparent) ? InfoDescriptor.TabTextColor.Value : (Color?)null;
+        var theme = (tabBackground != Color.Transparent) ? (tabBackground, tabText) : ((Color, Color?)?)null;
+        if (theme == _tabTheme)
+            return;
+
+        _tabTheme = theme;
+        if (theme is { } t) {
+            _tabControl.AddStyleClass(DreamStylesheet.StyleClassThemedTabs);
+            _tabControl.Stylesheet = DreamStylesheet.Extend(DreamStylesheet.MakeThemedTabRule(t.Item1, t.Item2));
+        } else {
+            _tabControl.RemoveStyleClass(DreamStylesheet.StyleClassThemedTabs);
+            _tabControl.Stylesheet = null;
+        }
     }
 
     public void RefreshVerbs(ClientVerbSystem verbSystem) {
@@ -365,6 +376,8 @@ public sealed partial class ControlInfo : InterfaceControl {
                 _statPanels.Remove(existingPanel.Key);
             }
         }
+
+        UpdateShownByGame();
 
         foreach (var updatingPanel in pUpdateStatPanels.StatPanels) {
             if (!_statPanels.TryGetValue(updatingPanel.Key, out var panel)) {
@@ -407,6 +420,7 @@ public sealed partial class ControlInfo : InterfaceControl {
 
     private void SortPanels() {
         _tabControl.Children.Clear();
+        UpdateShownByGame();
         foreach (var (_, statPanel) in _statPanels) {
             _tabControl.AddChild(statPanel);
         }
@@ -423,6 +437,23 @@ public sealed partial class ControlInfo : InterfaceControl {
         };
 
         _netManager.ClientSendMessage(msg);
+    }
+
+    /// <summary>
+    /// Like BYOND, the game "shows" the info control once it has any stat or verb panels, and hides it when it has none.
+    /// on-show and on-hide run on those changes, not when the control is created,
+    /// so a skin can use them to put the info control's pane on screen only when there's something in it.
+    /// </summary>
+    private void UpdateShownByGame() {
+        var shown = _statPanels.Count > 0 || _verbPanels.Count > 0;
+        if (shown == _shownByGame)
+            return;
+
+        _shownByGame = shown;
+        if (shown)
+            OnShowEvent();
+        else
+            OnHideEvent();
     }
 
     public void OnShowEvent() {

@@ -1,3 +1,4 @@
+using System.Linq;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamClient.Interface.Controls.UI;
 using Robust.Client.Graphics;
@@ -11,6 +12,97 @@ namespace OpenDreamClient.Interface;
 
 public static class DreamStylesheet {
     public static Color DefaultBackgroundColor = Color.FromHex("#F0F0F0");
+
+    /// <summary>
+    /// Style class for an info control's tabs once the skin has given them a tab-background-color
+    /// </summary>
+    public const string StyleClassThemedTabs = "DMFThemedTabs";
+
+    private static StyleRule[] _baseRules = [];
+
+    /// <summary>
+    /// The default stylesheet with some rules added, for a control whose skin colors need styles RT has no overrides for
+    /// </summary>
+    public static Stylesheet Extend(params StyleRule[] rules) {
+        return new Stylesheet(_baseRules.Concat(rules).ToArray());
+    }
+
+    /// <summary>
+    /// Black or white, whichever reads better on the given background
+    /// </summary>
+    public static Color ContrastingTextColor(Color background) {
+        return Luminance(background) > 0.5f ? Color.Black : Color.White;
+    }
+
+    /// <summary>
+    /// Moves a color towards white if it's dark, or towards black if it's light.
+    /// Used to derive borders and hover colors from a single skin color.
+    /// </summary>
+    public static Color Shade(Color color, float amount) {
+        var target = Luminance(color) > 0.5f ? Color.Black : Color.White;
+
+        return Color.InterpolateBetween(color, target, amount).WithAlpha(color.A);
+    }
+
+    private static float Luminance(Color color) {
+        return 0.2126f * color.R + 0.7152f * color.G + 0.0722f * color.B;
+    }
+
+    /// <summary>
+    /// Flat tab styles in the given colors, replacing the default textured tabs
+    /// </summary>
+    public static StyleRule MakeThemedTabRule(Color background, Color? textColor) {
+        var border = Shade(background, 0.25f);
+        var text = textColor ?? ContrastingTextColor(background);
+
+        var active = new StyleBoxFlat {
+            BackgroundColor = background,
+            BorderColor = border,
+            BorderThickness = new Thickness(1, 1, 1, 0),
+            ContentMarginLeftOverride = 5,
+            ContentMarginRightOverride = 5,
+            ContentMarginBottomOverride = 5 // The selected button is positioned higher than the rest
+        };
+
+        var inactive = new StyleBoxFlat {
+            BackgroundColor = Shade(background, 0.1f),
+            BorderColor = border,
+            BorderThickness = new Thickness(1, 1, 1, 0),
+            ContentMarginLeftOverride = 5,
+            ContentMarginRightOverride = 5,
+            PaddingTop = 3 // Account for the active button's ContentMarginBottomOverride
+        };
+
+        return Element<TabContainer>().Class(StyleClassThemedTabs)
+            .Prop(TabContainer.StylePropertyTabStyleBox, active)
+            .Prop(TabContainer.StylePropertyTabStyleBoxInactive, inactive)
+            .Prop(TabContainer.stylePropertyTabFontColor, text)
+            .Prop(TabContainer.StylePropertyTabFontColorInactive, text);
+    }
+
+    /// <summary>
+    /// Menu bar text and hover colors for a window whose skin gave it a background color
+    /// </summary>
+    public static StyleRule[] MakeThemedMenuBarRules(Color background, Color textColor) {
+        return [
+            new StyleRule(new SelectorChild(
+                    new SelectorElement(typeof(MenuBar.MenuTopButton), null, null, null),
+                    new SelectorElement(typeof(Label), null, null, null)),
+                [
+                    new StyleProperty(Label.StylePropertyFontColor, textColor)
+                ]),
+
+            Element<MenuBar.MenuTopButton>()
+                .Pseudo(MenuBar.MenuTopButton.StylePseudoClassHover)
+                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat {
+                    BackgroundColor = Shade(background, 0.2f),
+                    ContentMarginLeftOverride = 3,
+                    ContentMarginRightOverride = 3,
+                    ContentMarginTopOverride = 2,
+                    ContentMarginBottomOverride = 2,
+                })
+        ];
+    }
 
     public static Stylesheet Make() {
         var res = IoCManager.Resolve<IResourceCache>();
@@ -59,7 +151,7 @@ public static class DreamStylesheet {
             PaddingTop = 3 // Account for the active button's ContentMarginBottomOverride
         };
 
-        return new Stylesheet(new StyleRule[] {
+        _baseRules = new StyleRule[] {
             Element<WindowRoot>()
                 .Prop(UIRoot.StylePropBackground, DefaultBackgroundColor),
 
@@ -272,6 +364,8 @@ public static class DreamStylesheet {
                     ContentMarginTopOverride = 2,
                     ContentMarginBottomOverride = 2,
                 }),
-        });
+        };
+
+        return new Stylesheet(_baseRules);
     }
 }

@@ -15,6 +15,11 @@ internal sealed class ControlChild(ControlDescriptor controlDescriptor, ControlW
     protected override Control CreateUIElement() {
         _splitter = new Splitter();
 
+        // Keep the descriptor in step with the user's dragging, or the next winset to this element
+        // (a background-color change, say) would snap the splitter back to where the DMF put it
+        _splitter.OnSplitterMoved += percentage => ChildDescriptor.Splitter = new DMFPropertyNum(percentage * 100f);
+        _splitter.OnDragFinished += () => InterfaceManager.SaveParams(this);
+
         return _splitter;
     }
 
@@ -33,6 +38,11 @@ internal sealed class ControlChild(ControlDescriptor controlDescriptor, ControlW
         _splitter.ShowSplitter = ChildDescriptor.ShowSplitter.Value;
         _splitter.Vertical = ChildDescriptor.IsVert.Value;
         _splitter.SplitterPercentage = ChildDescriptor.Splitter.Value / 100f;
+        _splitter.Lock = ChildDescriptor.Lock.Value.ToLowerInvariant() switch {
+            "left" or "top" => Splitter.LockMode.Left,
+            "right" or "bottom" => Splitter.LockMode.Right,
+            _ => Splitter.LockMode.None
+        };
         _splitter.DragStyleBoxOverride = new StyleBoxColoredTexture {
             BackgroundColor = (ChildDescriptor.BackgroundColor.Value != Color.Transparent)
                 ? ChildDescriptor.BackgroundColor.Value
