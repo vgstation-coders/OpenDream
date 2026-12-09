@@ -23,6 +23,24 @@ public sealed class DMIResource : DreamResource {
 
     private Texture? _textureWithoutBlack;
 
+    /// <summary>
+    /// Which pixels of the image are filled (half opaque or more), a bit each, row by row
+    /// </summary>
+    private ulong[] _filled = Array.Empty<ulong>();
+
+    private int _imageWidth;
+
+    /// <summary>
+    /// The frames that fill only half their icon, cut along a diagonal (corner walls), by their top-left pixel in the
+    /// image: the corner at the right angle of the half they fill
+    /// </summary>
+    private readonly Dictionary<Vector2i, AtomDirection> _halfFrames = new();
+
+    /// <summary>
+    /// <see cref="GetFilledPixels"/>'s answers so far, by the frame's top-left pixel in the image and the part asked for
+    /// </summary>
+    private readonly Dictionary<(Vector2i Frame, UIBox2i Part), UIBox2i?> _filledBoxes = new();
+
     public DMIResource(int id, byte[] data) : base(id, data) {
         _states = new Dictionary<string, State>();
         ProcessDMIData();
@@ -51,6 +69,18 @@ public sealed class DMIResource : DreamResource {
             State state = new State(Texture, parsedState, description.Width, description.Height);
 
             _states.Add(parsedState.Name, state);
+        }
+
+        FindFilledPixels(image);
+        _filledBoxes.Clear();
+        _halfFrames.Clear();
+        foreach (DMIParser.ParsedDMIState parsedState in description.States.Values) {
+            foreach (DMIParser.ParsedDMIFrame[] parsedFrames in parsedState.Directions.Values) {
+                foreach (DMIParser.ParsedDMIFrame frame in parsedFrames) {
+                    if (FindHalf(frame.X, frame.Y, description.Width, description.Height) is { } corner)
+                        _halfFrames[new Vector2i(frame.X, frame.Y)] = corner;
+                }
+            }
         }
     }
 
@@ -130,6 +160,121 @@ public sealed class DMIResource : DreamResource {
 
         _textureWithoutBlack = IoCManager.Resolve<IClyde>().LoadTextureFromImage(image, name: $"DMI Resource #{Id} without black");
         return _textureWithoutBlack;
+    }
+
+    /// <summary>
+    /// If an icon state's first frame in a direction fills only half its icon, cut along a diagonal (a corner wall), the
+    /// corner at the right angle of that half
+    /// </summary>
+    public AtomDirection? GetHalfCorner(string? stateName, AtomDirection direction) {
+        if (_halfFrames.Count == 0 || GetFrame(stateName, direction) is not { } frame)
+            return null;
+
+        return _halfFrames.TryGetValue(frame, out var corner) ? corner : null;
+    }
+
+    /// <summary>
+    /// The box around the filled pixels in part of an icon state's first frame in a direction
+    /// </summary>
+    /// <param name="stateName">The icon state</param>
+    /// <param name="direction">The direction</param>
+    /// <param name="part">The part of the frame to look in, in pixels from its top-left</param>
+    /// <returns>In pixels from the frame's top-left. Null if none of the part's pixels are filled.</returns>
+    public UIBox2i? GetFilledPixels(string? stateName, AtomDirection direction, UIBox2i part) {
+        if (GetFrame(stateName, direction) is not { } frame)
+            return null;
+
+        if (_filledBoxes.TryGetValue((frame, part), out var box))
+            return box;
+
+        int left = int.MaxValue, top = int.MaxValue, right = int.MinValue, bottom = int.MinValue;
+        for (var row = Math.Max(0, part.Top); row < Math.Min(IconSize.Y, part.Bottom); row++) {
+            for (var column = Math.Max(0, part.Left); column < Math.Min(IconSize.X, part.Right); column++) {
+                if (!IsFilled(frame.X + column, frame.Y + row))
+                    continue;
+
+                left = Math.Min(left, column);
+                right = Math.Max(right, column + 1);
+                top = Math.Min(top, row);
+                bottom = Math.Max(bottom, row + 1);
+            }
+        }
+
+        box = left == int.MaxValue ? null : new UIBox2i(left, top, right, bottom);
+        _filledBoxes.Add((frame, part), box);
+        return box;
+    }
+
+    /// <summary>
+    /// The top-left pixel, in the image, of the first frame drawn for an icon state in a direction
+    /// </summary>
+    private Vector2i? GetFrame(string? stateName, AtomDirection direction) {
+        if (GetState(stateName)?.GetFrames(direction) is not { Length: > 0 } frames)
+            return null;
+
+        var region = frames[0].SubRegion;
+        return new Vector2i((int)region.Left, (int)region.Top);
+    }
+
+    private bool IsFilled(int x, int y) {
+        var pixel = y * _imageWidth + x;
+        if (x >= _imageWidth || pixel >> 6 >= _filled.Length) // A frame the image doesn't have room for
+            return false;
+
+        return (_filled[pixel >> 6] & (1UL << (pixel & 63))) != 0;
+    }
+
+    private void FindFilledPixels(Image<Rgba32> image) {
+        var pixels = image.GetPixelSpan();
+
+        _imageWidth = image.Width;
+        _filled = new ulong[(pixels.Length + 63) / 64];
+        for (var i = 0; i < pixels.Length; i++) {
+            if (pixels[i].A >= 128)
+                _filled[i >> 6] |= 1UL << (i & 63);
+        }
+    }
+
+    /// <summary>
+    /// Whether a frame fills just the half of its icon on one side of a diagonal, and which: the corner at that half's
+    /// right angle
+    /// </summary>
+    private AtomDirection? FindHalf(int x, int y, int width, int height) {
+        // The middles of the four triangles the diagonals make: a half fills two of them next to each other
+        var top = IsFilled(x + width / 2, y + height / 6);
+        var bottom = IsFilled(x + width / 2, y + height - 1 - height / 6);
+        var left = IsFilled(x + width / 6, y + height / 2);
+        var right = IsFilled(x + width - 1 - width / 6, y + height / 2);
+        AtomDirection corner;
+        if (top && right && !bottom && !left)
+            corner = AtomDirection.Northeast;
+        else if (right && bottom && !left && !top)
+            corner = AtomDirection.Southeast;
+        else if (bottom && left && !top && !right)
+            corner = AtomDirection.Southwest;
+        else if (left && top && !right && !bottom)
+            corner = AtomDirection.Northwest;
+        else
+            return null;
+
+        // All of that half has to be filled, and none of the other, apart from within 2 pixels of the diagonal
+        var length = MathF.Sqrt(width * width + height * height);
+        for (var row = 0; row < height; row++) {
+            for (var column = 0; column < width; column++) {
+                float across = (column + 0.5f) * height, down = (row + 0.5f) * width;
+                var inHalf = corner switch { // How far this is into the half, in pixels
+                    AtomDirection.Northeast => across - down,
+                    AtomDirection.Southwest => down - across,
+                    AtomDirection.Southeast => across + down - width * height,
+                    _ => width * height - across - down
+                } / length;
+
+                if (MathF.Abs(inHalf) > 2f && IsFilled(x + column, y + row) != inHalf > 0)
+                    return null;
+            }
+        }
+
+        return corner;
     }
 
     public ICursor? GetStateAsImage(IClyde clyde, string? stateName) {
