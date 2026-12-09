@@ -9,18 +9,19 @@ jobs:
     name: Checking parity
     runs-on: ubuntu-latest
     steps:
+      # A pull_request run checks out GitHub's test merge of the PR into master. Its first parent is the master it was
+      # merged into, so fetching 2 commits deep is enough to diff the PR's changes against that.
       - name: Checkout
         uses: actions/checkout@v4
         with:
             fetch-depth: 2
-      - name: Fetch master for diffing
-        run: |
-            git fetch origin master:master --depth=1
-        
+
+      # Diffing against the master branch instead would need the PR's merge base with it, which a shallow fetch doesn't
+      # have once master moves on after the test merge was made.
       - name: Check for test changes
         id: changed-files
         run: |
-            git diff --diff-filter=ACMR --name-only origin/master...HEAD 'Content.Tests/DMProject/Tests/**/*.dm' 'Content.Tests/DMProject/BrokenTests/**/*.dm' >> test_file_diffs
+            git diff --diff-filter=ACMR --name-only HEAD^1 HEAD -- 'Content.Tests/DMProject/Tests/**/*.dm' 'Content.Tests/DMProject/BrokenTests/**/*.dm' >> test_file_diffs
             echo "changed_files_count=$(wc -l < test_file_diffs)" >> $GITHUB_OUTPUT
 
       - name: Add Architecture
