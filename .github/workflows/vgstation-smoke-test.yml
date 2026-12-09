@@ -20,10 +20,6 @@ jobs:
     name: Boot vgstation13 with no runtime errors
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # Non-blocking until the vgstation13 compatibility fixes (vgstation-coders/OpenDream#1) are on master.
-    # Without them vgstation13 runtimes on OpenDream, so this job is expected to fail.
-    # Remove this line once that PR is merged and this job passes on master.
-    continue-on-error: true
     steps:
     - name: Checkout OpenDream
       uses: actions/checkout@v4
