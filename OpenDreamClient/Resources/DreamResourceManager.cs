@@ -6,6 +6,7 @@ using Robust.Shared.ContentPack;
 using Robust.Shared.Network;
 using Robust.Shared.Utility;
 using System.Linq;
+using System.Threading;
 using SpaceWizards.Sodium;
 
 namespace OpenDreamClient.Resources;
@@ -45,10 +46,13 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
     private ISawmill _sawmill = default!;
 
+    // Also read by the browser's resource request handler, which runs on a CEF thread
     private readonly HashSet<string> _activeBrowseRscRequests = new();
+    private int _gameThreadId;
 
     public void Initialize() {
         _sawmill = Logger.GetSawmill("opendream.res");
+        _gameThreadId = Environment.CurrentManagedThreadId;
 
         _netManager.RegisterNetMessage<MsgBrowseResource>(RxBrowseResource);
         _netManager.RegisterNetMessage<MsgBrowseResourceResponse>(RxBrowseResourceResponse);
@@ -82,8 +86,10 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         if(_resourceManager.UserData.Exists(GetCacheFilePath(message.Filename)) && GetFileHash(GetCacheFilePath(message.Filename)).SequenceEqual(message.DataHash)){
             _sawmill.Verbose($"Cache hit for {message.Filename}");
         } else {
-            if (_activeBrowseRscRequests.Contains(message.Filename)) //we've already requested it, don't need to do it again
-                return;
+            lock (_activeBrowseRscRequests) {
+                if (!_activeBrowseRscRequests.Add(message.Filename)) //we've already requested it, don't need to do it again
+                    return;
+            }
 
             if (_resourceManager.UserData.Exists(GetCacheFilePath(message.Filename))) {
                 _sawmill.Debug($"Cache hit for {message.Filename} but hashes did not match (hash: {BitConverter.ToString(GetFileHash(GetCacheFilePath(message.Filename)))}). Re-requesting!");
@@ -92,7 +98,6 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
                 _sawmill.Debug($"Cache miss for {message.Filename}, requesting from server.");
             }
 
-            _activeBrowseRscRequests.Add(message.Filename);
             _netManager.ServerChannel?.SendMessage(new MsgBrowseResourceRequest { Filename = message.Filename });
         }
     }
@@ -105,10 +110,19 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     }
 
     private void RxBrowseResourceResponse(MsgBrowseResourceResponse message) {
-        if (_activeBrowseRscRequests.Contains(message.Filename)) {
-            _activeBrowseRscRequests.Remove(message.Filename);
+        bool wasRequested;
+        lock (_activeBrowseRscRequests) {
+            wasRequested = _activeBrowseRscRequests.Contains(message.Filename);
+        }
+
+        if (wasRequested) {
             EnsureCacheDirectory();
             CreateCacheFile(message.Filename, message.Data);
+
+            // Only stop tracking the request once the file exists, so a waiting EnsureCacheFile() sees it
+            lock (_activeBrowseRscRequests) {
+                _activeBrowseRscRequests.Remove(message.Filename);
+            }
         } else {
             _sawmill.Error($"Received a browse_rsc response for a file we didn't ask for: {message.Filename}");
         }
@@ -254,11 +268,29 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         if (_resourceManager.UserData.Exists(actualPath)) {
             return true;
         } else {
-            if (_activeBrowseRscRequests.Contains(actualPath.Filename)) {
+            bool isRequested;
+            lock (_activeBrowseRscRequests) {
+                isRequested = _activeBrowseRscRequests.Contains(actualPath.Filename);
+            }
+
+            if (isRequested) {
                 //block until the file arrives for like 5 seconds, then give up
                 DateTime thresholdTime = DateTime.Now.AddSeconds(timeoutSeconds);
-                while (!_resourceManager.UserData.Exists(actualPath) && DateTime.Now < thresholdTime) {
-                    _netManager.ProcessPackets(); //todo this should be sleep
+                while (DateTime.Now < thresholdTime) {
+                    // Packets can only be processed on the game thread. Anything else (the browser's
+                    // request handler runs on a CEF thread) waits for the game thread to receive the file.
+                    bool onGameThread = Environment.CurrentManagedThreadId == _gameThreadId;
+
+                    // The request is forgotten once the file has been completely written
+                    lock (_activeBrowseRscRequests) {
+                        if (!_activeBrowseRscRequests.Contains(actualPath.Filename))
+                            break;
+                        if (!onGameThread)
+                            Monitor.Wait(_activeBrowseRscRequests, 5);
+                    }
+
+                    if (onGameThread)
+                        _netManager.ProcessPackets();
                 }
 
                 return _resourceManager.UserData.Exists(actualPath);

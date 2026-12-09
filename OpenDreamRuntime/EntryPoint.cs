@@ -1,5 +1,6 @@
 ﻿using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Procs.DebugAdapter;
+using OpenDreamRuntime.Rendering;
 using OpenDreamShared;
 using Robust.Shared;
 using Robust.Shared.Configuration;
@@ -22,6 +23,8 @@ namespace OpenDreamRuntime {
         [Dependency] private ServerInfoManager _serverInfoManager = default!;
 
         private ServerVerbSystem? _serverVerbSystem;
+        private ServerAppearanceSystem? _appearanceSystem;
+        private DMISpriteSystem? _spriteSystem;
 
         public override void Init() {
             IComponentFactory componentFactory = IoCManager.Resolve<IComponentFactory>();
@@ -60,6 +63,8 @@ namespace OpenDreamRuntime {
 
         public override void PostInit() {
             _serverVerbSystem = _entitySystemManager.GetEntitySystem<ServerVerbSystem>();
+            _appearanceSystem = _entitySystemManager.GetEntitySystem<ServerAppearanceSystem>();
+            _spriteSystem = _entitySystemManager.GetEntitySystem<DMISpriteSystem>();
 
             int debugAdapterPort = _configManager.GetCVar(OpenDreamCVars.DebugAdapterLaunched);
             if (debugAdapterPort == 0) {
@@ -90,6 +95,10 @@ namespace OpenDreamRuntime {
             if (level == ModUpdateLevel.PostEngine) {
                 _serverVerbSystem?.RunRepeatingVerbs();
                 _dreamManager.Update();
+
+                // Send the appearances DM code just made, so they go out in the same tick as the states using them
+                _spriteSystem?.RegisterChangedAppearances();
+                _appearanceSystem?.SendQueuedAppearances();
                 _debugManager.Update();
             }
         }

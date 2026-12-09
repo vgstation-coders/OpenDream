@@ -21,6 +21,15 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
         return ObjectDefinition.Type;
     }
 
+    /// <summary>
+    /// Drops the cached filters list, whose filter objects mirror the appearance's filters,
+    /// for when this atom gets a fresh appearance without them (a turf changing type, as in BYOND)
+    /// </summary>
+    protected void ResetFilters() {
+        _filters?.DecRef();
+        _filters = null;
+    }
+
     protected override void HandleDeletion() {
         _overlays?.DecRef();
         _underlays?.DecRef();
@@ -176,6 +185,14 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
 
                 break;
             }
+            case "luminosity":
+                // vg sets the same luminosity on every lit turf and lighting overlay over and over;
+                // skip the appearance churn when nothing changes
+                if (AtomManager.TryGetAppearance(this, out var currentAppearance) &&
+                    currentAppearance.Luminosity == AtomManager.GetLuminosityValue(value))
+                    break;
+
+                goto default;
             default:
                 if (AtomManager.IsValidAppearanceVar(varName)) {
                     // Basically AtomManager.UpdateAppearance() but without the performance impact of using actions

@@ -169,6 +169,34 @@ public class DreamList : DreamObject, IDreamList {
         return _associativeValues ??= new Dictionary<DreamValue, DreamValue>();
     }
 
+    /// <summary>
+    /// The associations kept in this list itself (what <see cref="CopyPairs"/> copies), or null if there are none.
+    /// Doesn't allocate, unlike <see cref="GetPairs"/>.
+    /// </summary>
+    public Dictionary<DreamValue, DreamValue>? GetAssociationsOrNull() {
+        return _associativeValues is { Count: > 0 } ? _associativeValues : null;
+    }
+
+    /// <summary>
+    /// Copies the elements, as <see cref="Enumerate"/> gives them, into an array rented from <see cref="System.Buffers.ArrayPool{T}.Shared"/>.
+    /// No references are added.
+    /// </summary>
+    /// <returns>The amount of elements copied</returns>
+    public int RentElementsCopy(out DreamValue[] buffer) {
+        if (GetType() != typeof(DreamList)) // Special lists enumerate something other than _elements
+            return ListSnapshot.RentCopy(Enumerate(), 16, out buffer);
+
+        buffer = System.Buffers.ArrayPool<DreamValue>.Shared.Rent(_elements.Count);
+        CollectionsMarshal.AsSpan(_elements).CopyTo(buffer);
+        return _elements.Count;
+    }
+
+    /// <summary>
+    /// The elements kept in this list itself, without copying them. Special lists keep theirs elsewhere; use <see cref="Enumerate"/> for those.
+    /// Don't run DM code while using it, it could change the list.
+    /// </summary>
+    public ReadOnlySpan<DreamValue> ElementsSpan => CollectionsMarshal.AsSpan(_elements);
+
     [MustDisposeResource]
     public virtual DreamValue GetElement(DreamValue key) {
         if (key.TryGetValueAsInteger(out int keyInteger)) {
@@ -216,7 +244,21 @@ public class DreamList : DreamObject, IDreamList {
     }
 
     public virtual void Remove(DreamValue value) {
-        int valueIndex = _elements.LastIndexOf(value);
+        // A live object only equals itself, so compare references directly. DreamValue.Equals dereferences
+        // every element to check Deleted, which is slow on long lists. Everything else keeps the full comparison.
+        int valueIndex;
+        if (value.Type == DreamValue.DreamValueType.DreamObject && value.MustGetValueAsDreamObject() is { } needle) {
+            valueIndex = -1;
+            var span = CollectionsMarshal.AsSpan(_elements);
+            for (int i = span.Length - 1; i >= 0; i--) {
+                if (span[i].RefEqualsObject(needle)) {
+                    valueIndex = i;
+                    break;
+                }
+            }
+        } else {
+            valueIndex = _elements.LastIndexOf(value);
+        }
 
         if (valueIndex != -1) {
             if (_associativeValues?.TryGetValue(value, out var associatedValue) is true)  {
@@ -258,6 +300,25 @@ public class DreamList : DreamObject, IDreamList {
 
         for (int i = start; i < end; i++) {
             if (_elements[i - 1].Equals(value)) return i;
+        }
+
+        return 0;
+    }
+
+    /// <summary>
+    /// Find() for special lists that don't keep their elements in <see cref="_elements"/>
+    /// </summary>
+    protected int FindIndexByEnumeration(DreamValue value, int start, int end) {
+        if (start < 1) start = 1;
+
+        int i = 1;
+        foreach (var element in Enumerate()) {
+            if (end > 0 && i >= end)
+                break;
+            if (i >= start && element.Equals(value))
+                return i;
+
+            i++;
         }
 
         return 0;
@@ -743,7 +804,7 @@ internal sealed class DreamGlobalVars(DreamObjectDefinition listDef) : DreamList
     }
 
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        throw new NotImplementedException($".Find() is not yet implemented on {GetType()}");
+        return FindIndexByEnumeration(value, start, end);
     }
 }
 
@@ -832,7 +893,7 @@ public sealed class ClientVerbsList : DreamList {
     }
 
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        throw new NotImplementedException($".Find() is not yet implemented on {GetType()}");
+        return FindIndexByEnumeration(value, start, end);
     }
 }
 
@@ -932,7 +993,7 @@ public sealed class VerbsList(DreamObjectTree objectTree, AtomManager atomManage
     }
 
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        throw new NotImplementedException($".Find() is not yet implemented on {GetType()}");
+        return FindIndexByEnumeration(value, start, end);
     }
 }
 
@@ -1015,8 +1076,32 @@ public sealed class DreamOverlaysList(DreamObjectDefinition listDef, DreamObject
         return GetOverlaysArray(AtomManager.MustGetAppearance(owner)).Length;
     }
 
+    public override bool ContainsKey(DreamValue value) {
+        return FindIndex(value) != 0;
+    }
+
+    // Overlays are compared by appearance, like Remove() does
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        throw new NotImplementedException($".Find() is not yet implemented on {GetType()}");
+        if (appearanceSystem == null)
+            return 0;
+
+        var ownerAppearance = AtomManager.MustGetAppearance(owner);
+        var overlayAppearance = CreateOverlayAppearance(AtomManager, value, ownerAppearance.Icon);
+        if (overlayAppearance == null)
+            return 0;
+
+        var searchingFor = appearanceSystem.AddAppearance(overlayAppearance, registerAppearance: false);
+        overlayAppearance.Dispose();
+
+        var overlays = GetOverlaysArray(ownerAppearance);
+        if (start < 1) start = 1;
+        if (end == 0 || end > overlays.Length) end = overlays.Length + 1;
+        for (int i = start; i < end; i++) {
+            if (overlays[i - 1].Equals(searchingFor))
+                return i;
+        }
+
+        return 0;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1136,7 +1221,7 @@ public sealed class DreamVisContentsList : DreamList {
     }
 
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        throw new NotImplementedException($".Find() is not yet implemented on {GetType()}");
+        return FindIndexByEnumeration(value, start, end);
     }
 
     public override bool ContainsKey(DreamValue value) {
@@ -1319,8 +1404,20 @@ public sealed class DreamFilterList(DreamObjectDefinition listDef, DreamObject o
         return GetAppearance().Filters.Length;
     }
 
+    public override bool ContainsKey(DreamValue value) {
+        return FindIndex(value) != 0;
+    }
+
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        throw new NotImplementedException($".Find() is not yet implemented on {GetType()}");
+        int filterIndex = -1;
+        if (value.TryGetValueAsDreamObject<DreamObjectFilter>(out var filterObject))
+            filterIndex = GetIndexOfFilter(filterObject.Filter);
+
+        filterIndex++; // 1-indexed
+        if (filterIndex == 0 || filterIndex < start || (end > 0 && filterIndex >= end))
+            return 0;
+
+        return filterIndex;
     }
 
     private ImmutableAppearance GetAppearance() {
@@ -1404,13 +1501,18 @@ public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOve
     }
 
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        throw new NotImplementedException($".Find() is not yet implemented on {GetType()}");
+        return FindIndexByEnumeration(value, start, end);
     }
 }
 
 // client.images list
 public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientImagesSystem? clientImagesSystem, DreamConnection connection) : DreamList(objectTree.List.ObjectDefinition, 0) {
     private readonly List<DreamValue> _imageObjects = new();
+
+    protected override void HandleDeletion() {
+        Cut();
+        base.HandleDeletion();
+    }
 
     public override DreamValue GetElement(DreamValue key) {
         if (!key.TryGetValueAsInteger(out var imageIndex) || imageIndex < 1 || imageIndex > _imageObjects.Count)
@@ -1439,6 +1541,7 @@ public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientIma
 
         clientImagesSystem?.AddImageObject(connection, image);
         _imageObjects.Add(value);
+        value.IncRef(); // The list keeps the image alive, like any other list
     }
 
     public override void Remove(DreamValue value) {
@@ -1446,14 +1549,16 @@ public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientIma
             return;
 
         clientImagesSystem?.RemoveImageObject(connection, image);
-        _imageObjects.Remove(value);
+        if (_imageObjects.Remove(value))
+            value.DecRef();
     }
 
     public override void Cut(int start = 1, int end = 0) {
         if (end == 0 || end > _imageObjects.Count + 1) end = _imageObjects.Count + 1;
 
         for (int i = start - 1; i < end - 1; i++) {
-            if (!_imageObjects[i].TryGetValueAsDreamObject<DreamObjectImage>(out var image))
+            using var value = _imageObjects[i];
+            if (!value.TryGetValueAsDreamObject<DreamObjectImage>(out var image))
                 continue;
 
             clientImagesSystem?.RemoveImageObject(connection, image);
@@ -1467,7 +1572,7 @@ public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientIma
     }
 
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        throw new NotImplementedException($".Find() is not yet implemented on {GetType()}");
+        return FindIndexByEnumeration(value, start, end);
     }
 
     public override bool ContainsKey(DreamValue value) => _imageObjects.Contains(value);
@@ -1512,7 +1617,7 @@ public sealed class WorldContentsList(DreamObjectDefinition listDef, AtomManager
     }
 
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        throw new NotImplementedException($".Find() is not yet implemented on {GetType()}");
+        return FindIndexByEnumeration(value, start, end);
     }
 
     public override bool ContainsKey(DreamValue value) {
@@ -1525,6 +1630,11 @@ public sealed class WorldContentsList(DreamObjectDefinition listDef, AtomManager
 // turf.contents list
 public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectTurf turf) : DreamList(listDef, 0) {
     private IDreamMapManager.Cell Cell => turf.Cell;
+
+    /// <summary>
+    /// The movables on the turf, in contents order, without copying them. Don't run DM code while using it.
+    /// </summary>
+    public List<DreamObjectMovable> Movables => Cell.Movables;
 
     public override DreamValue GetElement(DreamValue key) {
         if (!key.TryGetValueAsInteger(out var index))
@@ -1571,7 +1681,7 @@ public sealed class TurfContentsList(DreamObjectDefinition listDef, DreamObjectT
     }
 
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        throw new NotImplementedException($".Find() is not yet implemented on {GetType()}");
+        return FindIndexByEnumeration(value, start, end);
     }
 
     public override bool ContainsKey(DreamValue value) {
@@ -1656,7 +1766,7 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
     }
 
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        throw new NotImplementedException($".Find() is not yet implemented on {GetType()}");
+        return FindIndexByEnumeration(value, start, end);
     }
 
     public override bool ContainsKey(DreamValue value) {
@@ -1818,7 +1928,7 @@ internal sealed class ProcArgsList(DreamObjectDefinition listDef, ProcState stat
     }
 
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        throw new NotImplementedException($".Find() is not yet implemented on {GetType()}");
+        return FindIndexByEnumeration(value, start, end);
     }
 }
 
@@ -1877,6 +1987,24 @@ public sealed class SavefileDirList(DreamObjectDefinition listDef, DreamObjectSa
     }
 
     public override int FindIndex(DreamValue value, int start = 1, int end = 0) {
-        throw new NotImplementedException($".Find() is not yet implemented on {GetType()}");
+        if (!value.TryGetValueAsString(out var name))
+            return 0;
+
+        // Same ordering as GetElement(), so that dir[dir.Find(x)] == x
+        var count = backedSaveFile.CurrentDir.Count;
+        if (start < 1) start = 1;
+        if (end == 0 || end > count) end = count + 1;
+
+        var i = 1;
+        foreach (var key in backedSaveFile.CurrentDir.Keys) {
+            if (i >= end)
+                break;
+            if (i >= start && key == name)
+                return i;
+
+            i++;
+        }
+
+        return 0;
     }
 }

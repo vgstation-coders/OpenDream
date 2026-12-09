@@ -142,7 +142,11 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 var resource = new ResPath(newUri.AbsolutePath);
                 var path = HttpUtility.UrlDecode(resource.CanonPath); // files are saved in decoded form
 
-                if (!_dreamResource.EnsureCacheFile(path)) {
+                // The browser asks for a favicon on its own; a page without one isn't an error
+                var isUnrequestedFavicon = path == "/favicon.ico" &&
+                                           !_resourceManager.UserData.Exists(_dreamResource.GetCacheFilePath(path));
+
+                if (isUnrequestedFavicon || !_dreamResource.EnsureCacheFile(path)) {
                     stream = Stream.Null;
                     status = HttpStatusCode.NotFound;
                 } else {
@@ -233,6 +237,34 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         var jsonBuilder = new StringBuilder(); // Build the JSON object that the callback receives
 
         jsonBuilder.Append("{ ");
+
+        // With several elements (id=a;b or id=window.*), the callback's keys are "element.property"
+        if (elementId.Contains(';') || elementId.Contains(".*")) {
+            foreach (var id in InterfaceManager.ExpandElementIds(elementId)) {
+                foreach (var wingetting in properties) {
+                    if (jsonBuilder.Length > 2)
+                        jsonBuilder.Append(", ");
+
+                    jsonBuilder.Append('"');
+                    jsonBuilder.Append(HttpUtility.JavaScriptStringEncode($"{id}.{wingetting}"));
+                    jsonBuilder.Append("\": ");
+
+                    var result = InterfaceManager.WinGet(id, wingetting, forceJson: forceJson);
+                    if (forceJson) {
+                        jsonBuilder.Append(result);
+                    } else {
+                        jsonBuilder.Append('"');
+                        jsonBuilder.Append(HttpUtility.JavaScriptStringEncode(result));
+                        jsonBuilder.Append('"');
+                    }
+                }
+            }
+
+            jsonBuilder.Append(" }");
+            _webView.ExecuteJavaScript($"{callback}({jsonBuilder})");
+            return;
+        }
+
         foreach (var wingetting in properties) {
             if (jsonBuilder.Length > 2)
                 jsonBuilder.Append(", ");

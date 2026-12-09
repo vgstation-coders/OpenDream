@@ -1,19 +1,23 @@
 ﻿using System.IO;
 using System.Text;
 using System.Globalization;
+using OpenDreamShared;
 using OpenDreamShared.Network.Messages;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
 using OpenDreamClient.Interface.Prompts;
 using OpenDreamClient.Resources;
+using OpenDreamClient.Rendering;
 using OpenDreamClient.Resources.ResourceTypes;
 using OpenDreamShared.Dream;
 using Robust.Client;
 using Robust.Client.Graphics;
 using Robust.Client.Input;
+using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Configuration;
 using Robust.Shared.ContentPack;
 using Robust.Shared.Network;
 using Robust.Shared.Random;
@@ -45,8 +49,13 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     [Dependency] private ITimerManager _timerManager = default!;
     [Dependency] private IUriOpener _uriOpener = default!;
     [Dependency] private IGameController _gameController = default!;
+    [Dependency] private IResourceCache _resourceCache = default!;
+    [Dependency] private IConfigurationManager _configurationManager = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.interface");
+
+    // Measures text for client.MeasureText(), created on first use
+    private MapTextRenderer? _mapTextMeasurer;
 
     public InterfaceDescriptor InterfaceDescriptor { get; private set; }
 
@@ -131,6 +140,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _netManager.RegisterNetMessage<MsgWinClone>(RxWinClone);
         _netManager.RegisterNetMessage<MsgWinExists>(RxWinExists);
         _netManager.RegisterNetMessage<MsgWinGet>(RxWinGet);
+        _netManager.RegisterNetMessage<MsgMeasureText>(RxMeasureText);
+        _netManager.RegisterNetMessage<MsgMeasureTextResponse>();
         _netManager.RegisterNetMessage<MsgLink>(RxLink);
         _netManager.RegisterNetMessage<MsgFtp>(RxFtp);
         _netManager.RegisterNetMessage<MsgLoadInterface>(RxLoadInterface);
@@ -259,6 +270,18 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _netManager.ClientSendMessage(response);
     }
 
+    private void RxMeasureText(MsgMeasureText message) {
+        // Measured with the map's style sheet and font, as the maptext will be drawn
+        _mapTextMeasurer ??= new MapTextRenderer(_resourceCache, _configurationManager);
+        var (width, height) = _mapTextMeasurer.Measure(message.Text, message.Width, DefaultMap?.MapTextDefaults ?? default);
+
+        _netManager.ClientSendMessage(new MsgMeasureTextResponse {
+            PromptId = message.PromptId,
+            Width = width,
+            Height = height
+        });
+    }
+
     private void RxWinGet(MsgWinGet message) {
         // Run this later to ensure any pending UI measurements have occured
         _timerManager.AddTimer(new Timer(100, false, () => {
@@ -285,9 +308,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         if (uri.Scheme is "http" or "https") {
             _uriOpener.OpenUri(message.Url);
-        } else if (uri.Scheme is "ss14" or "ss14s") {
+        } else if (uri.Scheme is "ss14" or "ss14s" || (uri.Scheme == "byond" && !string.IsNullOrEmpty(uri.Host))) {
+            // A byond://host:port link connects to that server, like an ss14:// link
+            var address = uri.Scheme == "byond" ? $"ss14://{uri.Authority}" : message.Url;
+
             if (_gameController.LaunchState.FromLauncher)
-                _gameController.Redial(message.Url, "link() used to connect to another server.");
+                _gameController.Redial(address, "link() used to connect to another server.");
             else
                 _sawmill.Warning("link() only supports connecting to other servers when utilizing the launcher. Ignoring.");
         } else {
@@ -424,14 +450,27 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public void SaveScreenshot(bool openDialog) {
         // ReSharper disable once AsyncVoidLambda
         DefaultMap?.Viewport.Screenshot(async img => {
-            //TODO: Support automatically choosing a location if openDialog == false
-            var filters = new FileDialogFilters(new FileDialogFilters.Group("png"));
-            var tuple = await _fileDialogManager.SaveFile(filters);
-            if (tuple == null)
-                return;
+            Stream file;
+            if (openDialog) {
+                var filters = new FileDialogFilters(new FileDialogFilters.Group("png"));
+                var tuple = await _fileDialogManager.SaveFile(filters);
+                if (tuple == null)
+                    return;
 
-            await using var file = tuple.Value.fileStream;
-            await img.SaveAsPngAsync(file);
+                file = tuple.Value.fileStream;
+            } else {
+                // Like BYOND's ".screenshot auto", save straight to a screenshots folder without asking
+                var directory = new ResPath("/Screenshots");
+                var path = new ResPath($"/Screenshots/screenshot_{DateTime.Now:yyyy-MM-dd_HH-mm-ss-fff}.png");
+
+                _resourceManager.UserData.CreateDir(directory);
+                file = _resourceManager.UserData.Open(path, FileMode.CreateNew);
+                _sawmill.Info($"Saved screenshot {path} in {_resourceManager.UserData.RootDir ?? "user data"}");
+            }
+
+            await using (file) {
+                await img.SaveAsPngAsync(file);
+            }
         });
     }
 
@@ -463,6 +502,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             case not null when fullCommand.StartsWith(".screenshot"):
                 string[] split = fullCommand.Split(" ");
                 SaveScreenshot(split.Length == 1 || split[1] != "auto");
+                break;
+
+            case not null when fullCommand.StartsWith(".pixel-shadows"):
+                // Not a BYOND command: lets the server turn OpenDream's per-pixel wall shadows on or off
+                string[] shadowArgs = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                bool enable = shadowArgs.Length < 2
+                    ? !_configurationManager.GetCVar(OpenDreamCVars.PixelShadows)
+                    : shadowArgs[1].ToLowerInvariant() is "on" or "1" or "true";
+                _configurationManager.SetCVar(OpenDreamCVars.PixelShadows, enable);
                 break;
 
             case not null when fullCommand.StartsWith(".configure"):
@@ -638,12 +686,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     public void WinSet(string? controlId, string winsetParams) {
         // The server runs these through list2params first
-        var winsets = ParamsHelpers.EnumerateParams2List(winsetParams);
+        var winsets = ParamsHelpers.EnumerateWinsetParams(winsetParams);
 
         if (string.IsNullOrEmpty(controlId)) {
             var parsedWinsets = winsets.ToDictionary(
                 winset => winset.Key,
-                winset => DMFParser.GlobalWinSet(winset.Key, winset.Value as string ?? "", _serializationManager)
+                winset => DMFParser.GlobalWinSet(winset.Key, winset.Value, _serializationManager)
             );
 
             // id=abc overrides the elements of other winsets without an element
@@ -654,6 +702,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     continue;
                 } else if (winsetKey is "command" ) {
                     RunCommand(HandleEmbeddedWinget(controlId, parsed.Value, out _));
+                    continue;
+                } else if (winsetKey is "browser-options" && elementOverride == null) {
+                    // Client-wide browser options (devtools, find, refresh, byondstorage) don't apply to our browser
+                    _sawmill.Debug($"Ignoring unsupported browser-options \"{parsed.Value}\"");
                     continue;
                 }
 
@@ -702,7 +754,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         } else {
             InterfaceElement? element = FindElementWithId(controlId);
             var attributes = winsets
-                .Select(pair => (pair.Key, pair.Value as string ?? string.Empty))
+                .Select(pair => (pair.Key, pair.Value))
                 .ToDictionary();
 
             if (element == null && attributes.TryGetValue("parent", out var parentId)) {
@@ -811,9 +863,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             return string.Empty;
         }
 
-        var elementIds = controlId.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var hasWildcard = controlId.Contains(".*");
+        var elementIds = ExpandElementIds(controlId);
 
-        if (elementIds.Length == 0) {
+        if (hasWildcard && elementIds.Length == 0) {
+            return string.Empty;
+        } else if (elementIds.Length == 0) {
             var queryResult = queryValue switch {
                 // The server will actually never query this because it can predict the answer to be "true"
                 // But also have it here in case a local winget ever wants it
@@ -835,7 +890,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             } else {
                 return forceJson ? $"\"{HttpUtility.JavaScriptStringEncode(queryResult)}\"" : queryResult;
             }
-        } else if (elementIds.Length == 1) {
+        } else if (elementIds.Length == 1 && !hasWildcard) {
             return GetProperty(elementIds[0]);
         }
 
@@ -855,6 +910,36 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
 
         return result.ToString();
+    }
+
+    /// <summary>
+    /// Splits a winget() id list on ';' and expands "window.*" (also "macroset.*" and "menu.*") into the ids of its children
+    /// </summary>
+    public string[] ExpandElementIds(string controlId) {
+        var ids = controlId.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (!controlId.Contains(".*"))
+            return ids;
+
+        var expanded = new List<string>();
+        foreach (var id in ids) {
+            if (!id.EndsWith(".*")) {
+                expanded.Add(id);
+                continue;
+            }
+
+            var parentId = id[..^2];
+            if (Windows.TryGetValue(parentId, out var window)) {
+                expanded.AddRange(window.ChildControls.Select(control => $"{parentId}.{control.Id.Value}"));
+            } else if (MacroSets.TryGetValue(parentId, out var macroSet)) {
+                expanded.AddRange(macroSet.Macros.Keys.Select(macroId => $"{parentId}.{macroId}"));
+            } else if (Menus.TryGetValue(parentId, out var menu)) {
+                expanded.AddRange(menu.MenuElementsById.Keys.Select(menuElementId => $"{parentId}.{menuElementId}"));
+            } else {
+                _sawmill.Error($"Could not winget element {id} because {parentId} does not exist");
+            }
+        }
+
+        return expanded.ToArray();
     }
 
     public void Output(string? control, string value) {
@@ -1071,4 +1156,5 @@ public interface IDreamInterfaceManager {
     public void StopRepeatingCommand(string command);
     public void WinSet(string? controlId, string winsetParams);
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false);
+    public string[] ExpandElementIds(string controlId);
 }

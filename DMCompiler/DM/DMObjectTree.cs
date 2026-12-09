@@ -71,6 +71,8 @@ internal class DMObjectTree(DMCompiler compiler) {
                 case "savefile":
                 case "world":
                 case "callee":
+                case "__modified_type":
+                case "__pointer":
                     parent = GetOrCreateDMObject(DreamPath.Root);
                     break;
                 default:

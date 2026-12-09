@@ -51,6 +51,11 @@ public sealed partial class AtomManager {
         }
     }
 
+    /// <summary>
+    /// No atom's luminosity is above this (see <see cref="ServerAppearanceSystem.MaxLuminosity"/>)
+    /// </summary>
+    public int MaxLuminosity => AppearanceSystem?.MaxLuminosity ?? int.MaxValue;
+
     private DMISpriteSystem? DMISpriteSystem {
         get {
             if(field is null)
@@ -122,6 +127,16 @@ public sealed partial class AtomManager {
         _entityManager.DeleteEntity(movable.Entity);
     }
 
+    /// <summary>
+    /// The luminosity a DM value sets. BYOND truncates fractions (2.7 reads back as 2) and keeps negative values.
+    /// </summary>
+    public static int GetLuminosityValue(DreamValue value) {
+        if (!value.TryGetValueAsFloat(out var luminosity) || float.IsNaN(luminosity))
+            return 0;
+
+        return (int)Math.Clamp(luminosity, int.MinValue, int.MaxValue);
+    }
+
     public bool IsValidAppearanceVar(string name) {
         switch (name) {
             case "name":
@@ -137,6 +152,7 @@ public sealed partial class AtomManager {
             case "layer":
             case "invisibility":
             case "opacity":
+            case "luminosity":
             case "mouse_opacity":
             case "plane":
             case "blend_mode":
@@ -238,6 +254,9 @@ public sealed partial class AtomManager {
             case "opacity":
                 value.TryGetValueAsInteger(out var opacity);
                 appearance.Opacity = (opacity != 0);
+                break;
+            case "luminosity":
+                appearance.Luminosity = GetLuminosityValue(value);
                 break;
             case "mouse_opacity":
                 //TODO figure out the weird inconsistencies with this being internally clamped
@@ -351,7 +370,11 @@ public sealed partial class AtomManager {
     //TODO THIS IS A SUPER NASTY HACK
     [MustDisposeResource]
     public DreamValue GetAppearanceVar(MutableAppearance appearance, string varName) {
-        return GetAppearanceVar(new ImmutableAppearance(appearance, null), varName);
+        var temporary = new ImmutableAppearance(appearance, null);
+
+        // It's never registered, so its finalizer has nothing to do. Skipping it lets the GC collect it right away.
+        GC.SuppressFinalize(temporary);
+        return GetAppearanceVar(temporary, varName);
     }
 
     [MustDisposeResource]
@@ -404,6 +427,8 @@ public sealed partial class AtomManager {
                 return new(appearance.Invisibility);
             case "opacity":
                 return appearance.Opacity ? DreamValue.True : DreamValue.False;
+            case "luminosity":
+                return new(appearance.Luminosity);
             case "mouse_opacity":
                 return new((int)appearance.MouseOpacity);
             case "plane":
@@ -577,6 +602,9 @@ public sealed partial class AtomManager {
         } else
             throw new ArgumentException($"Cannot animate appearance of {atom}");
 
+        // The appearance before this animate() call. Clients that were already sent the end appearance animate from it.
+        ImmutableAppearance? startAppearance = targetComponent?.Appearance;
+
         animate(appearance);
 
         if(targetComponent is not null) {
@@ -590,7 +618,7 @@ public sealed partial class AtomManager {
             //fuck knows, this will trigger a bunch of turf updates to? idek
         }
 
-        AppearanceSystem?.Animate(targetEntity, appearance, duration, easing, loop, flags, delay, chainAnim, turfId);
+        AppearanceSystem?.Animate(targetEntity, appearance, startAppearance, duration, easing, loop, flags, delay, chainAnim, turfId);
     }
 
     public bool TryCreateAppearanceFrom(DreamValue value, [NotNullWhen(true)] out MutableAppearance? appearance) {
@@ -640,6 +668,7 @@ public sealed partial class AtomManager {
         def.TryGetVariable("dir", out var dirVar);
         def.TryGetVariable("invisibility", out var invisibilityVar);
         def.TryGetVariable("opacity", out var opacityVar);
+        def.TryGetVariable("luminosity", out var luminosityVar);
         def.TryGetVariable("mouse_opacity", out var mouseVar);
         def.TryGetVariable("pixel_x", out var xVar);
         def.TryGetVariable("pixel_y", out var yVar);
@@ -671,6 +700,7 @@ public sealed partial class AtomManager {
         SetAppearanceVar(appearance, "dir", dirVar);
         SetAppearanceVar(appearance, "invisibility", invisibilityVar);
         SetAppearanceVar(appearance, "opacity", opacityVar);
+        SetAppearanceVar(appearance, "luminosity", luminosityVar);
         SetAppearanceVar(appearance, "mouse_opacity", mouseVar);
         SetAppearanceVar(appearance, "pixel_x", xVar);
         SetAppearanceVar(appearance, "pixel_y", yVar);
@@ -714,6 +744,7 @@ public sealed partial class AtomManager {
         dirVar.Dispose();
         invisibilityVar.Dispose();
         opacityVar.Dispose();
+        luminosityVar.Dispose();
         mouseVar.Dispose();
         xVar.Dispose();
         yVar.Dispose();

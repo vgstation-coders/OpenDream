@@ -44,13 +44,17 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// <summary>
     /// Clears this plane's render target, then draws all the plane's icons onto it
     /// </summary>
-    public void Draw(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB) {
+    /// <param name="skipShadowMasked">Leave out the map sprites line-of-sight shadows can hide (opendream.pixel_shadows)</param>
+    public void Draw(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB, bool skipShadowMasked = false) {
         // Draw all icons
         handle.RenderInRenderTarget(mainRenderTarget, () => {
             if (!Enabled) // Inside the RenderInRenderTarget() to ensure it gets cleared
                 return;
 
             foreach (var sprite in Sprites) {
+                if (skipShadowMasked && sprite.ShadowMasked)
+                    continue;
+
                 var positionOffset = -worldAABB.BottomLeft;
 
                 if (sprite.HasRenderSource && overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture)) {
@@ -87,10 +91,11 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         if (Master?.MouseOpacity == MouseOpacity.Transparent || !Enabled)
             return;
 
-        handle.UseShader(overlay.BlockColorInstance);
         foreach (var sprite in Sprites) {
             if (sprite.MouseOpacity == MouseOpacity.Transparent || sprite.ShouldPassMouse)
                 continue;
+
+            handle.UseShader(overlay.GetMouseMapShader(sprite));
 
             var texture = sprite.MainIcon?.LastRenderedTexture;
             if (texture == null)

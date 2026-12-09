@@ -114,6 +114,10 @@ public sealed partial class DreamManager {
             using (Profiler.BeginZone("DM Execution", color: (uint)Color.LightPink.ToArgb()))
                 _procScheduler.Process();
 
+            // del(world) in the procs that just ran shuts the server down
+            if (WorldInstance is null || WorldInstance.Deleted)
+                return;
+
             using (Profiler.BeginZone("World/Tick()", color: (uint)Color.IndianRed.ToArgb())) {
                 WorldInstance.SpawnProc("Tick").Dispose();
             }

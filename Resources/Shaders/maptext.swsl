@@ -1,0 +1,48 @@
+// Finishes a maptext texture (see MapTextTextures): a solid outline under the text, and the text's coverage made firmer.
+// TEXTURE is the text, drawn in its colors onto a transparent render target. outlineMask is the outlined part of the text,
+// drawn the same way in its outline colors. Both are premultiplied, since they were drawn onto transparency.
+// The result has straight alpha, like any other icon texture.
+
+blend_mode none;
+light_mode unshaded;
+
+uniform sampler2D outlineMask;
+// The pixels around a pixel that are within the outline's width, itself included, in pixels
+uniform highp vec2[48] outlineOffsets;
+uniform highp int outlineOffsetCount;
+// The coverage of the outline mask that makes a pixel near it part of the outline
+uniform highp float outlineThreshold;
+// The text's coverage is raised to this power; under 1 makes thin anti-aliased strokes more solid
+uniform highp float coverageExponent;
+
+void fragment() {
+    highp vec4 text = zTexture(UV);
+    highp float textAlpha = 0.0;
+    highp vec3 textColor = vec3(0.0);
+    if (text.a > 0.0) {
+        textAlpha = pow(text.a, coverageExponent);
+        textColor = text.rgb / text.a;
+    }
+
+    // The strongest outline coverage within the outline's width: anything at the threshold or over makes a fully opaque outline pixel
+    highp vec4 strongest = vec4(0.0);
+    for (int i = 0; i < 48; i++) {
+        if (i >= outlineOffsetCount)
+            break;
+
+        highp vec4 mask = texture2D(outlineMask, UV + outlineOffsets[i] * TEXTURE_PIXEL_SIZE);
+        if (mask.a > strongest.a)
+            strongest = mask;
+    }
+
+    highp float outlineAlpha = strongest.a >= outlineThreshold ? 1.0 : 0.0;
+    highp vec3 outlineColor = strongest.a > 0.0 ? strongest.rgb / strongest.a : vec3(0.0);
+
+    // The text over its outline
+    highp float alpha = textAlpha + outlineAlpha * (1.0 - textAlpha);
+    highp vec3 color = vec3(0.0);
+    if (alpha > 0.0)
+        color = (textColor * textAlpha + outlineColor * outlineAlpha * (1.0 - textAlpha)) / alpha;
+
+    COLOR = vec4(color, alpha);
+}

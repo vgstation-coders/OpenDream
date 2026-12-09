@@ -1,0 +1,6 @@
+# Used by the client's maptext rendering (MapTextTextures), not by filter()
+
+- type: shader
+  id: maptext
+  kind: source
+  path: "/Shaders/maptext.swsl"

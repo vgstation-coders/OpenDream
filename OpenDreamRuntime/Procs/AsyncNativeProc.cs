@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using DMCompiler.DM;
 using JetBrains.Annotations;
 using OpenDreamRuntime.Objects;
+using OpenDreamRuntime.Procs.Native;
 using OpenDreamRuntime.Resources;
 using Dependency = Robust.Shared.IoC.DependencyAttribute;
 
@@ -16,6 +17,11 @@ namespace OpenDreamRuntime.Procs {
         Dictionary<string, DreamValue> defaultArgumentValues,
         Func<AsyncNativeProc.AsyncNativeProcState, Task<DreamValue>> taskFunc)
         : DreamProc(id, owningType, name, null, ProcAttributes.None, argumentNames, null, null, null, null, null, null, 0) {
+        /// <summary>
+        /// Whether this is the sleep() proc, which <see cref="ProcScheduler.Sleep"/> runs without a task
+        /// </summary>
+        private readonly bool _isSleep = taskFunc == DreamProcNativeRoot.NativeProc_sleep;
+
         /// <summary>
         /// ProcState specifically for running native procs, not DM procs
         /// </summary>
@@ -45,6 +51,14 @@ namespace OpenDreamRuntime.Procs {
             private DreamValue? _callResult;
 
             private bool _inResume;
+
+            // Used by sleep(), which doesn't use _task
+            private bool _sleepStarted;
+
+            /// <summary>
+            /// Set by the <see cref="ProcScheduler"/> when a sleep() is over
+            /// </summary>
+            public bool SleepFinished { get; set; }
 
             public AsyncNativeProcState() {
                 IoCManager.InjectDependencies(this);
@@ -120,12 +134,17 @@ namespace OpenDreamRuntime.Procs {
                 _callTcs = null!;
                 _callResult = null;
                 _inResume = false;
+                _sleepStarted = false;
+                SleepFinished = false;
 
                 Pool.Push(this);
             }
 
             public override ProcStatus Resume() {
                 _inResume = true;
+
+                if (_proc?._isSleep == true)
+                    return ResumeSleep();
 
                 // We've just been created, start our task
                 if (_task == null) {
@@ -161,6 +180,19 @@ namespace OpenDreamRuntime.Procs {
                 }
 
                 // Otherwise, we are still pending
+                _inResume = false;
+                return Thread.HandleDefer();
+            }
+
+            private ProcStatus ResumeSleep() {
+                if (!_sleepStarted) {
+                    _sleepStarted = true;
+                    GetArgument(0, "Delay").TryGetValueAsFloat(out float delay);
+                    ProcScheduler.Sleep(this, delay);
+                } else if (SleepFinished) {
+                    return ProcStatus.Returned;
+                }
+
                 _inResume = false;
                 return Thread.HandleDefer();
             }

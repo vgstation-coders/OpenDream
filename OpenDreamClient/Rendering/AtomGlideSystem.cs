@@ -1,24 +1,53 @@
 ﻿using OpenDreamClient.Interface;
+using OpenDreamShared.Dream;
 using Robust.Client.GameObjects;
-using Robust.Client.Graphics;
+using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 
 namespace OpenDreamClient.Rendering;
 
 /// <summary>
-/// Disables RobustToolbox's transform lerping and replaces it with our own gliding
+/// Disables RobustToolbox's transform lerping and replaces it with BYOND-style gliding.
 /// </summary>
+/// <remarks>
+/// Like BYOND, a gliding atom is drawn at an offset from its real position that shrinks every frame:
+/// <list type="bullet">
+/// <item>glide_size is in pixels per server tick, so the speed scales with the server's tick rate and not the client's frame rate.</item>
+/// <item>glide_size 0 picks a speed automatically: at least 4 pixels a tick, more when needed to keep up with how often the atom moves.</item>
+/// <item>A move that starts while a glide is still going carries on from where the atom is drawn, so it never jumps.
+/// A glide that has fallen more than a step behind speeds up to catch up.</item>
+/// <item>A move further than one step (step_size, a full tile by default) in X or Y is a jump, not a glide.</item>
+/// <item>With LONG_GLIDE a diagonal glide takes as long as a cardinal one; without it the speed is along the straight line.</item>
+/// </list>
+/// The client's eye is moved to its entity's position after this runs, so the map scrolls with the glide.
+/// </remarks>
 public sealed partial class AtomGlideSystem : EntitySystem {
     private sealed class Glide(EntityUid uid, TransformComponent transform, DMISpriteComponent sprite) {
         public readonly EntityUid Uid = uid;
         public readonly TransformComponent Transform = transform;
         public readonly DMISpriteComponent Sprite = sprite;
+
+        /// <summary>The atom's real position, where the glide ends</summary>
         public Vector2 EndPos;
     }
+
+    /// <summary>The smallest automatic glide, in pixels per server tick</summary>
+    public const float MinAutoGlideSize = 4f;
+
+    /// <summary>
+    /// How far a glide may fall behind the atom's real position, in steps along X or Y, before the rest is skipped
+    /// </summary>
+    public const float MaxGlideLag = 2f;
+
+    /// <summary>
+    /// The length of one step, in tiles. BYOND uses step_size, which defaults to a full tile and isn't sent to the client.
+    /// </summary>
+    private const float StepSize = 1f;
 
     [Dependency] private TransformSystem _transformSystem = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
+    [Dependency] private IGameTiming _gameTiming = default!;
     private EntityQuery<DMISpriteComponent> _spriteQuery;
 
     private readonly List<Glide> _currentGlides = new();
@@ -51,38 +80,20 @@ public sealed partial class AtomGlideSystem : EntitySystem {
 
         for (int i = 0; i < _currentGlides.Count; i++) {
             var glide = _currentGlides[i];
+            var appearance = glide.Sprite.Icon.Appearance;
 
-            if (_entityManager.Deleted(glide.Uid) || glide.Sprite.Icon.Appearance == null) {
+            if (_entityManager.Deleted(glide.Uid) || appearance == null) {
                 _currentGlides.RemoveSwap(i--);
                 continue;
             }
 
-            var currentPos = glide.Transform.LocalPosition;
-            var newPos = currentPos;
-            var movementSpeed = CalculateMovementSpeed(_interfaceManager.IconSize, glide.Sprite.Icon.Appearance.GlideSize);
-            var movement = movementSpeed * frameTime;
+            var glideSize = appearance.GlideSize > 0 ? appearance.GlideSize : glide.Sprite.AutoGlideSize;
+            var longGlide = (appearance.AppearanceFlags & AppearanceFlags.LongGlide) != 0;
+            var newPos = StepGlide(glide.Transform.LocalPosition, glide.EndPos, glideSize, longGlide,
+                _interfaceManager.IconSize, _gameTiming.TickRate, frameTime);
 
-            // Move X towards the end position at a constant speed
-            if (!MathHelper.CloseTo(currentPos.X, glide.EndPos.X)) {
-                if (currentPos.X < glide.EndPos.X)
-                    newPos.X = Math.Min(glide.EndPos.X, newPos.X + movement);
-                else if (currentPos.X > glide.EndPos.X)
-                    newPos.X = Math.Max(glide.EndPos.X, newPos.X - movement);
-            }
-
-            // Move Y towards the end position at a constant speed
-            if (!MathHelper.CloseTo(currentPos.Y, glide.EndPos.Y)) {
-                if (currentPos.Y < glide.EndPos.Y)
-                    newPos.Y = Math.Min(glide.EndPos.Y, newPos.Y + movement);
-                else if (currentPos.Y > glide.EndPos.Y)
-                    newPos.Y = Math.Max(glide.EndPos.Y, newPos.Y - movement);
-            }
-
-            if (newPos.EqualsApprox(glide.EndPos)) { // Glide is finished
-                newPos = glide.EndPos;
-
+            if (newPos == glide.EndPos) // Glide is finished
                 _currentGlides.RemoveSwap(i--);
-            }
 
             _ignoreMoveEvent = true;
             _transformSystem.SetLocalPositionNoLerp(glide.Uid, newPos, glide.Transform);
@@ -91,15 +102,13 @@ public sealed partial class AtomGlideSystem : EntitySystem {
     }
 
     /// <summary>
-    /// Disables RT lerping and sets up the entity's glide
+    /// Sets up the entity's glide when the server moves it
     /// </summary>
     private void OnTransformMove(ref MoveEvent e) {
-        if (_ignoreMoveEvent || e.ParentChanged)
+        if (_ignoreMoveEvent)
             return;
         if (!_spriteQuery.TryGetComponent(e.Sender, out var sprite) || sprite.Icon?.Appearance is null)
             return;
-
-        _ignoreMoveEvent = true;
 
         // Look for any in-progress glides on this transform
         Glide? glide = null;
@@ -111,17 +120,40 @@ public sealed partial class AtomGlideSystem : EntitySystem {
             break;
         }
 
-        var startingFrom = glide?.EndPos ?? e.OldPosition.Position;
-        var glidingTo = e.NewPosition.Position;
-
-        // Moving a greater distance than 2 tiles. Don't glide.
-        // TODO: Support step_size values (I think that's what decides whether or not to glide?)
-        if ((glidingTo - startingFrom).Length() > 2f) {
-            // Stop the current glide if there is one
+        // Entering or leaving a container, or changing z-level, never glides
+        if (e.ParentChanged) {
             if (glide != null)
                 _currentGlides.Remove(glide);
 
-            _ignoreMoveEvent = false;
+            return;
+        }
+
+        // The server's previous position, and where the atom is drawn right now (the same unless it's mid-glide)
+        var previousPos = glide?.EndPos ?? e.OldPosition.Position;
+        var drawnPos = e.OldPosition.Position;
+        var newPos = e.NewPosition.Position;
+        var moved = newPos - previousPos;
+        var longGlide = (sprite.Icon.Appearance.AppearanceFlags & AppearanceFlags.LongGlide) != 0;
+
+        if (IsJump(moved)) {
+            if (glide != null)
+                _currentGlides.Remove(glide);
+
+            return;
+        }
+
+        if (moved != Vector2.Zero) {
+            var tick = _gameTiming.CurTick;
+            sprite.AutoGlideSize = CalculateAutoGlideSize(moved, longGlide, _interfaceManager.IconSize, sprite.LastMoveTick, tick);
+            sprite.LastMoveTick = tick;
+        }
+
+        // Keep drawing the atom where it is, and glide from there to its new position
+        var startPos = newPos + CapGlideOffset(drawnPos - newPos);
+        if (startPos == newPos) {
+            if (glide != null)
+                _currentGlides.Remove(glide);
+
             return;
         }
 
@@ -130,19 +162,79 @@ public sealed partial class AtomGlideSystem : EntitySystem {
             _currentGlides.Add(glide);
         }
 
-        // Move the transform to our starting point
-        _transformSystem.SetLocalPositionNoLerp(e.Sender, startingFrom, e.Component);
+        glide.EndPos = newPos;
 
-        glide.EndPos = glidingTo;
+        _ignoreMoveEvent = true;
+        _transformSystem.SetLocalPositionNoLerp(e.Sender, startPos, e.Component);
         _ignoreMoveEvent = false;
     }
 
-    private static float CalculateMovementSpeed(int iconSize, float glideSize) {
-        if (glideSize == 0)
-            glideSize = 4; // TODO: 0 gives us "automated control" over this value, not just setting it to 4
+    /// <summary>
+    /// Whether a move is too far to glide: further than a step in X or Y
+    /// </summary>
+    public static bool IsJump(Vector2 moved) {
+        return MathF.Abs(moved.X) > StepSize + 0.001f || MathF.Abs(moved.Y) > StepSize + 0.001f;
+    }
 
-        // Assume a 20 TPS server
-        // TODO: Support other TPS
-        return glideSize / iconSize * 20f;
+    /// <summary>
+    /// Limits how far a glide can trail behind the atom (an offset from its real position, in tiles)
+    /// </summary>
+    public static Vector2 CapGlideOffset(Vector2 offset) {
+        var maxOffset = MaxGlideLag * StepSize;
+
+        return new(Math.Clamp(offset.X, -maxOffset, maxOffset), Math.Clamp(offset.Y, -maxOffset, maxOffset));
+    }
+
+    /// <summary>
+    /// The glide size for glide_size 0: enough to cover this move before the next one if the atom keeps moving
+    /// as often as it just did, but at least <see cref="MinAutoGlideSize"/> pixels per tick.
+    /// </summary>
+    /// <param name="moved">The move, in tiles</param>
+    /// <param name="lastMoveTick">The tick of the atom's previous move</param>
+    /// <param name="tick">The tick of this move</param>
+    public static float CalculateAutoGlideSize(Vector2 moved, bool longGlide, int iconSize, GameTick lastMoveTick, GameTick tick) {
+        var ticks = (tick > lastMoveTick) ? tick.Value - lastMoveTick.Value : 1;
+        var pixels = GlideLength(moved, longGlide) * iconSize;
+
+        return MathF.Max(MinAutoGlideSize, pixels / ticks);
+    }
+
+    /// <summary>
+    /// Moves a glide along by one frame
+    /// </summary>
+    /// <param name="currentPos">Where the atom is drawn now</param>
+    /// <param name="endPos">The atom's real position</param>
+    /// <param name="glideSize">Pixels per server tick (automatic glide already resolved)</param>
+    /// <param name="longGlide">Whether the atom has LONG_GLIDE</param>
+    /// <param name="iconSize">world.icon_size</param>
+    /// <param name="tickRate">Server ticks per second</param>
+    /// <param name="frameTime">Seconds since the last frame</param>
+    /// <returns>Where to draw the atom this frame; exactly <paramref name="endPos"/> once the glide is over</returns>
+    public static Vector2 StepGlide(Vector2 currentPos, Vector2 endPos, float glideSize, bool longGlide, int iconSize, float tickRate, float frameTime) {
+        var remaining = endPos - currentPos;
+        var length = GlideLength(remaining, longGlide);
+        if (length < 0.0001f)
+            return endPos;
+
+        // Tiles per second
+        var speed = MathF.Max(glideSize, 0.01f) / iconSize * MathF.Max(tickRate, 1f);
+
+        // More than a step behind in X or Y: speed up to catch up
+        var behind = MathF.Max(MathF.Abs(remaining.X), MathF.Abs(remaining.Y));
+        if (behind > StepSize)
+            speed *= behind / StepSize;
+
+        var movement = speed * frameTime;
+        if (movement >= length)
+            return endPos;
+
+        return currentPos + remaining * (movement / length);
+    }
+
+    /// <summary>
+    /// The distance glide_size is measured along: the dominant X or Y distance with LONG_GLIDE, else the straight line
+    /// </summary>
+    private static float GlideLength(Vector2 distance, bool longGlide) {
+        return longGlide ? MathF.Max(MathF.Abs(distance.X), MathF.Abs(distance.Y)) : distance.Length();
     }
 }

@@ -158,6 +158,11 @@ internal struct ParsedKeybind {
     private static Dictionary<Key, string>? keyToKeyName;
 
     public static Key KeyNameToKey(string key) {
+        // BYOND's CENTER is numpad 5 with NumLock off, which we can't tell apart from NUMPAD5.
+        // It's kept out of keyNameToKey so that NumpadNum5 is still named NUMPAD5.
+        if (key == "CENTER")
+            return Keyboard.Key.NumpadNum5;
+
         return keyNameToKey.GetValueOrDefault(key, Keyboard.Key.Unknown);
     }
 

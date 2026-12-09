@@ -245,8 +245,8 @@ public sealed partial class ControlWindow : InterfaceControl {
             if (prevPos.X <= curPos.X && prevPos.Y <= curPos.Y)
                 ChildControls.Add(control);
             else {
-                _sawmill.Warning(
-                    $"Out of order component {control.Id}. Elements should be defined in order of position. Attempting to fix automatically.");
+                // BYOND doesn't care what order a window's elements are defined in
+                _sawmill.Debug($"Out of order component {control.Id}, reordering it by position.");
 
                 int i = 0;
                 while (i < ChildControls.Count) {

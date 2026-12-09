@@ -115,27 +115,29 @@ internal sealed class PostDecrement(Location location, DMExpression expr) : Assi
 }
 
 // &x
+// A pointer to a var, list element, argument or local. It is an r-value.
 internal sealed class PointerRef(Location location, DMExpression expr) : UnaryOp(location, expr) {
     public override void EmitPushValue(ExpressionContext ctx) {
-        Expr.EmitPushValue(ctx);
-        ctx.Compiler.UnimplementedWarning(Location, "Pointers are currently unimplemented and identifiers will be treated as normal variables.");
-    }
+        string endLabel = ctx.Proc.NewLabelName();
 
-    public override DMReference EmitReference(ExpressionContext ctx, string endLabel,
-        ShortCircuitMode shortCircuitMode = ShortCircuitMode.KeepNull) {
-        return Expr.EmitReference(ctx, endLabel, shortCircuitMode);
+        DMReference reference = Expr.EmitReference(ctx, endLabel);
+        ctx.Proc.CreatePointer(reference);
+
+        ctx.Proc.AddLabel(endLabel);
     }
 }
 
 // *x
+// The var a pointer points at. Reading or assigning it reads or assigns that var.
 internal sealed class PointerDeref(Location location, DMExpression expr) : UnaryOp(location, expr) {
     public override void EmitPushValue(ExpressionContext ctx) {
         Expr.EmitPushValue(ctx);
-        ctx.Compiler.UnimplementedWarning(Location, "Pointers are currently unimplemented and identifiers will be treated as normal variables.");
+        ctx.Proc.PushReferenceValue(DMReference.PointerDeref);
     }
 
     public override DMReference EmitReference(ExpressionContext ctx, string endLabel,
         ShortCircuitMode shortCircuitMode = ShortCircuitMode.KeepNull) {
-        return Expr.EmitReference(ctx, endLabel, shortCircuitMode);
+        Expr.EmitPushValue(ctx);
+        return DMReference.PointerDeref;
     }
 }

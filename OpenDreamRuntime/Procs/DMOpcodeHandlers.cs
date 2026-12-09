@@ -51,6 +51,14 @@ namespace OpenDreamRuntime.Procs {
             return ProcStatus.Continue;
         }
 
+        public static ProcStatus CreatePointer(DMProcState state) {
+            var reference = state.ReadReference();
+            using var pointer = state.CreatePointer(reference);
+
+            state.Push(pointer);
+            return ProcStatus.Continue;
+        }
+
         public static ProcStatus CreateList(DMProcState state) {
             int size = state.ReadInt();
             var list = state.Proc.ObjectTree.CreateList(size);
@@ -124,7 +132,7 @@ namespace OpenDreamRuntime.Procs {
             if (!value.TryGetValueAsIDreamList(out var list)) {
                 if (value.TryGetValueAsDreamObject(out var dreamObject)) {
                     if (dreamObject == null)
-                        return new DreamValueArrayEnumerator([], null);
+                        return EmptyEnumerator.Instance;
 
                     if (dreamObject is DreamObjectAtom) {
                         using var contents = dreamObject.GetVariable("contents");
@@ -141,21 +149,16 @@ namespace OpenDreamRuntime.Procs {
                 if (list is WorldContentsList)
                     return new WorldContentsEnumerator(atomManager, filterType);
 
-                var values = list.ToArray();
-                var assocValues = list.IsAssociative ? list.CopyPairs() : null;
-                foreach (var copiedValue in values)
-                    copiedValue.IncRef();
-                if (assocValues != null)
-                    foreach (var copiedAssocValue in assocValues.Values)
-                        copiedAssocValue.IncRef();
+                // Like BYOND, loop over a copy of the list
+                var snapshot = ListSnapshot.Take(list);
 
                 return filterType == null
-                    ? new DreamValueArrayEnumerator(values, assocValues)
-                    : new FilteredDreamValueArrayEnumerator(values, assocValues, filterType);
+                    ? new DreamValueArrayEnumerator(snapshot)
+                    : new FilteredDreamValueArrayEnumerator(snapshot, filterType);
             }
 
             // BYOND ignores all floats, strings, types, etc. here and just doesn't run the loop.
-            return new DreamValueArrayEnumerator([], null);
+            return EmptyEnumerator.Instance;
         }
 
         public static ProcStatus CreateListEnumerator(DMProcState state) {
@@ -231,6 +234,21 @@ namespace OpenDreamRuntime.Procs {
                 overrides = JsonSerializer.Deserialize<Dictionary<string, object?>>(jsonDict);
             }
 
+            if (val.TryGetValueAsDreamObject<DreamObjectModifiedType>(out var modifiedType) && modifiedType.BaseType is not null) {
+                // new on a modified type: create its base type with its overrides, then any from this expression
+                if (modifiedType.Overrides is not null) {
+                    var combined = new Dictionary<string, object?>(modifiedType.Overrides);
+                    if (overrides is not null) {
+                        foreach (var varOverride in overrides)
+                            combined[varOverride.Key] = varOverride.Value;
+                    }
+
+                    overrides = combined;
+                }
+
+                return CreateObjectOfType(state, modifiedType.BaseType, overrides, argumentInfo);
+            }
+
             if (!val.TryGetValueAsType(out var objectType)) {
                 if (val.TryGetValueAsString(out var pathString)) {
                     if (!state.Proc.ObjectTree.TryGetTreeEntry(pathString, out objectType)) {
@@ -243,16 +261,19 @@ namespace OpenDreamRuntime.Procs {
 
                     // TODO: Name and Desc arguments
 
+                    // Like BYOND, add the verb to Destination (only once, as += on a verbs list does) and return it
                     if (destination.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom)) {
                         state.Proc.AtomManager.UpdateAppearance(atom, appearance => {
                             state.Proc.VerbSystem.RegisterVerb(proc);
 
-                            appearance.Verbs.Add(proc.VerbId!.Value);
+                            if (!appearance.Verbs.Contains(proc.VerbId!.Value))
+                                appearance.Verbs.Add(proc.VerbId.Value);
                         });
                     } else if (destination.TryGetValueAsDreamObject<DreamObjectClient>(out var client)) {
                         client.ClientVerbs.Add(val);
                     }
 
+                    state.Push(val);
                     return ProcStatus.Continue;
                 } else {
                     ThrowCannotCreateObjectFromInvalid(val);
@@ -866,12 +887,15 @@ namespace OpenDreamRuntime.Procs {
                 result = IconOperation(state, BlendType.Add, first, second);
             } else if (first.TryGetValueAsDreamObject(out var firstObj)) {
                 if (firstObj != null) {
-                    state.PopReference(reference);
-                    return firstObj.OperatorAppend(second);
+                    // Datums overloading operator+= or operator+ get the result assigned to the var
+                    if (firstObj is IDreamList || !firstObj.TryOperatorAppendOverload(second, state, out result)) {
+                        state.PopReference(reference);
+                        return firstObj.OperatorAppend(second);
+                    }
+                } else {
+                    result = second;
+                    result.IncRef();
                 }
-
-                result = second;
-                result.IncRef();
             } else if (!second.IsNull) {
                 switch (first.Type) {
                     case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
@@ -993,7 +1017,7 @@ namespace OpenDreamRuntime.Procs {
                 case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
                     state.Push(new DreamValue(SharedOperations.BitShiftLeft(first.MustGetValueAsInteger(), second.MustGetValueAsInteger())));
                     break;
-                case DreamValue.DreamValueType.Float when second.IsNull:
+                case DreamValue.DreamValueType.Float: // BYOND treats a non-numeric shift amount as 0
                     state.Push(new DreamValue(first.MustGetValueAsInteger()));
                     break;
                 default:
@@ -1016,7 +1040,7 @@ namespace OpenDreamRuntime.Procs {
                 case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
                     result = new DreamValue(SharedOperations.BitShiftLeft(first.MustGetValueAsInteger(), second.MustGetValueAsInteger()));
                     break;
-                case DreamValue.DreamValueType.Float when second.IsNull:
+                case DreamValue.DreamValueType.Float: // BYOND treats a non-numeric shift amount as 0
                     result = new DreamValue(first.MustGetValueAsInteger());
                     break;
                 default:
@@ -1039,7 +1063,7 @@ namespace OpenDreamRuntime.Procs {
                 case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
                     state.Push(new DreamValue(SharedOperations.BitShiftRight(first.MustGetValueAsInteger(), second.MustGetValueAsInteger())));
                     break;
-                case DreamValue.DreamValueType.Float when second.IsNull:
+                case DreamValue.DreamValueType.Float: // BYOND treats a non-numeric shift amount as 0
                     state.Push(new DreamValue(first.MustGetValueAsInteger()));
                     break;
                 default:
@@ -1062,7 +1086,7 @@ namespace OpenDreamRuntime.Procs {
                 case DreamValue.DreamValueType.Float when second.Type == DreamValue.DreamValueType.Float:
                     result = new DreamValue(SharedOperations.BitShiftRight(first.MustGetValueAsInteger(), second.MustGetValueAsInteger()));
                     break;
-                case DreamValue.DreamValueType.Float when second.IsNull:
+                case DreamValue.DreamValueType.Float: // BYOND treats a non-numeric shift amount as 0
                     result = new DreamValue(first.MustGetValueAsInteger());
                     break;
                 default:
@@ -1368,7 +1392,13 @@ namespace OpenDreamRuntime.Procs {
             DreamValue result;
             switch (first.Type) {
                 case DreamValue.DreamValueType.DreamObject when !first.IsNull: {
-                    using var opResult = first.MustGetValueAsDreamObject()!.OperatorRemove(second);
+                    var firstObj = first.MustGetValueAsDreamObject()!;
+
+                    // Datums overloading operator-= or operator- get the result assigned to the var
+                    if (firstObj is not IDreamList && firstObj.TryOperatorRemoveOverload(second, state, out result))
+                        break;
+
+                    using var opResult = firstObj.OperatorRemove(second);
 
                     state.PopReference(reference);
                     state.Push(opResult);
@@ -1388,6 +1418,7 @@ namespace OpenDreamRuntime.Procs {
 
             state.AssignReference(reference, result);
             state.Push(result);
+            result.Dispose();
             return ProcStatus.Continue;
         }
 
@@ -1938,12 +1969,7 @@ namespace OpenDreamRuntime.Procs {
                 // TODO: Does the rest of the proc get scheduled?
                 // Does the value of the delay mean anything?
             } else {
-                async void Wait() {
-                    await state.ProcScheduler.CreateDelay(delay);
-                    newContext.Resume().Dispose();
-                }
-
-                Wait();
+                state.ProcScheduler.ResumeAfterDelay(newContext, delay);
             }
 
             state.Jump(jumpTo);
@@ -2305,6 +2331,16 @@ namespace OpenDreamRuntime.Procs {
                 if (value.TryGetValueAsType(out var searchingType)) {
                     var result = state.Proc.AtomManager.EnumerateAtoms(searchingType).FirstOrDefault();
 
+                    // BYOND creates an instance of an area type the first time it's located, even if it isn't on the map
+                    if (result == null && searchingType.ObjectDefinition.IsSubtypeOf(state.Proc.ObjectTree.Area)) {
+                        var area = state.Proc.ObjectTree.CreateObject(searchingType);
+                        var initState = area.InitProc(state.Thread, state.Usr, new());
+
+                        state.Thread.PushProcState(initState);
+                        area.DecRef();
+                        return ProcStatus.Called;
+                    }
+
                     state.Push(new(result));
                 } else {
                     state.Push(DreamValue.Null);
@@ -2337,24 +2373,7 @@ namespace OpenDreamRuntime.Procs {
                     return ProcStatus.Continue;
                 }
 
-                foreach (DreamValue containerItem in containerList.GetKeys()) {
-                    DreamObjectDefinition itemDef;
-                    if (containerItem.TryGetValueAsType(out var type)) {
-                        itemDef = type.ObjectDefinition;
-                    } else if (containerItem.TryGetValueAsDreamObject(out var dmObject) && dmObject != null) {
-                        itemDef = dmObject.ObjectDefinition;
-                    } else {
-                        continue;
-                    }
-
-                    if (itemDef.IsSubtypeOf(ancestor)) {
-                        state.Push(containerItem);
-
-                        return ProcStatus.Continue;
-                    }
-                }
-
-                state.Push(DreamValue.Null);
+                state.Push(LocateTypeInList(containerList, ancestor));
             } else {
                 if (containerList == null) {
                     state.Push(DreamValue.Null);
@@ -2366,6 +2385,47 @@ namespace OpenDreamRuntime.Procs {
             }
 
             return ProcStatus.Continue;
+        }
+
+        /// <summary>
+        /// locate(Type) in Container: the first element that is Type or a subtype of it (an instance, or a type path)
+        /// </summary>
+        /// <remarks>
+        /// Searches the list itself rather than a copy of it. Nothing here runs DM code, so the list can't change during the search.
+        /// </remarks>
+        private static DreamValue LocateTypeInList(DreamList list, TreeEntry ancestor) {
+            if (list is TurfContentsList turfContents) {
+                foreach (var movable in turfContents.Movables) {
+                    var item = new DreamValue(movable);
+                    if (IsLocateMatch(item, ancestor))
+                        return item;
+                }
+            } else if (list.GetType() == typeof(DreamList)) {
+                foreach (var item in list.ElementsSpan) {
+                    if (IsLocateMatch(item, ancestor))
+                        return item;
+                }
+            } else {
+                foreach (var item in list.Enumerate()) {
+                    if (IsLocateMatch(item, ancestor))
+                        return item;
+                }
+            }
+
+            return DreamValue.Null;
+        }
+
+        private static bool IsLocateMatch(DreamValue item, TreeEntry ancestor) {
+            DreamObjectDefinition itemDef;
+            if (item.TryGetValueAsType(out var type)) {
+                itemDef = type.ObjectDefinition;
+            } else if (item.TryGetValueAsDreamObject(out var dmObject) && dmObject != null) {
+                itemDef = dmObject.ObjectDefinition;
+            } else {
+                return false;
+            }
+
+            return itemDef.IsSubtypeOf(ancestor);
         }
 
         public static ProcStatus PickWeighted(DMProcState state) {
@@ -2402,6 +2462,16 @@ namespace OpenDreamRuntime.Procs {
 
                 List<DreamValue> values;
                 if (value.TryGetValueAsDreamList(out var list)) {
+                    if (list.GetType() == typeof(DreamList)) {
+                        // Pick from the list's own elements rather than a copy of them
+                        var elements = list.ElementsSpan;
+                        if (elements.Length == 0)
+                            throw new DMException("pick() from empty list");
+
+                        state.Push(elements[state.DreamManager.Random.Next(0, elements.Length)]);
+                        return ProcStatus.Continue;
+                    }
+
                     values = list.GetKeys();
                 } else {
                     state.Push(value);
@@ -2572,7 +2642,11 @@ namespace OpenDreamRuntime.Procs {
                 return ProcStatus.Continue;
 
             IEnumerable<DreamConnection> clients;
-            if (receiver is DreamObjectMob { Connection: {} mobConnection }) {
+            if (receiver is DreamObjectMob mob) {
+                // BYOND silently ignores browse() to a mob with no client attached
+                if (mob.Connection is not { } mobConnection)
+                    return ProcStatus.Continue;
+
                 clients = new[] { mobConnection };
             } else if (receiver is DreamObjectClient receiverClient) {
                 clients = new[] { receiverClient.Connection };

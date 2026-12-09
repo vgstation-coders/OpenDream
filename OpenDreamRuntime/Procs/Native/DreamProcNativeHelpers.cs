@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using OpenDreamRuntime.Objects.Types;
 using System.Text;
 using OpenDreamRuntime.Map;
+using OpenDreamShared.Rendering;
 
 namespace OpenDreamRuntime.Procs.Native;
 
@@ -118,7 +119,8 @@ internal static partial class DreamProcNativeHelpers {
     /// If a range argument is passed, like "11x4", then THAT is what we have to deal with.
     /// </remarks>
     /// <returns>The center (which may not be the turf), the distance along the x-axis, and the distance along the y-axis to iterate.</returns>
-    public static (DreamObjectAtom?, ViewRange) ResolveViewArguments(DreamManager dreamMan, DreamObjectAtom? usr, ReadOnlySpan<DreamValue> arguments) {
+    /// <param name="strict">Throw on arguments that are neither an atom, a number, a "WxH" string nor null</param>
+    public static (DreamObjectAtom?, ViewRange) ResolveViewArguments(DreamManager dreamMan, DreamObjectAtom? usr, ReadOnlySpan<DreamValue> arguments, bool strict = true) {
         ViewRange range = dreamMan.WorldInstance.DefaultView;
 
         if(arguments.Length == 0) {
@@ -134,7 +136,7 @@ internal static partial class DreamProcNativeHelpers {
                 range = new ViewRange(distValue);
             } else if (arg.TryGetValueAsString(out var distString)) {
                 range = new ViewRange(distString);
-            } else if (!arg.IsNull) { // null range arg is handled by DefaultView above
+            } else if (!arg.IsNull && strict) { // null range arg is handled by DefaultView above
                 throw new DMException($"Invalid argument: {arg}");
             }
         }
@@ -142,49 +144,122 @@ internal static partial class DreamProcNativeHelpers {
         return (center, range);
     }
 
+    /// <summary>
+    /// Tile grids that <see cref="CollectViewData"/> can reuse, by size.
+    /// Viewers and hearers calculate a whole view for every mob in range, so these add up.
+    /// </summary>
+    [ThreadStatic] private static Dictionary<(int Width, int Height), ViewAlgorithm.Tile?[,]>? _spareViewData;
+
+    /// <summary>
+    /// Grids with more tiles than this are not kept for reuse
+    /// </summary>
+    private const int MaxSpareViewDataTiles = 64 * 64;
+
+    /// <summary>
+    /// Builds the tile grid for <see cref="ViewAlgorithm.CalculateVisibility"/>.
+    /// Pass it to <see cref="ReturnViewData"/> when done with it, so later calls can reuse it.
+    /// </summary>
     public static ViewAlgorithm.Tile?[,] CollectViewData(AtomManager atomManager, IDreamMapManager mapManager, (int X, int Y, int Z) eyePos, ViewRange range) {
-        var tiles = new ViewAlgorithm.Tile?[range.Width, range.Height];
+        if (_spareViewData is null || !_spareViewData.Remove((range.Width, range.Height), out var tiles))
+            tiles = new ViewAlgorithm.Tile?[range.Width, range.Height];
 
         for (int viewX = 0; viewX < range.Width; viewX++) {
             for (int viewY = 0; viewY < range.Height; viewY++) {
                 int deltaX = -(range.Width / 2) + viewX;
                 int deltaY = -(range.Height / 2) + viewY;
 
-                if (!mapManager.TryGetCellAt((eyePos.X + deltaX, eyePos.Y + deltaY), eyePos.Z, out var cell))
+                if (!mapManager.TryGetCellAt((eyePos.X + deltaX, eyePos.Y + deltaY), eyePos.Z, out var cell)) {
+                    tiles[viewX, viewY] = null;
                     continue;
-
-                var appearance = atomManager.MustGetAppearance(cell.Turf);
-                var tile = new ViewAlgorithm.Tile() {
-                    Opaque = appearance.Opacity,
-                    Luminosity = 0,
-                    DeltaX = deltaX,
-                    DeltaY = deltaY
-                };
-
-                foreach (var movable in cell.Movables) {
-                    appearance = atomManager.MustGetAppearance(movable);
-
-                    tile.Opaque |= appearance.Opacity;
                 }
 
-                tiles[viewX, viewY] = tile;
+                ReadCell(atomManager, cell, out var opaque, out var luminosity);
+
+                // A reused tile has to be reset entirely
+                var tile = tiles[viewX, viewY] ??= new ViewAlgorithm.Tile();
+                tile.Opaque = opaque;
+                tile.Luminosity = luminosity;
+                tile.Lit = cell.Area.IsLit;
+                tile.InfraredLuminosity = 0;
+                tile.DeltaX = deltaX;
+                tile.DeltaY = deltaY;
+                tile.Vis = 0;
+                tile.Vis2 = 0;
+                tile.Lamp = 0;
+                tile.Visibility = 0;
             }
         }
 
         return tiles;
     }
 
+    /// <summary>
+    /// Whether a cell blocks sight and how much light it gives, for the view algorithm
+    /// </summary>
+    private static void ReadCell(AtomManager atomManager, IDreamMapManager.Cell cell, out bool opaque, out int luminosity) {
+        var appearance = atomManager.MustGetAppearance(cell.Turf);
+        opaque = appearance.Opacity;
+        luminosity = appearance.Luminosity;
+
+        // Only what's directly on the turf blocks sight or gives light, not what's inside it
+        foreach (var movable in cell.Movables) {
+            appearance = atomManager.MustGetAppearance(movable);
+
+            opaque |= appearance.Opacity;
+            luminosity = Math.Max(luminosity, appearance.Luminosity);
+        }
+    }
+
+    /// <summary>
+    /// Map tiles for <see cref="ViewersVisibility"/>, read the same way as <see cref="CollectViewData"/> reads them
+    /// </summary>
+    private sealed class MapTileSource : ViewersVisibility.ITileSource {
+        public AtomManager AtomManager = default!;
+        public IDreamMapManager MapManager = default!;
+        public int Z;
+
+        public bool TryGetTile(int x, int y, out bool opaque, out int luminosity, out bool lit) {
+            if (!MapManager.TryGetCellAt((x, y), Z, out var cell)) {
+                opaque = false;
+                luminosity = 0;
+                lit = false;
+                return false;
+            }
+
+            ReadCell(AtomManager, cell, out opaque, out luminosity);
+            lit = cell.Area.IsLit;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Reused by viewers() and hearers(). Taken out while in use.
+    /// </summary>
+    [ThreadStatic] private static ViewersVisibility? _spareViewersVisibility;
+
+    [ThreadStatic] private static MapTileSource? _spareMapTileSource;
+
+    /// <summary>
+    /// Hands a grid from <see cref="CollectViewData"/> back for reuse. Nothing may use it afterward.
+    /// </summary>
+    public static void ReturnViewData(ViewAlgorithm.Tile?[,] tiles) {
+        if (tiles.Length > MaxSpareViewDataTiles)
+            return;
+
+        _spareViewData ??= new();
+        _spareViewData[(tiles.GetLength(0), tiles.GetLength(1))] = tiles;
+    }
+
     public static DreamList HandleRange(DreamObjectAtom center, ViewRange range, bool includeCenter) {
         HashSet<DreamObjectArea> seenAreas = [];
         DreamList rangeList = center.ObjectDefinition.ObjectTree.CreateList(range.Height * range.Width);
 
+        var atomManager = center.ObjectDefinition.AtomManager;
+
         void AddToList(DreamValue value) {
-            if(value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atomValue)) {
-                using var appearanceValue = atomValue.GetVariable("appearance");
-                using var appearance = appearanceValue.MustGetValueAsAppearance();
-                if(appearance.Invisibility >= 101)
-                    return;
-            }
+            // The atom's own appearance, rather than the copy its appearance var would make
+            if(value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atomValue) && atomManager.MustGetAppearance(atomValue).Invisibility >= 101)
+                return;
 
             rangeList.Add(value);
             if(value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turfValue) && !seenAreas.Contains(turfValue.Cell.Area)) {
@@ -257,121 +332,231 @@ internal static partial class DreamProcNativeHelpers {
         return rangeList;
     }
 
-    public static DreamValue HandleViewersHearers(NativeProc.Bundle bundle, DreamObject? usr, bool ignoreLight) {
-        DreamValue? depthValue = null;
-        DreamObjectAtom? center = null;
+    private const SightFlags SeeAllTypes = SightFlags.SeeTurfs | SightFlags.SeeObjs | SightFlags.SeeMobs;
 
-        //Arguments are optional and can be passed in any order
-        if (bundle.Arguments.Length > 0) {
-            DreamValue firstArgument = bundle.GetArgument(0, "Depth");
-
-            if (firstArgument.TryGetValueAsDreamObject(out center)) {
-                if (bundle.Arguments.Length > 1) {
-                    depthValue = bundle.GetArgument(1, "Center");
-                }
-            } else {
-                depthValue = firstArgument;
-
-                if (bundle.Arguments.Length > 1) {
-                    bundle.GetArgument(1, "Center").TryGetValueAsDreamObject(out center);
-                }
-            }
-        }
-
-        center ??= usr as DreamObjectAtom;
-
+    /// <summary>
+    /// view() and oview(): the turfs, areas and movables the center can see, matching BYOND 516
+    /// </summary>
+    /// <param name="excludeCenter">oview(): leave out the center (and everything on it, if it's a turf)</param>
+    public static DreamList HandleView(NativeProc.Bundle bundle, DreamObject? usr, bool excludeCenter) {
         DreamList view = bundle.ObjectTree.CreateList();
-        if (center == null)
-            return new(view);
 
-        var centerPos = bundle.AtomManager.GetAtomPosition(center);
-        if (depthValue is null || !depthValue.Value.TryGetValueAsInteger(out var depth))
-            depth = bundle.DreamManager.WorldInstance.DefaultView.BiggestAxis;
+        (DreamObjectAtom? center, ViewRange range) = ResolveViewArguments(bundle.DreamManager, usr as DreamObjectAtom, bundle.Arguments);
+        if (center is null)
+            return view;
 
-        foreach (var mob in bundle.MapManager.GetMobsInRange(centerPos, depth)) {
-            var (_, range) = ResolveViewArguments(bundle.DreamManager, mob, bundle.Arguments);
-            var eyePos = bundle.AtomManager.GetAtomPosition(mob);
-            var viewData = CollectViewData(bundle.AtomManager, bundle.MapManager, eyePos, range);
+        var mob = center as DreamObjectMob;
+        var sight = mob?.Sight ?? 0;
+        if ((sight & SightFlags.Blind) != 0) // Sees nothing at all, not even what it's carrying
+            return view;
 
-            ViewAlgorithm.CalculateVisibility(viewData, ignoreLight);
+        // Only a mob's view leaves out atoms too invisible for it
+        var seeInvisible = mob?.SeeInvisible ?? int.MaxValue;
+        var atomManager = bundle.AtomManager;
 
-            for (int x = 0; x < viewData.GetLength(0); x++) {
-                for (int y = 0; y < viewData.GetLength(1); y++) {
-                    var tile = viewData[x, y];
-                    if (tile == null || tile.IsVisible == false)
+        // A movable sees what's inside it, lit or not. A turf's contents are seen only if the turf is.
+        if (!excludeCenter && center is DreamObjectMovable) {
+            if (center.TryGetVariable("contents", out var centerContents) && centerContents.TryGetValueAsDreamList(out var centerContentsList)) {
+                foreach (var item in centerContentsList.Enumerate()) {
+                    if (item.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom) && !CanSeeInvisibility(atomManager, atom, seeInvisible))
                         continue;
 
-                    if (centerPos.X == eyePos.X + tile.DeltaX && eyePos.Y + tile.DeltaY == centerPos.Y) {
-                        view.Add(new DreamValue(mob));
-                        break;
-                    }
+                    view.Add(item);
                 }
             }
+
+            centerContents.Dispose();
         }
 
-        return new DreamValue(view);
-    }
+        // From inside another atom, only that atom and what else is in it can be seen
+        if (center is DreamObjectMovable { Loc: { } loc and not DreamObjectTurf }) {
+            if (CanSeeInvisibility(atomManager, loc, seeInvisible))
+                view.Add(new(loc));
 
-    public static DreamValue HandleOviewersOhearers(NativeProc.Bundle bundle, DreamObject? usr, bool ignoreLight) {
-        DreamValue? depthValue = null;
-        DreamObjectAtom? center = null;
+            if (loc.TryGetVariable("contents", out var locContents) && locContents.TryGetValueAsDreamList(out var locContentsList)) {
+                foreach (var item in locContentsList.Enumerate()) {
+                    if (!item.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
+                        continue;
+                    if (excludeCenter && atom == center)
+                        continue;
+                    if (!CanSeeInvisibility(atomManager, atom, seeInvisible))
+                        continue;
 
-        //Arguments are optional and can be passed in any order
-        if (bundle.Arguments.Length > 0) {
-            DreamValue firstArgument = bundle.GetArgument(0, "Depth");
-
-            if (firstArgument.TryGetValueAsDreamObject(out center)) {
-                if (bundle.Arguments.Length > 1) {
-                    depthValue = bundle.GetArgument(1, "Center");
-                }
-            } else {
-                depthValue = firstArgument;
-
-                if (bundle.Arguments.Length > 1) {
-                    bundle.GetArgument(1, "Center").TryGetValueAsDreamObject(out center);
+                    view.Add(item);
                 }
             }
+
+            locContents.Dispose();
+            return view;
         }
 
-        center ??= usr as DreamObjectAtom;
+        var eyePos = atomManager.GetAtomPosition(center);
+        var tiles = CollectViewData(atomManager, bundle.MapManager, eyePos, range);
 
-        DreamList view = bundle.ObjectTree.CreateList();
-        if (center == null)
-            return new(view);
+        ViewAlgorithm.CalculateVisibility(tiles, seeInDark: mob?.SeeInDark ?? 0);
 
-        var centerPos = bundle.AtomManager.GetAtomPosition(center);
-        if (depthValue is null || !depthValue.Value.TryGetValueAsInteger(out var depth))
-            depth = bundle.DreamManager.WorldInstance.DefaultView.BiggestAxis;
+        // Seeing turfs, objs and mobs (like observers do) shows everything in range, even behind walls
+        var seesEverything = (sight & SeeAllTypes) == SeeAllTypes;
+        var includeCenterTile = !excludeCenter || center is not DreamObjectTurf;
+        DreamObjectArea? lastArea = null;
+        List<DreamObjectArea>? seenAreas = null;
 
-        foreach (var atom in bundle.AtomManager.EnumerateAtoms(bundle.ObjectTree.Mob)) {
-            var mob = (DreamObjectMob)atom;
-
-            if (mob.X == centerPos.X && mob.Y == centerPos.Y)
+        foreach (var tile in MakeViewSpiral(tiles, includeCenterTile)) {
+            if (tile == null || !(seesEverything || tile.IsVisible))
+                continue;
+            if (!bundle.MapManager.TryGetCellAt((eyePos.X + tile.DeltaX, eyePos.Y + tile.DeltaY), eyePos.Z, out var cell))
                 continue;
 
-            if (centerPos.Z == mob.Z && Math.Abs(centerPos.X - mob.X) <= depth && Math.Abs(centerPos.Y - mob.Y) <= depth) {
-                (_, ViewRange range) = ResolveViewArguments(bundle.DreamManager, mob, bundle.Arguments);
-                var eyePos = bundle.AtomManager.GetAtomPosition(mob);
-                var viewData = CollectViewData(bundle.AtomManager, bundle.MapManager, eyePos, range);
+            if (CanSeeInvisibility(atomManager, cell.Turf, seeInvisible))
+                view.Add(new(cell.Turf));
 
-                ViewAlgorithm.CalculateVisibility(viewData, ignoreLight);
+            // The areas of the visible turfs are in view too
+            var area = cell.Area;
+            if (area != lastArea) {
+                lastArea = area;
+                seenAreas ??= new(1);
 
-                for (int x = 0; x < viewData.GetLength(0); x++) {
-                    for (int y = 0; y < viewData.GetLength(1); y++) {
-                        var tile = viewData[x, y];
-                        if (tile == null || tile.IsVisible == false)
-                            continue;
-
-                        if (centerPos.X == eyePos.X + tile.DeltaX && eyePos.Y + tile.DeltaY == centerPos.Y) {
-                            view.Add(new DreamValue(mob));
-                            break;
-                        }
-                    }
+                if (!seenAreas.Contains(area)) {
+                    seenAreas.Add(area);
+                    view.Add(new(area));
                 }
+            }
+
+            foreach (var movable in cell.Movables) {
+                if (excludeCenter && movable == center)
+                    continue;
+                if (!CanSeeInvisibility(atomManager, movable, seeInvisible))
+                    continue;
+
+                view.Add(new(movable));
             }
         }
 
-        return new DreamValue(view);
+        ReturnViewData(tiles);
+        return view;
+    }
+
+    private static bool CanSeeInvisibility(AtomManager atomManager, DreamObjectAtom atom, int seeInvisible) {
+        return seeInvisible >= sbyte.MaxValue || atomManager.MustGetAppearance(atom).Invisibility <= seeInvisible;
+    }
+
+    /// <summary>
+    /// viewers(), hearers(), oviewers() and ohearers(): the mobs within Depth of Center that can see or hear it,
+    /// each using its own view of that size, matching BYOND 516
+    /// </summary>
+    /// <param name="ignoreLight">hearers(): only line of sight matters, not light, sight flags or invisibility</param>
+    /// <param name="excludeCenter">oviewers() and ohearers(): leave out the center itself</param>
+    public static DreamValue HandleViewersHearers(NativeProc.Bundle bundle, DreamObject? usr, bool ignoreLight, bool excludeCenter) {
+        DreamList viewers = bundle.ObjectTree.CreateList();
+
+        // Arguments are optional and can be passed in any order
+        var (center, range) = ResolveViewArguments(bundle.DreamManager, usr as DreamObjectAtom, bundle.Arguments, strict: false);
+        if (center == null)
+            return new(viewers);
+
+        // Nothing sees or hears what's inside another atom, not even what holds it
+        if (center is DreamObjectMovable { Loc: not DreamObjectTurf })
+            return new(viewers);
+
+        var atomManager = bundle.AtomManager;
+        var centerPos = atomManager.GetAtomPosition(center);
+        var centerInvisibility = ignoreLight ? 0 : atomManager.MustGetAppearance(center).Invisibility;
+
+        // Only the center's tile matters in each mob's view, so only that is worked out, from tiles read once.
+        // Huge ranges build each mob's whole view instead.
+        ViewersVisibility? visibility = null;
+        MapTileSource? tileSource = null;
+        if (ViewersVisibility.CanHandle(range)) {
+            visibility = _spareViewersVisibility ?? new();
+            tileSource = _spareMapTileSource ?? new();
+            _spareViewersVisibility = null;
+            _spareMapTileSource = null;
+
+            tileSource.AtomManager = atomManager;
+            tileSource.MapManager = bundle.MapManager;
+            tileSource.Z = centerPos.Z;
+            visibility.Begin(tileSource, centerPos.X, centerPos.Y, range, atomManager.MaxLuminosity);
+        }
+
+        foreach (var mob in bundle.MapManager.GetMobsInRange(centerPos, range.Width / 2, range.Height / 2)) {
+            if (excludeCenter && mob == center)
+                continue;
+
+            if (!ignoreLight) {
+                if ((mob.Sight & SightFlags.Blind) != 0 || centerInvisibility > mob.SeeInvisible)
+                    continue;
+            }
+
+            bool canSeeOrHear;
+            if (visibility != null) {
+                var eyePos = atomManager.GetAtomPosition(mob);
+
+                canSeeOrHear = eyePos.Z == centerPos.Z && visibility.CanSeeOrHear(eyePos.X, eyePos.Y, mob.SeeInDark,
+                    ignoreLight, !ignoreLight && SightSeesUnlit(mob, center));
+            } else {
+                canSeeOrHear = CanSeeOrHear(atomManager, bundle.MapManager, mob, center, centerPos, range, ignoreLight);
+            }
+
+            if (canSeeOrHear)
+                viewers.Add(new DreamValue(mob));
+        }
+
+        if (visibility != null) {
+            visibility.End();
+            tileSource!.AtomManager = null!;
+            tileSource.MapManager = null!;
+            _spareViewersVisibility = visibility;
+            _spareMapTileSource = tileSource;
+        }
+
+        return new DreamValue(viewers);
+    }
+
+    /// <summary>
+    /// Whether a mob's sight flags let it see the target when there's a line of sight but no light (or itself with SEE_SELF)
+    /// </summary>
+    private static bool SightSeesUnlit(DreamObjectMob mob, DreamObjectAtom target) {
+        var sight = mob.Sight;
+        return target switch {
+            DreamObjectMob when target == mob && (sight & SightFlags.SeeSelf) != 0 => true,
+            DreamObjectMob => (sight & SightFlags.SeeMobs) != 0,
+            DreamObjectMovable => (sight & SightFlags.SeeObjs) != 0,
+            DreamObjectTurf => (sight & SightFlags.SeeTurfs) != 0,
+            _ => false
+        };
+    }
+
+    /// <summary>
+    /// Whether the target's tile is in the mob's view, by building the mob's whole view. In the dark a mob still sees
+    /// the types its sight flags let it see (and itself with SEE_SELF) while there's a line of sight.
+    /// </summary>
+    private static bool CanSeeOrHear(AtomManager atomManager, IDreamMapManager mapManager, DreamObjectMob mob,
+        DreamObjectAtom target, (int X, int Y, int Z) targetPos, ViewRange range, bool ignoreLight) {
+        var eyePos = atomManager.GetAtomPosition(mob);
+        if (eyePos.Z != targetPos.Z)
+            return false;
+
+        var x = targetPos.X - eyePos.X + range.Width / 2;
+        var y = targetPos.Y - eyePos.Y + range.Height / 2;
+        if (x < 0 || y < 0 || x >= range.Width || y >= range.Height)
+            return false;
+
+        var tiles = CollectViewData(atomManager, mapManager, eyePos, range);
+        ViewAlgorithm.CalculateVisibility(tiles, ignoreLight, mob.SeeInDark);
+
+        // Read what's needed before the grid goes back for reuse
+        var tile = tiles[x, y];
+        var visibility = tile?.Visibility ?? 0;
+        ReturnViewData(tiles);
+
+        if (tile == null)
+            return false;
+        if ((visibility & ViewAlgorithm.VisibilityFlags.Normal) != 0)
+            return true;
+        if (ignoreLight || (visibility & ViewAlgorithm.VisibilityFlags.LineOfSight) == 0)
+            return false;
+
+        return SightSeesUnlit(mob, target);
     }
 
     public static DreamValue HandleReplaceText(DreamValue haystackValue, DreamValue needleValue, DreamValue replacementValue, int start, int end, bool exact) {

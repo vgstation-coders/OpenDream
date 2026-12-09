@@ -34,6 +34,9 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
 
         ObjectDefinition = objectDefinition;
 
+        // The new type starts with a fresh appearance: like BYOND, it drops the filters (vis_contents carry over)
+        ResetFilters();
+
         if (Variables != null) {
             foreach (var varValue in Variables.Values)
                 varValue.DecRef();

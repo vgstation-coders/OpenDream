@@ -1,288 +1,383 @@
-using System.Diagnostics.Contracts;
 using System.Text;
 using OpenDreamClient.Interface.Html;
 using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
 using Robust.Client.ResourceManagement;
-using Robust.Client.UserInterface.RichText;
+using Robust.Shared.Configuration;
 using Robust.Shared.Utility;
 
 namespace OpenDreamClient.Rendering;
 
 /// <summary>
-/// Helper for rendering maptext to a render target.
-/// Adapted from RobustToolbox's RichTextEntry.
+/// What maptext is drawn with outside any of its own tags: the map control's style sheet (which its classes refer to) and font parameters
 /// </summary>
-public sealed class MapTextRenderer(IResourceCache resourceCache, MarkupTagManager tagManager) {
-    private const float Scale = 1f;
+/// <param name="StyleSheetCss">The map's style parameter</param>
+/// <param name="FontSize">The map's font-size parameter, in points, or 0 for the default</param>
+public readonly record struct MapTextDefaults(string? StyleSheetCss, string? FontFamily, float FontSize, string? FontStyle) {
+    public MapTextStyle BaseStyle => MapTextStyle.FromMapFont(FontFamily, FontSize, FontStyle);
+}
 
-    private readonly VectorFont _defaultFont =
-        new(resourceCache.GetResource<FontResource>("/Fonts/NotoSans-Regular.ttf"), 8);
+/// <summary>
+/// Lays out and draws maptext, and measures it for client.MeasureText(). Both go through the same layout, so a measurement always fits the text drawn.
+/// Each run of text gets its font from <see cref="MapTextStyle"/> (b, i, font, classes and CSS), and each line is as tall as the fonts on it.
+/// </summary>
+public sealed class MapTextRenderer {
+    // Color.Transparent is transparent white, which glyph edges would blend toward
+    private static readonly Color TransparentBlack = new(0, 0, 0, 0);
 
-    private readonly Color _defaultColor = Color.White;
+    private readonly Func<MapTextFontSpec, Font> _fontProvider;
 
-    // TODO: This is probably unoptimal and could cache a lot of things between frames
-    public void RenderToTarget(DrawingHandleWorld handle, IRenderTexture texture, string maptext) {
-        handle.RenderInRenderTarget(texture, () => {
-            handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(texture.Size, Vector2.Zero));
+    /// <summary>
+    /// The scale glyphs are looked up and drawn at. It turns a <see cref="VectorFont"/>'s size, normally points at the font DPI,
+    /// into pixels to the em, so fonts can be any whole pixel size.
+    /// </summary>
+    private readonly float _scale;
 
-            var message = new FormattedMessage();
-            HtmlParser.Parse(StringFormatDecoder.RemoveFormatting(maptext), message);
+    private readonly Dictionary<MapTextFontSpec, Font> _fonts = new();
 
-            var (height, lineBreaks) = ProcessWordWrap(message, texture.Size.X);
-            var lineHeight = _defaultFont.GetLineHeight(Scale);
-            var context = new MarkupDrawingContext();
-            context.Color.Push(_defaultColor);
-            context.Font.Push(_defaultFont);
+    // The map style the cached stylesheet was read from
+    private string? _styleSheetCss;
+    private StyleSheet? _styleSheet;
 
-            var baseLine = new Vector2(0, height - lineHeight);
-            var lineBreakIndex = 0;
-            var globalBreakCounter = 0;
+    // Reused by every layout
+    private readonly List<Glyph> _glyphs = new();
+    private readonly List<Line> _lines = new();
+    private readonly Stack<MapTextStyle> _styleStack = new();
 
-            foreach (var node in message) {
-                var text = ProcessNode(node, context);
-                if (!context.Color.TryPeek(out var color))
-                    color = _defaultColor;
-                if (!context.Font.TryPeek(out var font))
-                    font = _defaultFont;
+    // The box the last Prepare() laid the text out for, and where the text's top is in it
+    private Vector2i _boxSize;
+    private int _top;
 
-                foreach (var rune in text.EnumerateRunes()) {
-                    if (lineBreakIndex < lineBreaks.Count && lineBreaks[lineBreakIndex] == globalBreakCounter) {
-                        baseLine = new(0, baseLine.Y - lineHeight);
-                        lineBreakIndex += 1;
-                    }
-
-                    var metric = font.GetCharMetrics(rune, Scale);
-                    Vector2 mod = new Vector2(0);
-                    if (metric.HasValue)
-                        mod.Y += metric.Value.BearingY - (metric.Value.Height - metric.Value.BearingY);
-
-                    var advance = font.DrawChar(handle, rune, baseLine + mod, Scale, color);
-                    baseLine.X += advance;
-
-                    globalBreakCounter += 1;
-                }
-            }
-        }, Color.Transparent);
+    private struct Glyph {
+        public Rune Rune;
+        public Font Font;
+        public bool FakeBold;
+        public MapTextStyle Style;
+        public int Advance;
+        public int Ascent, Descent, Pitch;
+        public float OffsetY; // From the baseline to where the glyph's texture is drawn
+        public bool IsNewline, IsSpace;
+        public int Line;
+        public int X;
     }
 
-    private string ProcessNode(MarkupNode node, MarkupDrawingContext context) {
-        // If a nodes name is null it's a text node.
-        if (node.Name == null)
-            return node.Value.StringValue ?? "";
-
-        //Skip the node if there is no markup tag for it.
-        if (!tagManager.TryGetMarkupTag(node.Name, null, out var tag))
-            return "";
-
-        if (!node.Closing) {
-            tag.PushDrawContext(node, context);
-            return tag.TextBefore(node);
-        }
-
-        tag.PopDrawContext(node, context);
-        return tag.TextAfter(node);
+    private struct Line {
+        public int Start, End; // Glyph indices, End exclusive
+        public int Width; // Up to the last glyph that isn't a space; the width it's aligned by
+        public int Ascent, Descent, Pitch;
+        public int Baseline; // From the top of the text
+        public string? Align; // text-align of its first glyph
     }
 
-    private (int, List<int>) ProcessWordWrap(FormattedMessage message, float maxSizeX) {
-        // This method is gonna suck due to complexity.
-        // Bear with me here.
-        // I am so deeply sorry for the person adding stuff to this in the future.
+    /// <summary>The size of the text that the last layout made</summary>
+    private readonly record struct Extent(int Width, int Height, string? VerticalAlign);
 
-        var lineBreaks = new List<int>();
-        var height = _defaultFont.GetLineHeight(Scale);
+    public MapTextRenderer(IResourceCache resourceCache, IConfigurationManager configurationManager) {
+        // VectorFont sizes are points at display.fontdpi; at 72 DPI a point is a pixel.
+        // The extra half keeps (uint)(dpi * scale), as the font manager computes it, from rounding down to 71.
+        _scale = 72.5f / Math.Max(configurationManager.GetCVar(Robust.Shared.CVars.DisplayFontDpi), 1);
+        _fontProvider = spec => new VectorFont(resourceCache.GetResource<FontResource>(spec.Path), spec.EmPx);
+    }
 
-        int? breakLine;
-        var wordWrap = new WordWrap(maxSizeX);
-        var context = new MarkupDrawingContext();
-        context.Font.Push(_defaultFont);
-        context.Color.Push(_defaultColor);
-
-        // Go over every node.
-        // Nodes can change the markup drawing context and return additional text.
-        // It's also possible for nodes to return inline controls. They get treated as one large rune.
-        foreach (var node in message) {
-            var text = ProcessNode(node, context);
-
-            if (!context.Font.TryPeek(out var font))
-                font = _defaultFont;
-
-            // And go over every character.
-            foreach (var rune in text.EnumerateRunes()) {
-                if (ProcessRune(rune, out breakLine))
-                    continue;
-
-                // Uh just skip unknown characters I guess.
-                if (!font.TryGetCharMetrics(rune, Scale, out var metrics))
-                    continue;
-
-                if (ProcessMetric(metrics, out breakLine))
-                    return (height, lineBreaks);
-            }
-        }
-
-        breakLine = wordWrap.FinalizeText();
-        CheckLineBreak(breakLine);
-        return (height, lineBreaks);
-
-        bool ProcessRune(Rune rune, out int? outBreakLine) {
-            wordWrap.NextRune(rune, out breakLine, out var breakNewLine, out var skip);
-            CheckLineBreak(breakLine);
-            CheckLineBreak(breakNewLine);
-            outBreakLine = breakLine;
-            return skip;
-        }
-
-        bool ProcessMetric(CharMetrics metrics, out int? outBreakLine) {
-            wordWrap.NextMetrics(metrics, out breakLine, out var abort);
-            CheckLineBreak(breakLine);
-            outBreakLine = breakLine;
-            return abort;
-        }
-
-        void CheckLineBreak(int? line) {
-            if (line is { } l) {
-                lineBreaks.Add(l);
-                if (!context.Font.TryPeek(out var font))
-                    font = _defaultFont;
-
-                height += font.GetLineHeight(Scale);
-            }
-        }
+    /// <summary>For tests: fonts from somewhere else, drawn and measured at the given scale</summary>
+    public MapTextRenderer(Func<MapTextFontSpec, Font> fontProvider, float scale = 1f) {
+        _fontProvider = fontProvider;
+        _scale = scale;
     }
 
     /// <summary>
-    /// Helper utility struct for word-wrapping calculations.
+    /// The size maptext takes up when drawn, for client.MeasureText().
+    /// Like BYOND, a measurement with a wrap width gives that width back, and the height of the wrapped text.
     /// </summary>
-    private struct WordWrap {
-        private readonly float _maxSizeX;
+    /// <param name="maxWidth">Width to wrap the text at, or 0 for no wrapping</param>
+    public (int Width, int Height) Measure(string maptext, int maxWidth, MapTextDefaults defaults) {
+        var extent = LayOut(maptext, maxWidth > 0 ? maxWidth : float.PositiveInfinity, defaults);
 
-        private float _maxUsedWidth;
-        private Rune _lastRune;
+        return (maxWidth > 0 ? maxWidth : extent.Width, extent.Height);
+    }
 
-        // Index we put into the LineBreaks list when a line break should occur.
-        private int _breakIndexCounter;
+    /// <summary>
+    /// Lays maptext out to be drawn in a box of the given size, for <see cref="DrawGlyphs"/>
+    /// </summary>
+    /// <returns>The widest outline any of the text has, or 0 if none of it is outlined</returns>
+    public int Prepare(string maptext, Vector2i boxSize, MapTextDefaults defaults) {
+        var extent = LayOut(maptext, boxSize.X, defaults);
 
-        private int _nextBreakIndexCounter;
+        // BYOND puts maptext at the bottom of its box unless told otherwise
+        _boxSize = boxSize;
+        _top = extent.VerticalAlign switch {
+            "top" => 0,
+            "middle" or "center" => (boxSize.Y - extent.Height) / 2,
+            _ => boxSize.Y - extent.Height
+        };
 
-        // If the CURRENT processing word ends up too long, this is the index to put a line break.
-        private (int index, float lineSize)? _wordStartBreakIndex;
+        var outlineWidth = 0;
+        foreach (var glyph in _glyphs)
+            outlineWidth = Math.Max(outlineWidth, glyph.Style.OutlineWidth);
 
-        // Word size in pixels.
-        private int _wordSizePixels;
+        return outlineWidth;
+    }
 
-        // The horizontal position of the text cursor.
-        private int _posX;
+    /// <summary>
+    /// Draws the maptext that was last <see cref="Prepare"/>d into a render target of its box's size, clearing it first.
+    /// <see cref="MapTextTextures"/> makes the outline from the outline mask, and puts the text over it.
+    /// </summary>
+    /// <param name="outlineMask">
+    /// Draw only the outlined text, each glyph in its outline color, instead of all the text in its own colors
+    /// </param>
+    public void DrawGlyphs(DrawingHandleWorld handle, IRenderTexture target, bool outlineMask) {
+        handle.RenderInRenderTarget(target, () => {
+            // Plain glyphs, whatever shader the icon drawn before left on the handle
+            handle.UseShader(null);
+            handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(target.Size, Vector2.Zero));
 
-        // If a word is larger than maxSizeX, we split it.
-        // We need to keep track of some data to split it into two words.
-        private (int breakIndex, int wordSizePixels)? _forceSplitData = null;
+            foreach (var glyph in _glyphs) {
+                if (glyph.IsNewline || glyph.IsSpace)
+                    continue;
+                if (outlineMask && glyph.Style.OutlineWidth <= 0)
+                    continue;
 
-        public WordWrap(float maxSizeX) {
-            this = default;
-            _maxSizeX = maxSizeX;
-            _lastRune = new Rune('A');
-        }
+                DrawGlyph(handle, glyph, GlyphPosition(glyph), outlineMask ? glyph.Style.OutlineColor : glyph.Style.Color);
+            }
+        }, TransparentBlack);
+    }
 
-        public void NextRune(Rune rune, out int? breakLine, out int? breakNewLine, out bool skip) {
-            _breakIndexCounter = _nextBreakIndexCounter;
-            _nextBreakIndexCounter += rune.Utf16SequenceLength;
+    private void DrawGlyph(DrawingHandleWorld handle, in Glyph glyph, Vector2 position, Color color) {
+        glyph.Font.DrawChar(handle, glyph.Rune, position, _scale, color);
 
-            breakLine = null;
-            breakNewLine = null;
-            skip = false;
+        // Bold the way Windows fakes it (see MapTextFontSpec.FakeBold): drawn again a pixel to the right
+        if (glyph.FakeBold)
+            glyph.Font.DrawChar(handle, glyph.Rune, position + new Vector2(1, 0), _scale, color);
+    }
 
-            if (IsWordBoundary(_lastRune, rune) || rune == new Rune('\n')) {
-                // Word boundary means we know where the word ends.
-                if (_posX > _maxSizeX && _lastRune != new Rune(' ')) {
-                    DebugTools.Assert(_wordStartBreakIndex.HasValue,
-                        "wordStartBreakIndex can only be null if the word begins at a new line, in which case this branch shouldn't be reached as the word would be split due to being longer than a single line.");
-                    //Ensure the assert had a chance to run and then just return
-                    if (!_wordStartBreakIndex.HasValue)
-                        return;
+    private Vector2 GlyphPosition(in Glyph glyph) {
+        var line = _lines[glyph.Line];
+        var offsetX = line.Align switch {
+            "center" => (_boxSize.X - line.Width) / 2,
+            "right" => _boxSize.X - line.Width,
+            _ => 0
+        };
 
-                    // We ran into a word boundary and the word is too big to fit the previous line.
-                    // So we insert the line break BEFORE the last word.
-                    breakLine = _wordStartBreakIndex!.Value.index;
-                    _maxUsedWidth = Math.Max(_maxUsedWidth, _wordStartBreakIndex.Value.lineSize);
-                    _posX = _wordSizePixels;
+        // Y points up here, from the bottom of the box
+        var baseline = _boxSize.Y - _top - line.Baseline;
+        return new Vector2(glyph.X + Math.Max(offsetX, 0), baseline + glyph.OffsetY);
+    }
+
+    /// <summary>
+    /// Fills <see cref="_glyphs"/> and <see cref="_lines"/>: every glyph with its font, wrapped into lines at maxWidth,
+    /// each line as tall as the fonts on it
+    /// </summary>
+    private Extent LayOut(string maptext, float maxWidth, MapTextDefaults defaults) {
+        _glyphs.Clear();
+        _lines.Clear();
+        _styleStack.Clear();
+
+        var message = new FormattedMessage();
+        HtmlParser.Parse(StringFormatDecoder.RemoveFormatting(maptext), message, GetStyleSheet(defaults.StyleSheetCss));
+
+        var style = defaults.BaseStyle;
+        foreach (var node in message) {
+            if (node.Name != null) {
+                // Every tag gets a closing node, even a self-closing one, so this stack stays balanced
+                if (node.Closing) {
+                    if (_styleStack.TryPop(out var outerStyle))
+                        style = outerStyle;
+                } else {
+                    _styleStack.Push(style);
+                    style = MapTextStyle.Apply(style, node.Name, node.Attributes);
                 }
 
-                // Start a new word since we hit a word boundary.
-                //wordSize = 0;
-                _wordSizePixels = 0;
-                _wordStartBreakIndex = (_breakIndexCounter, _posX);
-                _forceSplitData = null;
-
-                // Just manually handle newlines.
-                if (rune == new Rune('\n')) {
-                    _maxUsedWidth = Math.Max(_maxUsedWidth, _posX);
-                    _posX = 0;
-                    _wordStartBreakIndex = null;
-                    skip = true;
-                    breakNewLine = _breakIndexCounter;
-                }
+                continue;
             }
 
-            _lastRune = rune;
+            foreach (var rune in (node.Value.StringValue ?? "").EnumerateRunes())
+                AddGlyph(rune, style);
         }
 
-        public void NextMetrics(in CharMetrics metrics, out int? breakLine, out bool abort) {
-            abort = false;
-            breakLine = null;
+        WrapLines(maxWidth);
 
-            // Increase word size and such with the current character.
-            var oldWordSizePixels = _wordSizePixels;
-            _wordSizePixels += metrics.Advance;
-            // TODO: Theoretically, does it make sense to break after the glyph's width instead of its advance?
-            //   It might result in some more tight packing but I doubt it'd be noticeable.
-            //   Also definitely even more complex to implement.
-            _posX += metrics.Advance;
+        // Stack the lines: each line's baseline sits its tallest font's ascent below its top, and the next line starts its pitch below that top.
+        // The last line is as tall as its fonts, so its descenders aren't cut off however tight the line height is.
+        var lineTop = 0;
+        var height = 0;
+        var widest = 0;
+        for (var i = 0; i < _lines.Count; i++) {
+            var line = _lines[i];
+            line.Baseline = lineTop + line.Ascent;
+            height = line.Baseline + line.Descent;
+            widest = Math.Max(widest, line.Width);
+            lineTop += line.Pitch;
+            _lines[i] = line;
+        }
 
-            if (_posX <= _maxSizeX)
+        var verticalAlign = _glyphs.Count > 0 ? _glyphs[0].Style.VerticalAlign : style.VerticalAlign;
+        return new Extent(widest, height, verticalAlign);
+    }
+
+    private void AddGlyph(Rune rune, in MapTextStyle style) {
+        var spec = MapTextFonts.Select(style);
+        var font = GetFont(spec);
+        var glyph = new Glyph {
+            Rune = rune,
+            Font = font,
+            FakeBold = spec.FakeBold,
+            Style = style,
+            Ascent = font.GetAscent(_scale),
+            Descent = font.GetDescent(_scale),
+            Pitch = style.LinePitch(spec.EmPx, font.GetLineHeight(_scale)),
+            IsNewline = rune == new Rune('\n'),
+            IsSpace = Rune.IsWhiteSpace(rune) && rune != new Rune('\u00A0') // A no-break space never breaks a line
+        };
+
+        if (!glyph.IsNewline) {
+            // Skip anything the font can't even give a replacement glyph for
+            if (!font.TryGetCharMetrics(rune, _scale, out var metrics))
                 return;
 
-            _forceSplitData ??= (_breakIndexCounter, oldWordSizePixels);
+            // Windows widens every character of a font it bolds by a pixel, spaces too
+            glyph.Advance = metrics.Advance + (spec.FakeBold ? 1 : 0);
+            glyph.OffsetY = metrics.BearingY - (metrics.Height - metrics.BearingY);
+        }
 
-            // Oh hey we get to break a word that doesn't fit on a single line.
-            if (_wordSizePixels > _maxSizeX) {
-                var (breakIndex, splitWordSize) = _forceSplitData.Value;
-                if (splitWordSize == 0) {
-                    // Happens if there's literally not enough space for a single character so uh...
-                    // Yeah just don't.
-                    abort = true;
-                    return;
+        _glyphs.Add(glyph);
+    }
+
+    /// <summary>
+    /// Breaks the glyphs into lines: at newlines, and where the next glyph would pass maxWidth, after the last space or hyphen on the line,
+    /// or before that glyph if the line has no such place. Spaces can hang past the end of a line.
+    /// </summary>
+    private void WrapLines(float maxWidth) {
+        var lineStart = 0;
+        var x = 0;
+        var breakAfter = -1; // The last space or hyphen on this line, which it may end after
+
+        for (var i = 0; i < _glyphs.Count; i++) {
+            var glyph = _glyphs[i];
+
+            if (glyph.IsNewline) {
+                EndLine(lineStart, i + 1);
+                lineStart = i + 1;
+                x = 0;
+                breakAfter = -1;
+                continue;
+            }
+
+            if (glyph.IsSpace) {
+                x += glyph.Advance;
+                breakAfter = i;
+                continue;
+            }
+
+            if (x + glyph.Advance > maxWidth && i > lineStart) {
+                if (breakAfter >= lineStart) {
+                    EndLine(lineStart, breakAfter + 1);
+                    lineStart = breakAfter + 1;
+                    x = 0;
+                    for (var j = lineStart; j < i; j++)
+                        x += _glyphs[j].Advance;
+                } else {
+                    EndLine(lineStart, i);
+                    lineStart = i;
+                    x = 0;
                 }
 
-                // Reset forceSplitData so that we can split again if necessary.
-                _forceSplitData = null;
-                breakLine = breakIndex;
-                _wordSizePixels -= splitWordSize;
-                _wordStartBreakIndex = null;
-                _maxUsedWidth = Math.Max(_maxUsedWidth, _maxSizeX);
-                _posX = _wordSizePixels;
-            }
-        }
+                breakAfter = -1;
 
-        public int? FinalizeText() {
-            // This needs to happen because word wrapping doesn't get checked for the last word.
-            if (_posX > _maxSizeX) {
-                if (!_wordStartBreakIndex.HasValue) {
-                    throw new Exception(
-                        "wordStartBreakIndex can only be null if the word begins at a new line," +
-                        "in which case this branch shouldn't be reached as" +
-                        "the word would be split due to being longer than a single line.");
+                // The word carried over can be too long for a line of its own
+                if (x + glyph.Advance > maxWidth && i > lineStart) {
+                    EndLine(lineStart, i);
+                    lineStart = i;
+                    x = 0;
                 }
-
-                return _wordStartBreakIndex.Value.index;
-            } else {
-                return null;
             }
+
+            x += glyph.Advance;
+            if (glyph.Rune == new Rune('-'))
+                breakAfter = i;
         }
 
-        [Pure]
-        private static bool IsWordBoundary(Rune a, Rune b) {
-            return a == new Rune(' ') || b == new Rune(' ') || a == new Rune('-') || b == new Rune('-');
+        // A last newline doesn't start another line
+        if (lineStart < _glyphs.Count)
+            EndLine(lineStart, _glyphs.Count);
+    }
+
+    private void EndLine(int start, int end) {
+        var line = new Line { Start = start, End = end };
+        var lineIndex = _lines.Count;
+        var x = 0;
+        var hasText = false;
+
+        for (var i = start; i < end; i++) {
+            var glyph = _glyphs[i];
+            glyph.Line = lineIndex;
+            glyph.X = x;
+            x += glyph.Advance;
+            _glyphs[i] = glyph;
+
+            // A newline only ends a line, so it only counts toward an empty line, which is as tall as the font at its newline
+            if (glyph.IsNewline && hasText)
+                continue;
+
+            if (!glyph.IsNewline && !hasText) {
+                hasText = true;
+                line.Align = glyph.Style.Align;
+            }
+
+            line.Ascent = Math.Max(line.Ascent, glyph.Ascent);
+            line.Descent = Math.Max(line.Descent, glyph.Descent);
+            line.Pitch = Math.Max(line.Pitch, glyph.Pitch);
+            if (!glyph.IsSpace && !glyph.IsNewline)
+                line.Width = x;
         }
+
+        _lines.Add(line);
+    }
+
+    private Font GetFont(in MapTextFontSpec spec) {
+        if (!_fonts.TryGetValue(spec, out var font)) {
+            font = _fontProvider(spec);
+            _fonts.Add(spec, font);
+        }
+
+        return font;
+    }
+
+    private StyleSheet? GetStyleSheet(string? css) {
+        if (string.IsNullOrWhiteSpace(css))
+            return null;
+
+        if (css != _styleSheetCss) {
+            _styleSheet = new StyleSheet(css);
+            _styleSheetCss = css;
+        }
+
+        return _styleSheet;
+    }
+
+    /// <summary>For tests: the font each glyph of the last layout was drawn with, and its line</summary>
+    public IEnumerable<(string Text, MapTextFontSpec Font, int Line)> LastLayoutRuns() {
+        var builder = new StringBuilder();
+        MapTextFontSpec? runFont = null;
+        var runLine = -1;
+
+        foreach (var glyph in _glyphs) {
+            if (glyph.IsNewline)
+                continue;
+
+            var spec = MapTextFonts.Select(glyph.Style);
+            if (runFont != spec || runLine != glyph.Line) {
+                if (runFont != null)
+                    yield return (builder.ToString(), runFont.Value, runLine);
+
+                builder.Clear();
+                runFont = spec;
+                runLine = glyph.Line;
+            }
+
+            builder.Append(glyph.Rune.ToString());
+        }
+
+        if (runFont != null)
+            yield return (builder.ToString(), runFont.Value, runLine);
     }
 }

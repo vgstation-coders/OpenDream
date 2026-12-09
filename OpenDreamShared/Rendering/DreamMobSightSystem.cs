@@ -11,7 +11,7 @@ public sealed class DreamMobSightSystem : EntitySystem {
 
     private static void GetComponentState(EntityUid uid, DreamMobSightComponent component, ref ComponentGetState args) {
         args.State = new DreamMobSightComponentState(
-            component.SeeInvisibility, component.Sight);
+            component.SeeInvisibility, component.Sight, component.SeeInDark);
     }
 
     private static void HandleComponentState(EntityUid uid, DreamMobSightComponent component, ref ComponentHandleState args) {
@@ -21,5 +21,6 @@ public sealed class DreamMobSightSystem : EntitySystem {
 
         component.SeeInvisibility = state.SeeInvisibility;
         component.Sight = state.Sight;
+        component.SeeInDark = state.SeeInDark;
     }
 }

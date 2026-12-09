@@ -16,6 +16,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web;
+using DMCompiler.Bytecode;
 using DMCompiler.DM;
 using JetBrains.Annotations;
 using OpenDreamRuntime.Map;
@@ -154,6 +155,63 @@ internal static class DreamProcNativeRoot {
         }
     }
 
+    [DreamProc("bounds")]
+    [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject | DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Dist", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("y_offset", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("extra_width", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("extra_height", Type = DreamValueTypeFlag.Float)]
+    public static DreamValue NativeProc_bounds(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return new DreamValue(GetBounds(bundle, excludeRef: false));
+    }
+
+    [DreamProc("obounds")]
+    [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject | DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Dist", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("y_offset", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("extra_width", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("extra_height", Type = DreamValueTypeFlag.Float)]
+    public static DreamValue NativeProc_obounds(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return new DreamValue(GetBounds(bundle, excludeRef: true));
+    }
+
+    /// <summary>
+    /// bounds(Ref, Dist), bounds(Ref, x_offset, y_offset, extra_width, extra_height) or bounds(x, y, width, height, z)
+    /// </summary>
+    private static DreamList GetBounds(NativeProc.Bundle bundle, bool excludeRef) {
+        var iconSize = bundle.DreamManager.WorldInstance.IconSize;
+        var first = bundle.GetArgument(0, "Ref");
+        var second = bundle.GetArgument(1, "Dist");
+        var third = bundle.GetArgument(2, "y_offset");
+        var fourth = bundle.GetArgument(3, "extra_width");
+        var fifth = bundle.GetArgument(4, "extra_height");
+
+        DreamObjectAtom? reference = null;
+        DreamBounds.Box box;
+        if (first.TryGetValueAsFloat(out var x)) { // Absolute pixel coordinates, starting from 1
+            third.TryGetValueAsFloat(out var width);
+            fourth.TryGetValueAsFloat(out var height);
+            fifth.TryGetValueAsFloat(out var z);
+            second.TryGetValueAsFloat(out var y);
+            box = new DreamBounds.Box((int)x - 1, (int)y - 1, (int)width, (int)height, (int)z);
+        } else if (first.TryGetValueAsDreamObject<DreamObjectAtom>(out reference) && DreamBounds.TryGetBox(reference, iconSize, out box)) {
+            second.TryGetValueAsFloat(out var secondNum);
+            if (!third.IsNull || !fourth.IsNull || !fifth.IsNull) { // Offsets and extra size
+                third.TryGetValueAsFloat(out var yOffset);
+                fourth.TryGetValueAsFloat(out var extraWidth);
+                fifth.TryGetValueAsFloat(out var extraHeight);
+                box = box.Expand((int)secondNum, (int)yOffset, (int)extraWidth, (int)extraHeight);
+            } else { // A distance on every side
+                var dist = (int)secondNum;
+                box = box.Expand(-dist, -dist, dist * 2, dist * 2);
+            }
+        } else {
+            throw new DMException("invalid bounds");
+        }
+
+        return DreamBounds.GetOverlapping(bundle.ObjectTree, bundle.MapManager, iconSize, box, excludeRef ? reference : null);
+    }
+
     [DreamProc("bounds_dist")]
     [DreamProcParameter("Reference", Type = DreamValueTypeFlag.DreamObject)]
     [DreamProcParameter("Target", Type = DreamValueTypeFlag.DreamObject)]
@@ -278,17 +336,29 @@ internal static class DreamProcNativeRoot {
         if (!bundle.GetArgument(0, "T1").TryGetValueAsString(out var t1))
             return DreamValue.False;
 
+        var text1 = WithoutNounMarker(t1);
         for (int i = 1; i < bundle.Arguments.Length; i++) {
             var arg = bundle.Arguments[i];
 
             if (!arg.TryGetValueAsString(out var t2))
                 return DreamValue.False;
 
-            if (!t2.Equals(t1, StringComparison.InvariantCultureIgnoreCase))
+            if (!WithoutNounMarker(t2).Equals(text1, StringComparison.InvariantCultureIgnoreCase))
                 return DreamValue.False;
         }
 
         return DreamValue.True;
+    }
+
+    /// <summary>
+    /// cmptext() ignores a leading \proper or \improper, so cmptext("\improper Arrival Shuttle", "Arrival Shuttle") is true
+    /// </summary>
+    private static ReadOnlySpan<char> WithoutNounMarker(string text) {
+        if (text.Length > 0 && StringFormatEncoder.Decode(text[0], out var suffix) &&
+            suffix is StringFormatEncoder.FormatSuffix.Proper or StringFormatEncoder.FormatSuffix.Improper)
+            return text.AsSpan(1);
+
+        return text;
     }
 
     [DreamProc("cmptextEx")]
@@ -322,13 +392,30 @@ internal static class DreamProcNativeRoot {
         if (!bundle.GetArgument(1, "Start").TryGetValueAsInteger(out int start)) //1-indexed
             return DreamValue.EmptyString;
 
-        if (end <= 0) end += text.Length + 1;
-        else if (end > text.Length + 1) end = text.Length + 1;
+        var (startIndex, length) = GetCopytextRange(text.Length, start, end);
+        return length == 0 ? DreamValue.EmptyString : new DreamValue(text.Substring(startIndex, length));
+    }
 
-        if (start == 0) return DreamValue.EmptyString;
-        else if (start < 0) start += text.Length + 1;
+    /// <summary>
+    /// Turns copytext()'s 1-indexed Start and End into a 0-indexed start and a length, like BYOND does:
+    /// negative positions count back from the end, positions past either end are clamped,
+    /// and an empty or backwards range gives a length of 0
+    /// </summary>
+    private static (int Start, int Length) GetCopytextRange(int textLength, int start, int end) {
+        if (start == 0)
+            return (0, 0);
+        if (start < 0)
+            start = Math.Max(start + textLength + 1, 1);
 
-        return new DreamValue(text.Substring(start - 1, end - start));
+        if (end <= 0)
+            end += textLength + 1;
+        else if (end > textLength + 1)
+            end = textLength + 1;
+
+        if (start > textLength || end <= start)
+            return (0, 0);
+
+        return (start - 1, end - start);
     }
 
     [DreamProc("copytext_char")]
@@ -345,16 +432,10 @@ internal static class DreamProcNativeRoot {
 
         StringInfo textElements = new StringInfo(text);
 
-        if (end <= 0) end += textElements.LengthInTextElements + 1;
-        else if (end > textElements.LengthInTextElements + 1) end = textElements.LengthInTextElements + 1;
-
-        if (start == 0) return DreamValue.EmptyString;
-        else if (start < 0) start += textElements.LengthInTextElements + 1;
-
-        if (start > textElements.LengthInTextElements)
-            return new(string.Empty);
-
-        return new DreamValue(textElements.SubstringByTextElements(start - 1, end - start));
+        var (startIndex, length) = GetCopytextRange(textElements.LengthInTextElements, start, end);
+        return length == 0
+            ? DreamValue.EmptyString
+            : new DreamValue(textElements.SubstringByTextElements(startIndex, length));
     }
 
     [DreamProc("CRASH")]
@@ -537,46 +618,46 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("Start", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
     [DreamProcParameter("End", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_findtext(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        // TODO This is for handling nulls, check if it works right for other bad types
-        int failCount = 0;
-        if (!bundle.GetArgument(0, "Haystack").TryGetValueAsString(out var text)) {
-            failCount++;
-        }
+        return FindText(bundle, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// findtext() and findtextEx() with BYOND's rules: a haystack or needle that isn't text (or a regex needle)
+    /// counts as "", a start or end at or below 0 counts back from the end, a range that is empty
+    /// or backwards finds nothing, and an empty needle is found at the start
+    /// </summary>
+    private static DreamValue FindText(NativeProc.Bundle bundle, StringComparison comparison) {
+        if (!bundle.GetArgument(0, "Haystack").TryGetValueAsString(out var text))
+            text = string.Empty;
 
         DreamValue needleArg = bundle.GetArgument(1, "Needle");
         DreamObjectRegex? regex = null;
-        if (!needleArg.TryGetValueAsString(out var needle)) {
-            if(!needleArg.TryGetValueAsDreamObject(out regex)) {
-                failCount++;
-            }
-        }
-
-        if (failCount > 0 || string.IsNullOrEmpty(text) || (string.IsNullOrEmpty(needle) && regex == null)) {
-            return new DreamValue(failCount == 2 ? 1 : 0);
-        }
+        if (!needleArg.TryGetValueAsString(out var needle) && !needleArg.TryGetValueAsDreamObject(out regex))
+            needle = string.Empty;
 
         int start = bundle.GetArgument(2, "Start").MustGetValueAsInteger(); //1-indexed
         int end = bundle.GetArgument(3, "End").MustGetValueAsInteger(); //1-indexed
 
-        if (start > text.Length || start == 0) return new DreamValue(0);
+        if (start <= 0)
+            start = Math.Max(text.Length + start + 1, 1);
+        if (start > text.Length + 1)
+            return new DreamValue(0);
 
-        if (start < 0) {
-            start = Math.Max(text.Length + start + 1, 1); //1-indexed
-        }
-
-        if (end < 0) {
-            end = text.Length + end + 1; //1-indexed
-        }
-
-        if (end == 0 || end > text.Length + 1) {
+        if (end <= 0)
+            end += text.Length + 1;
+        else if (end > text.Length + 1)
             end = text.Length + 1;
-        }
+        if (end < start)
+            return new DreamValue(0);
 
         if (regex is not null) {
             return regex.FindHelper(text, start - 1, end - start);
         }
 
-        int needleIndex = text.IndexOf(needle, start - 1, end - start, StringComparison.OrdinalIgnoreCase);
+        if (needle!.Length == 0)
+            return new DreamValue(start);
+
+        int needleIndex = text.IndexOf(needle, start - 1, end - start, comparison);
         return new DreamValue(needleIndex + 1); //1-indexed
     }
 
@@ -596,47 +677,7 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("Start", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
     [DreamProcParameter("End", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
     public static DreamValue NativeProc_findtextEx(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        // TODO This is for handling nulls, check if it works right for other bad types
-        int failCount = 0;
-        if (!bundle.GetArgument(0, "Haystack").TryGetValueAsString(out var text)) {
-            failCount++;
-        }
-
-        DreamValue needleArg = bundle.GetArgument(1, "Needle");
-        DreamObjectRegex? regex = null;
-        if (!needleArg.TryGetValueAsString(out var needle)) {
-            if (!needleArg.TryGetValueAsDreamObject(out regex)) {
-                failCount++;
-            }
-        }
-
-        if (failCount > 0 || string.IsNullOrEmpty(text) || (string.IsNullOrEmpty(needle) && regex == null)) {
-            return new DreamValue(failCount == 2 ? 1 : 0);
-        }
-
-        int start = bundle.GetArgument(2, "Start").MustGetValueAsInteger(); //1-indexed
-        int end = bundle.GetArgument(3, "End").MustGetValueAsInteger(); //1-indexed
-
-        if (start > text.Length || start == 0) return new DreamValue(0);
-
-        if (start < 0) {
-            start = Math.Max(text.Length + start + 1, 1); //1-indexed
-        }
-
-        if (end < 0) {
-            end = text.Length + end + 1; //1-indexed
-        }
-
-        if (end == 0 || end > text.Length + 1) {
-            end = text.Length + 1;
-        }
-
-        if (regex is not null) {
-            return regex.FindHelper(text, start - 1, end - start);
-        }
-
-        int needleIndex = text.IndexOf(needle, start - 1, end - start, StringComparison.InvariantCulture);
-        return new DreamValue(needleIndex + 1); //1-indexed
+        return FindText(bundle, StringComparison.InvariantCulture);
     }
 
     [DreamProc("findtextEx_char")]
@@ -931,8 +972,8 @@ internal static class DreamProcNativeRoot {
     [DreamProc("hearers")]
     [DreamProcParameter("Depth", Type = DreamValueTypeFlag.Float)]
     [DreamProcParameter("Center", Type = DreamValueTypeFlag.DreamObject)]
-    public static DreamValue NativeProc_hearers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) { //TODO: Change depending on center
-        return DreamProcNativeHelpers.HandleViewersHearers(bundle, usr, true);
+    public static DreamValue NativeProc_hearers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return DreamProcNativeHelpers.HandleViewersHearers(bundle, usr, ignoreLight: true, excludeCenter: false);
     }
 
     [DreamProc("html_decode")]
@@ -1818,8 +1859,8 @@ internal static class DreamProcNativeRoot {
     [DreamProc("ohearers")]
     [DreamProcParameter("Depth", Type = DreamValueTypeFlag.Float)]
     [DreamProcParameter("Center", Type = DreamValueTypeFlag.DreamObject)]
-    public static DreamValue NativeProc_ohearers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) { //TODO: Change depending on center
-        return DreamProcNativeHelpers.HandleOviewersOhearers(bundle, usr, true);
+    public static DreamValue NativeProc_ohearers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return DreamProcNativeHelpers.HandleViewersHearers(bundle, usr, ignoreLight: true, excludeCenter: true);
     }
 
     [DreamProc("orange")]
@@ -1837,38 +1878,14 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("Dist", Type = DreamValueTypeFlag.Float, DefaultValue = 5)]
     [DreamProcParameter("Center", Type = DreamValueTypeFlag.DreamObject)]
     public static DreamValue NativeProc_oview(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        DreamList view = bundle.ObjectTree.CreateList();
-
-        (DreamObjectAtom? center, ViewRange range) = DreamProcNativeHelpers.ResolveViewArguments(bundle.DreamManager, usr as DreamObjectAtom, bundle.Arguments);
-        if (center is null)
-            return new(view);
-
-        var eyePos = bundle.AtomManager.GetAtomPosition(center);
-        var viewData = DreamProcNativeHelpers.CollectViewData(bundle.AtomManager, bundle.MapManager, eyePos, range);
-
-        ViewAlgorithm.CalculateVisibility(viewData);
-
-        var mapManager = bundle.MapManager;
-        foreach (var tile in DreamProcNativeHelpers.MakeViewSpiral(viewData, false)) {
-            if (tile == null || tile.IsVisible == false)
-                continue;
-            if (!mapManager.TryGetCellAt((eyePos.X + tile.DeltaX, eyePos.Y + tile.DeltaY), eyePos.Z, out var cell))
-                continue;
-
-            view.Add(new(cell.Turf));
-            foreach (var movable in cell.Movables) {
-                view.Add(new(movable));
-            }
-        }
-
-        return new DreamValue(view);
+        return new(DreamProcNativeHelpers.HandleView(bundle, usr, excludeCenter: true));
     }
 
     [DreamProc("oviewers")]
     [DreamProcParameter("Depth", Type = DreamValueTypeFlag.Float)]
     [DreamProcParameter("Center", Type = DreamValueTypeFlag.DreamObject)]
-    public static DreamValue NativeProc_oviewers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) { //TODO: Change depending on center
-        return DreamProcNativeHelpers.HandleOviewersOhearers(bundle, usr, false);
+    public static DreamValue NativeProc_oviewers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return DreamProcNativeHelpers.HandleViewersHearers(bundle, usr, ignoreLight: false, excludeCenter: true);
     }
 
     private static string List2Params(IDreamList list) {
@@ -3114,47 +3131,15 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("Dist", Type = DreamValueTypeFlag.Float, DefaultValue = 5)]
     [DreamProcParameter("Center", Type = DreamValueTypeFlag.DreamObject)]
     public static DreamValue NativeProc_view(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-        DreamList view = bundle.ObjectTree.CreateList();
-
-        (DreamObjectAtom? center, ViewRange range) = DreamProcNativeHelpers.ResolveViewArguments(bundle.DreamManager, usr as DreamObjectAtom, bundle.Arguments);
-        if (center is null)
-            return new(view);
-
-        if (center.TryGetVariable("contents", out var centerContents) && centerContents.TryGetValueAsDreamList(out var centerContentsList)) {
-            foreach (var item in centerContentsList.Enumerate()) {
-                view.Add(item);
-            }
-        }
-
-        centerContents.Dispose();
-
         // Center gets included during the walk through the tiles
-
-        var eyePos = bundle.AtomManager.GetAtomPosition(center);
-        var viewData = DreamProcNativeHelpers.CollectViewData(bundle.AtomManager, bundle.MapManager, eyePos, range);
-
-        ViewAlgorithm.CalculateVisibility(viewData);
-
-        foreach (var tile in DreamProcNativeHelpers.MakeViewSpiral(viewData, true)) {
-            if (tile == null || tile.IsVisible == false)
-                continue;
-            if (!bundle.MapManager.TryGetCellAt((eyePos.X + tile.DeltaX, eyePos.Y + tile.DeltaY), eyePos.Z, out var cell))
-                continue;
-
-            view.Add(new(cell.Turf));
-            foreach (var movable in cell.Movables) {
-                view.Add(new(movable));
-            }
-        }
-
-        return new DreamValue(view);
+        return new(DreamProcNativeHelpers.HandleView(bundle, usr, excludeCenter: false));
     }
 
     [DreamProc("viewers")]
     [DreamProcParameter("Depth", Type = DreamValueTypeFlag.Float)]
     [DreamProcParameter("Center", Type = DreamValueTypeFlag.DreamObject)]
-    public static DreamValue NativeProc_viewers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) { //TODO: Change depending on center
-        return DreamProcNativeHelpers.HandleViewersHearers(bundle, usr, false);
+    public static DreamValue NativeProc_viewers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        return DreamProcNativeHelpers.HandleViewersHearers(bundle, usr, ignoreLight: false, excludeCenter: false);
     }
 
     [DreamProc("walk")]
@@ -3193,6 +3178,29 @@ internal static class DreamProcNativeRoot {
 
         bundle.WalkManager.StartWalkRand(refAtom, lag, speed);
 
+        return DreamValue.Null;
+    }
+
+    [DreamProc("walk_away")]
+    [DreamProcParameter("Ref", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Trg", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Max", Type = DreamValueTypeFlag.Float, DefaultValue = 5)]
+    [DreamProcParameter("Lag", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("Speed", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    public static DreamValue NativeProc_walk_away(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Ref").TryGetValueAsDreamObject<DreamObjectMovable>(out var refAtom))
+            return DreamValue.Null;
+
+        if (!bundle.GetArgument(1, "Trg").TryGetValueAsDreamObject<DreamObjectAtom>(out var trgAtom)) {
+            bundle.WalkManager.StopWalks(refAtom);
+            return DreamValue.Null;
+        }
+
+        bundle.GetArgument(2, "Max").TryGetValueAsInteger(out var max);
+        bundle.GetArgument(3, "Lag").TryGetValueAsInteger(out var lag);
+        bundle.GetArgument(4, "Speed").TryGetValueAsInteger(out var speed);
+
+        bundle.WalkManager.StartWalkAway(refAtom, trgAtom, max, lag, speed);
         return DreamValue.Null;
     }
 

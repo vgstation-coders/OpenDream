@@ -151,7 +151,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                     case VerbAccessibility.InRange:
                     case VerbAccessibility.ORange:
                     case VerbAccessibility.InORange: {
-                        if(_playerManager.LocalEntity is not null)
+                        if(_playerManager.LocalEntity is null)
                             continue;
                         if(verb.Range < 0)
                             continue;
@@ -282,14 +282,15 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         for (int i = 0; i < e.Verbs.Count; i++) {
             var verb = e.Verbs[i];
 
-            _verbs.Add(i, verb);
+            _verbs[i] = verb;
         }
 
         _interfaceManager.DefaultInfo?.RefreshVerbs(this);
     }
 
     private void OnRegisterVerbEvent(RegisterVerbEvent e) {
-        _verbs.Add(e.VerbId, e.VerbInfo);
+        // A verb registered while this client was connecting arrives here and in the AllVerbsEvent too
+        _verbs[e.VerbId] = e.VerbInfo;
     }
 
     private void OnUpdateClientVerbsEvent(UpdateClientVerbsEvent e) {

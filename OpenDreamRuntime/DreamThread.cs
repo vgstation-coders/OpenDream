@@ -72,7 +72,7 @@ namespace OpenDreamRuntime {
         // Execute this proc. This will behave as if the proc has `set waitfor = 0`
         [MustDisposeResource]
         public DreamValue Spawn(DreamObject src, [HandlesResourceDisposal] DreamProcArguments arguments, DreamObject? usr = null) {
-            var context = new DreamThread(ToString());
+            var context = new DreamThread(this);
             var state = CreateState(context, src, usr, arguments);
             context.PushProcState(state);
             return context.Resume();
@@ -197,7 +197,7 @@ namespace OpenDreamRuntime {
         public abstract void SetArgument(int id, DreamValue value);
     }
 
-    public sealed class DreamThread(string name) {
+    public sealed class DreamThread {
         private static readonly ThreadLocal<Stack<DreamThread>> CurrentlyExecuting = new(() => new(), trackAllValues: true);
         private static readonly StringBuilder ErrorMessageBuilder = new();
 
@@ -212,18 +212,50 @@ namespace OpenDreamRuntime {
         // The amount of stack frames containing `WaitFor = false`
         private int _syncCount;
 
+        // Set on a thread made by HandleDefer. Its bottom frame has `WaitFor = false` but isn't counted in _syncCount,
+        // because that frame's caller has already been returned into.
+        private bool _deferredBottom;
+
+        // Scratch list for HandleDefer, which never runs DM code while it uses it
+        [ThreadStatic] private static List<ProcState>? _deferScratch;
+
         /// <summary>
         /// Stores the last object that was animated, so that animate() can be called without the object parameter. Does not need to be passed to spawn calls, only current execution context.
         /// </summary>
         public DreamValue? LastAnimatedObject = null;
 
-        public string Name { get; } = name;
+        /// <summary>
+        /// Threads are started far more often than their names are read (only by the debugger),
+        /// so a name made from a proc or type is only built when it's first read.
+        /// </summary>
+        public string Name => _name ??= _nameSource switch {
+            DreamProc proc => proc.ToString(),
+            DreamObjectDefinition creating => "new " + creating.Type,
+            _ => string.Empty
+        };
+
+        private string? _name;
+        private readonly object? _nameSource;
+
+        public DreamThread(string name) {
+            _name = name;
+        }
+
+        /// <summary>A thread named after the proc it runs</summary>
+        public DreamThread(DreamProc proc) {
+            _nameSource = proc;
+        }
+
+        /// <summary>A thread named after the type of object it creates</summary>
+        public DreamThread(DreamObjectDefinition creating) {
+            _nameSource = creating;
+        }
 
         internal DreamDebugManager.ThreadStepMode? StepMode { get; set; }
 
         [MustDisposeResource]
         public static DreamValue Run(DreamProc proc, DreamObject src, DreamObject? usr, params DreamValue[] arguments) {
-            var context = new DreamThread(proc.ToString());
+            var context = new DreamThread(proc);
 
             if (proc is NativeProc nativeProc) {
                 // ReSharper disable ExplicitCallerInfoArgument
@@ -409,7 +441,10 @@ namespace OpenDreamRuntime {
             #endif
 
             if (_current?.WaitFor == false) {
-                _syncCount--;
+                if (_deferredBottom && _stack.Count == 0)
+                    _deferredBottom = false; // The uncounted bottom frame
+                else
+                    _syncCount--;
             }
 
             // Maybe a bit of a hack? If the state got deferred to another thread it shouldn't be disposed.
@@ -427,32 +462,49 @@ namespace OpenDreamRuntime {
         public ProcStatus HandleDefer() {
             // When there are no `WaitFor = false` procs in our stack, just use the current thread
             if (_syncCount <= 0) {
+                // A thread made by an earlier defer stays in use rather than moving to another new thread.
+                // Moving would only have returned into its bottom frame's caller again, which was already done.
+                // A new thread would start without a last animated object, so match that.
+                if (_deferredBottom)
+                    LastAnimatedObject = null;
+
                 return ProcStatus.Deferred;
             }
 
             // Move over all stacks up to and including the first with `WaitFor = false` to a new DreamThread
-            Stack<ProcState> newStackReversed = new();
+            // Top frame first
+            var moved = _deferScratch ??= new();
 
             // `WaitFor = true` frames
             while (_current is not null && _current.WaitFor) {
-                newStackReversed.Push(_current);
+                moved.Add(_current);
                 PopProcState(dispose: false); // Dont dispose; this proc state is just being moved to another thread.
             }
 
             // `WaitFor = false` frame
             if(_current == null) throw new InvalidOperationException();
-            newStackReversed.Push(_current);
+            var waitForFalseFrame = _current;
+            moved.Add(waitForFalseFrame);
             PopProcState(dispose: false);
 
             DreamThread newThread = new DreamThread("deferred");
-            foreach (var frame in newStackReversed) {
+            newThread._stack.EnsureCapacity(moved.Count - 1);
+            for (int i = moved.Count - 1; i >= 0; i--) {
+                var frame = moved[i];
                 frame.Thread = newThread;
                 newThread.PushProcState(frame);
             }
 
+            moved.Clear();
+
+            // The `WaitFor = false` frame is now the new thread's bottom frame, and its caller is returned into below.
+            // Later sleeps in the new thread have no caller left to return to, so they can stay on it.
+            newThread._syncCount--;
+            newThread._deferredBottom = true;
+
             // Our returning proc state is expected to be on the stack at this point, so put it back
             // For this small moment, the proc state will be on both threads.
-            PushProcState(newStackReversed.Peek());
+            PushProcState(waitForFalseFrame);
 
             return ProcStatus.Returned;
         }
@@ -487,6 +539,12 @@ namespace OpenDreamRuntime {
             _current?.Cancel();
 
             var dreamMan = IoCManager.Resolve<DreamManager>();
+
+            // Procs queued in the same tick can still run after del(world). There's no world.Error() to call anymore.
+            if (dreamMan.WorldInstance is not { Deleted: false }) {
+                Logger.GetSawmill("opendream").Warning($"Ignoring a runtime error after the world was deleted: {exception.Message}");
+                return;
+            }
 
             ErrorMessageBuilder.Clear();
             ErrorMessageBuilder.AppendLine($"Exception occurred: {exception.Message}");

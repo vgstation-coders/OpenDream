@@ -76,7 +76,8 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
         if (value.IsNull) {
             text = string.Empty;
         } else if (!value.TryGetValueAsString(out text)) {
-            throw new DMException($"Invalid output operation '{ResourcePath}' << {value}");
+            // Like BYOND, numbers and other values are written as their text form
+            text = value.Stringify();
         }
 
         // Prune any remaining formatting

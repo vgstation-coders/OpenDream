@@ -37,9 +37,7 @@ public sealed class DreamObjectDatabase(DreamObjectDefinition objectDefinition) 
             Close();
         }
 
-        filename = SanitizeFilename(filename);
-
-        _connection = new SqliteConnection($"Data Source={filename};Mode=ReadWriteCreate;Pooling=false");
+        _connection = CreateConnection(filename);
 
         try {
             _connection.Open();
@@ -50,12 +48,22 @@ public sealed class DreamObjectDatabase(DreamObjectDefinition objectDefinition) 
         }
     }
 
-    private static string SanitizeFilename(string filename) {
-        foreach (var character in Path.GetInvalidFileNameChars()) {
+    /// <summary>
+    /// Creates a (closed) connection to the SQLite database file at the given path, relative to the .dmb
+    /// </summary>
+    public static SqliteConnection CreateConnection(string filename) {
+        foreach (var character in Path.GetInvalidPathChars()) {
             filename = filename.Replace(character.ToString(), "");
         }
 
-        return filename.Replace("=", "").Replace(";", "");
+        // The builder quotes the path, so it can't inject other connection string keywords
+        var connectionString = new SqliteConnectionStringBuilder {
+            DataSource = filename,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false
+        };
+
+        return new SqliteConnection(connectionString.ToString());
     }
 
     /// <summary>

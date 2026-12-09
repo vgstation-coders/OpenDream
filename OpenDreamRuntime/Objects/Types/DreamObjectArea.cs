@@ -30,6 +30,14 @@ public sealed class DreamObjectArea : DreamObjectAtom {
     public ImmutableAppearance Appearance;
     public readonly HashSet<DreamObjectTurf> Turfs;
 
+    /// <summary>
+    /// The area's luminosity var. Any non-zero value lights every turf in the area ("bathed in light"),
+    /// but unlike other atoms an area's light doesn't spread past it.
+    /// </summary>
+    public int Luminosity { get; private set; }
+
+    public bool IsLit => Luminosity != 0;
+
     private readonly AreaContentsList _contents;
 
     // Iterating all our turfs to find the one with the lowest coordinates is slow business
@@ -40,6 +48,9 @@ public sealed class DreamObjectArea : DreamObjectAtom {
         Turfs = new();
         _contents = new(ObjectTree.List.ObjectDefinition, this);
         AtomManager.SetAtomAppearance(this, AtomManager.GetAppearanceFromDefinition(ObjectDefinition));
+
+        objectDefinition.TryGetVariable("luminosity", out var luminosity);
+        Luminosity = AtomManager.GetLuminosityValue(luminosity);
     }
 
     protected override void HandleDeletion() {
@@ -70,6 +81,9 @@ public sealed class DreamObjectArea : DreamObjectAtom {
                 _contents.IncRef();
                 value = new(_contents);
                 return true;
+            case "luminosity":
+                value = new(Luminosity);
+                return true;
             default:
                 return base.TryGetVar(varName, out value);
         }
@@ -84,6 +98,20 @@ public sealed class DreamObjectArea : DreamObjectAtom {
             case "contents":
                 // TODO
                 break;
+            case "luminosity": {
+                // Kept out of the area's appearance: that is an overlay on every turf in the area,
+                // so changing it would rebuild all of their appearances
+                var wasLit = IsLit;
+
+                Luminosity = AtomManager.GetLuminosityValue(value);
+                if (IsLit != wasLit) {
+                    // Send the turfs' new lit flag to clients
+                    foreach (var turf in Turfs)
+                        DreamMapManager.UpdateTileFlags(turf);
+                }
+
+                break;
+            }
             default:
                 base.SetVar(varName, value);
                 break;

@@ -59,7 +59,16 @@ public partial class InterfaceElement {
         MappingDataNode original =
                 (MappingDataNode)_serializationManager.WriteValue(ElementDescriptor.GetType(), ElementDescriptor, alwaysWrite: true); //alwayswrite because we want to access all properties, even defaults
         if (original.TryGet(property, out var node) && _serializationManager.TryGetVariableType(ElementDescriptor.GetType(), property, out var propertyDef)) {
-            value = (IDMFProperty?) _serializationManager.Read(propertyDef, node);
+            // Some descriptor fields (e.g. a macro's command) are plain strings rather than DMF properties
+            value = _serializationManager.Read(propertyDef, node) switch {
+                IDMFProperty dmfProperty => dmfProperty,
+                string str => new DMFPropertyString(str),
+                bool b => new DMFPropertyBool(b),
+                float f => new DMFPropertyNum(f),
+                int i => new DMFPropertyNum(i),
+                _ => null
+            };
+
             if(value is not null)
                 return true;
         }

@@ -3,6 +3,7 @@ proc/alert(Usr = usr, Message, Title, Button1 = "Ok", Button2, Button3) as text
 proc/animate(Object, time, loop, easing, flags, delay, pixel_x, pixel_y, pixel_z, maptext, maptext_width, maptext_height, maptext_x, maptext_y, dir, alpha, transform, color, luminosity, infra_luminosity, layer, glide_size, icon, icon_state, invisibility, suffix) as null
 proc/ascii2text(N) as text
 proc/block(atom/Start, atom/End, StartZ, EndX=Start, EndY=End, EndZ=StartZ) as /list
+proc/bounds(Ref = src, Dist = 0, y_offset, extra_width, extra_height) as /list
 proc/bounds_dist(atom/Ref, atom/Target) as num
 proc/ceil(A) as num
 proc/ckey(Key) as text|null
@@ -73,6 +74,7 @@ proc/noise_hash(...) as num
 proc/nonspantext(Haystack, Needles, Start = 1) as num
 proc/nonspantext_char(Haystack, Needles, Start = 1) as num
 proc/num2text(N, A, B) as text
+proc/obounds(Ref = src, Dist = 0, y_offset, extra_width, extra_height) as /list
 proc/orange(Dist = 5, Center = usr) as /list|null // NOTE: Not sure if return types have BYOND parity
 proc/oview(Dist = 5, Center = usr) as /list
 proc/oviewers(Depth = 5, Center = usr) as /list
@@ -129,6 +131,7 @@ proc/viewers(Depth, Center = usr) as /list
 proc/walk(Ref, Dir, Lag = 0, Speed = 0)
 proc/walk_rand(Ref,Lag = 0,Speed = 0)
 proc/walk_to(Ref, Trg, Min = 0, Lag = 0, Speed = 0)
+proc/walk_away(Ref,Trg,Max=5,Lag=0,Speed=0)
 proc/walk_towards(Ref,Trg,Lag=0,Speed=0)
 proc/winclone(player, window_name, clone_name)
 proc/winexists(player, control_id) as text
@@ -149,9 +152,11 @@ proc/winset(player, control_id, params)
 #include "Types\Image.dm"
 #include "Types\List.dm"
 #include "Types\Matrix.dm"
+#include "Types\ModifiedType.dm"
 #include "Types\Mutable_Appearance.dm"
 #include "Types\Particles.dm"
 #include "Types\PixLoc.dm"
+#include "Types\Pointer.dm"
 #include "Types\Regex.dm"
 #include "Types\Savefile.dm"
 #include "Types\Sound.dm"
@@ -184,10 +189,6 @@ proc/winset(player, control_id, params)
 
 	var/step_dir = get_dir(Ref, Trg)
 	return step(Ref, step_dir, Speed)
-
-/proc/walk_away(Ref,Trg,Max=5,Lag=0,Speed=0)
-	set opendream_unimplemented = TRUE
-	CRASH("/walk_away() is not implemented")
 
 proc/get_dist(atom/Loc1, atom/Loc2) as num
 	if (!istype(Loc1) || !istype(Loc2)) return 127

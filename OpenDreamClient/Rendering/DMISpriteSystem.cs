@@ -99,8 +99,9 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         if (!_spriteQuery.TryGetComponent(uid, out var sprite))
             return;
 
-        if (sprite.Icon.Appearance?.Opacity is true || uid == _playerManager.LocalSession?.AttachedEntity)
-            _mapOverlay.DirtyTileVisibility(); // A movable with opacity=TRUE, or our eye, has moved
+        var appearance = sprite.Icon.Appearance;
+        if (appearance?.Opacity is true || appearance?.Luminosity > 0 || uid == _playerManager.LocalSession?.AttachedEntity)
+            _mapOverlay.DirtyTileVisibility(); // A movable with opacity=TRUE or luminosity, or our eye, has moved
     }
 
     private void HandleTileChanged(ref TileChangedEvent ev) {

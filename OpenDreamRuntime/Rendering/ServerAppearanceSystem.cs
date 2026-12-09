@@ -21,7 +21,7 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     /// as a hard ref but allows quick lookup. Each object which holds an appearance MUST hold that ImmutableAppearance until it is no longer
     /// needed or it will be GC'd. Overlays & underlays are stored as hard refs on the ImmutableAppearance so you only need to hold the main appearance.
     /// </summary>
-    private readonly HashSet<ProxyWeakRef> _appearanceLookup = new();
+    private readonly HashSet<ProxyWeakRef> _appearanceLookup = new(ProxyWeakRefComparer.Instance);
 
     /// <summary>
     /// This system is used by the PVS thread, we need to be thread-safe
@@ -32,6 +32,20 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     private readonly List<ImmutableAppearance> _appearanceSendQueue = new();
     private readonly Dictionary<uint, ProxyWeakRef> _idToAppearance = new();
     private uint _counter;
+
+    /// <summary>
+    /// The highest luminosity of any appearance made so far. It never goes down, so no atom is ever brighter.
+    /// viewers() uses it to stop looking for lights early.
+    /// </summary>
+    public int MaxLuminosity => _maxLuminosity;
+
+    private volatile int _maxLuminosity;
+
+    /// <summary>
+    /// Sessions sent an entity regardless of PVS, through client.images or client.screen.
+    /// Those entities are in nullspace, where <c>Filter.Pvs()</c> finds nobody.
+    /// </summary>
+    private readonly Dictionary<EntityUid, HashSet<ICommonSession>> _overrideViewers = new();
 
     [Dependency] private DreamManager _dreamManager = default!;
     [Dependency] private AtomManager _atomManager = default!;
@@ -51,9 +65,14 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         Debug.Assert(DefaultAppearance.GetHashCode() == MutableAppearance.Default.GetHashCode());
 
         _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
+        EntityManager.EntityDeleted += OnEntityDeleted;
     }
 
     public override void Shutdown() {
+        _playerManager.PlayerStatusChanged -= OnPlayerStatusChanged;
+        EntityManager.EntityDeleted -= OnEntityDeleted;
+        _overrideViewers.Clear();
+
         lock (_lock) {
             _appearanceLookup.Clear();
             _idToAppearance.Clear();
@@ -61,6 +80,20 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     }
 
     public override void Update(float frameTime) {
+        SendQueuedAppearances();
+
+        base.Update(frameTime);
+    }
+
+    /// <summary>
+    /// Sends clients the appearances registered and removed since the last call.
+    /// </summary>
+    /// <remarks>
+    /// Also called after DM code runs each tick, which is after this system's Update().
+    /// Otherwise a new appearance would reach clients a tick after the entity states that use it,
+    /// and they'd show the change a tick late (an atom's new glide_size would only apply after its move started).
+    /// </remarks>
+    public void SendQueuedAppearances() {
         lock (_lock) {
             if (_appearanceSendQueue.Count > 0) {
                 using var compressed = MsgAllAppearances.CompressAppearances(_appearanceSendQueue, _appearanceSendQueue.Count, _serializer);
@@ -88,11 +121,16 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
                 }
             }
         }
-
-        base.Update(frameTime);
     }
 
     private void OnPlayerStatusChanged(object? sender, SessionStatusEventArgs e) {
+        if (e.NewStatus == SessionStatus.Disconnected) {
+            foreach (var (entity, viewers) in _overrideViewers) {
+                if (viewers.Remove(e.Session) && viewers.Count == 0)
+                    _overrideViewers.Remove(entity);
+            }
+        }
+
         if (e.NewStatus == SessionStatus.InGame) {
             //todo this is probably stupid slow
             lock (_lock) {
@@ -119,14 +157,27 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     }
 
     public ImmutableAppearance AddAppearance(MutableAppearance appearance, bool registerAppearance = true) {
-        ImmutableAppearance immutableAppearance = new(appearance, this);
+        lock (_lock) {
+            // Look for an existing appearance before making an ImmutableAppearance that would only be thrown away
+            if (_appearanceLookup.GetAlternateLookup<MutableAppearance>().TryGetValue(appearance, out var weakReference) &&
+                weakReference.TryGetTarget(out var originalImmutable)) {
+                return originalImmutable;
+            }
 
-        return AddAppearance(immutableAppearance, registerAppearance);
+            ImmutableAppearance immutableAppearance = new(appearance, this);
+            if (immutableAppearance.Luminosity > _maxLuminosity)
+                _maxLuminosity = immutableAppearance.Luminosity;
+
+            if (registerAppearance)
+                RegisterAppearance(immutableAppearance);
+
+            return immutableAppearance;
+        }
     }
 
     public ImmutableAppearance AddAppearance(ImmutableAppearance appearance, bool registerAppearance = true) {
         lock (_lock) {
-            if(_appearanceLookup.TryGetValue(new(appearance), out var weakReference) && weakReference.TryGetTarget(out var originalImmutable)) {
+            if(_appearanceLookup.GetAlternateLookup<ImmutableAppearance>().TryGetValue(appearance, out var weakReference) && weakReference.TryGetTarget(out var originalImmutable)) {
                 return originalImmutable;
             } else if (registerAppearance) {
                 RegisterAppearance(appearance);
@@ -160,15 +211,53 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         }
     }
 
-    public void Animate(EntityUid entity, MutableAppearance targetAppearance, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, uint? turfId) {
+    /// <summary>
+    /// Records that a session is sent this entity regardless of PVS, so it also gets the entity's animations
+    /// </summary>
+    public void AddOverrideViewer(EntityUid entity, ICommonSession session) {
+        if (!entity.IsValid())
+            return;
+
+        if (!_overrideViewers.TryGetValue(entity, out var viewers)) {
+            viewers = new();
+            _overrideViewers.Add(entity, viewers);
+        }
+
+        viewers.Add(session);
+    }
+
+    public void RemoveOverrideViewer(EntityUid entity, ICommonSession session) {
+        if (_overrideViewers.TryGetValue(entity, out var viewers) && viewers.Remove(session) && viewers.Count == 0)
+            _overrideViewers.Remove(entity);
+    }
+
+    private void OnEntityDeleted(Entity<MetaDataComponent> entity) {
+        _overrideViewers.Remove(entity);
+    }
+
+    /// <param name="startAppearance">The entity's appearance before animate() changed it</param>
+    public void Animate(EntityUid entity, MutableAppearance targetAppearance, ImmutableAppearance? startAppearance, TimeSpan duration, AnimationEasing easing, int loop, AnimationFlags flags, int delay, bool chainAnim, uint? turfId) {
+        // Registered before the target so clients receive it first
+        uint? startAppearanceId = (startAppearance != null) ? AddAppearance(startAppearance).MustGetId() : null;
         var appearanceId = AddAppearance(targetAppearance).MustGetId();
         var netEntity = GetNetEntity(entity);
-        var animateEvent = new AnimationEvent(netEntity, appearanceId, duration, easing, loop, flags, delay, chainAnim, turfId);
+        var animateEvent = new AnimationEvent(netEntity, appearanceId, startAppearanceId, duration, easing, loop, flags, delay, chainAnim, turfId);
 
-        if (entity.IsValid())
-            RaiseNetworkEvent(animateEvent, Filter.Pvs(entity));
-        else
+        if (entity.IsValid()) {
+            var filter = Filter.Pvs(entity);
+
+            // Images and screen objects are outside every client's PVS
+            if (_overrideViewers.TryGetValue(entity, out var viewers)) {
+                foreach (var viewer in viewers) {
+                    if (viewer.Status == SessionStatus.InGame)
+                        filter.AddPlayer(viewer);
+                }
+            }
+
+            RaiseNetworkEvent(animateEvent, filter);
+        } else {
             RaiseNetworkEvent(animateEvent); // TODO: Filter for non-entities
+        }
     }
 
     public void Flick(DreamObjectAtom atom, int iconId, string? iconState) {
@@ -186,6 +275,7 @@ internal sealed class ProxyWeakRef: IEquatable<ProxyWeakRef> {
     private readonly uint? _registeredId;
     private readonly int _hashCode;
     public bool TryGetTarget([NotNullWhen(true)] out ImmutableAppearance? target) => _weakRef.TryGetTarget(out target);
+    public uint? RegisteredId => _registeredId;
 
     private readonly WeakReference<ImmutableAppearance> _weakRef;
 
@@ -210,4 +300,44 @@ internal sealed class ProxyWeakRef: IEquatable<ProxyWeakRef> {
             return thisRef.Equals(thatRef);
         return false;
     }
+}
+
+/// <summary>
+/// Lets the appearance lookup be searched with an appearance directly,
+/// instead of with a new <see cref="ProxyWeakRef"/> (and its WeakReference) every time.
+/// A lookup by appearance matches what a lookup by <c>new ProxyWeakRef(appearance)</c> would.
+/// </summary>
+internal sealed class ProxyWeakRefComparer : IEqualityComparer<ProxyWeakRef>,
+    IAlternateEqualityComparer<ImmutableAppearance, ProxyWeakRef>,
+    IAlternateEqualityComparer<MutableAppearance, ProxyWeakRef> {
+    public static readonly ProxyWeakRefComparer Instance = new();
+
+    // Same as the default comparer
+    public bool Equals(ProxyWeakRef? x, ProxyWeakRef? y) {
+        if (x is null)
+            return y is null;
+        return y is not null && x.Equals(y);
+    }
+
+    public int GetHashCode(ProxyWeakRef obj) => obj.GetHashCode();
+
+    public bool Equals(ImmutableAppearance alternate, ProxyWeakRef other) {
+        if (other.RegisteredId is { } otherId && alternate.TryGetId(out var id) && otherId == id)
+            return true;
+        return other.TryGetTarget(out var target) && target.Equals(alternate);
+    }
+
+    public int GetHashCode(ImmutableAppearance alternate) => alternate.GetHashCode();
+
+    public ProxyWeakRef Create(ImmutableAppearance alternate) => new(alternate);
+
+    // A MutableAppearance's hash code matches the ImmutableAppearance made from it
+    public bool Equals(MutableAppearance alternate, ProxyWeakRef other) {
+        return other.TryGetTarget(out var target) && target.EqualsMutable(alternate);
+    }
+
+    public int GetHashCode(MutableAppearance alternate) => alternate.GetHashCode();
+
+    public ProxyWeakRef Create(MutableAppearance alternate) =>
+        throw new NotSupportedException("Make an ImmutableAppearance to add to the lookup");
 }

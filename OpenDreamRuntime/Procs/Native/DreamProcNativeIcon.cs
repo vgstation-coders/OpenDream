@@ -84,7 +84,13 @@ namespace OpenDreamRuntime.Procs.Native {
         [DreamProcParameter("x2", Type = DreamValueTypeFlag.Float)]
         [DreamProcParameter("y2", Type = DreamValueTypeFlag.Float)]
         public static DreamValue NativeProc_Crop(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
-            // TODO
+            if (!bundle.GetArgument(0, "x1").TryGetValueAsInteger(out var x1) ||
+                !bundle.GetArgument(1, "y1").TryGetValueAsInteger(out var y1) ||
+                !bundle.GetArgument(2, "x2").TryGetValueAsInteger(out var x2) ||
+                !bundle.GetArgument(3, "y2").TryGetValueAsInteger(out var y2))
+                throw new DMException("Crop() requires the numeric coordinates x1, y1, x2 and y2");
+
+            ((DreamObjectIcon)src!).Icon.Crop(x1, y1, x2, y2);
             return DreamValue.Null;
         }
 
@@ -357,8 +363,7 @@ namespace OpenDreamRuntime.Procs.Native {
             bundle.GetArgument(1, "height").TryGetValueAsInteger(out var height);
 
             DreamIcon iconObj = ((DreamObjectIcon)src!).Icon;
-            iconObj.Width = width;
-            iconObj.Height = height;
+            iconObj.Scale(width, height);
             return DreamValue.Null;
         }
 

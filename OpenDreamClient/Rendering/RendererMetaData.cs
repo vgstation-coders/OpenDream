@@ -32,6 +32,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public ParticleSystem? Particles;
     public ClientAppearanceSystem.Flick? Flick;
 
+    /// <summary>
+    /// Drawn on the map through the line-of-sight shadow mask (opendream.pixel_shadows)
+    /// </summary>
+    public bool ShadowMasked;
+
     public bool IsPlaneMaster => (AppearanceFlags & AppearanceFlags.PlaneMaster) != 0;
     public bool HasRenderSource => !string.IsNullOrEmpty(RenderSource);
     public bool ShouldPassMouse => HasRenderSource && (AppearanceFlags & AppearanceFlags.PassMouse) != 0;
@@ -66,6 +71,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Maptext = null;
         MaptextSize = null;
         Particles = null;
+        ShadowMasked = false;
     }
 
     public Texture? GetTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle) {

@@ -59,6 +59,12 @@ public sealed class DreamObjectDefinition {
     // Contains hashes of variables that are tagged /tmp.
     public HashSet<string>? TmpVariables = null;
 
+    /// <summary>
+    /// The most variables an instance of this definition has had set on it. New instances size their variable table to it,
+    /// so it doesn't have to grow several times as they set their vars.
+    /// </summary>
+    public int InstanceVariablesCapacity = 4;
+
     public DreamObjectDefinition(DreamObjectDefinition copyFrom) {
         DreamManager = copyFrom.DreamManager;
         DreamRefManager = copyFrom.DreamRefManager;

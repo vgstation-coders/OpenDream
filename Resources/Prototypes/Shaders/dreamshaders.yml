@@ -62,6 +62,12 @@
   id: blend_inset_overlay
   kind: source
   path: "/Shaders/blendinsetoverlay.swsl"
+
+# opendream.pixel_shadows
+- type: shader
+  id: shadow_composite
+  kind: source
+  path: "/Shaders/shadow_composite.swsl"
   
 - type: shader
   id: color

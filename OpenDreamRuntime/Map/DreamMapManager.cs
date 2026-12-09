@@ -24,7 +24,6 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     // Set in Initialize
     private ServerAppearanceSystem _appearanceSystem = default!;
     private SharedMapSystem _mapSystem = default!;
-    private EntityLookupSystem _lookupSystem = default!;
 
     public Vector2i Size { get; private set; }
     public int Levels => _levels.Count;
@@ -39,13 +38,11 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     private MapObjectJson _defaultTurf = default!;
 
     private List<DreamMapJson>? _jsonMaps = new();
-    private readonly HashSet<EntityUid> _entityLookupSet = new();
     private readonly Dictionary<DreamObjectDefinition, ImmutableAppearance> _defaultTurfAppearanceCache = new();
 
     public void Initialize() {
         _appearanceSystem = _entitySystemManager.GetEntitySystem<ServerAppearanceSystem>();
         _mapSystem = _entitySystemManager.GetEntitySystem<MapSystem>();
-        _lookupSystem = _entitySystemManager.GetEntitySystem<EntityLookupSystem>();
 
         DreamObjectDefinition worldDefinition = _objectTree.World.ObjectDefinition;
 
@@ -69,17 +66,21 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         _defaultTurf = new MapObjectJson(defaultTurfValue.Id);
     }
 
+    // Reused by UpdateTiles() instead of making a new list for every level every tick
+    private readonly List<(Vector2i, Tile)> _tileUpdates = new();
+
     public void UpdateTiles() {
         foreach (Level level in _levels) {
             if (level.QueuedTileUpdates.Count == 0)
                 continue;
 
-            List<(Vector2i, Tile)> tiles = new(level.QueuedTileUpdates.Count);
-            foreach (var tileUpdate in level.QueuedTileUpdates) {
-                tiles.Add(tileUpdate);
+            _tileUpdates.AddRange(level.QueuedTileUpdates);
+            try {
+                _mapSystem.SetTiles(level.Grid, _tileUpdates);
+            } finally {
+                _tileUpdates.Clear();
             }
 
-            _mapSystem.SetTiles(level.Grid, tiles);
             level.QueuedTileUpdates.Clear();
         }
     }
@@ -163,6 +164,9 @@ public sealed partial class DreamMapManager : IDreamMapManager {
 
         var cell = _levels[z - 1].Cells[pos.X - 1, pos.Y - 1];
 
+        // Like BYOND, a turf keeps its vis_contents when its type changes
+        var visContents = cell.Turf.Appearance is { VisContents.Length: > 0 } oldAppearance ? oldAppearance.VisContents : null;
+
         cell.Turf.SetTurfType(type);
 
         if (!_defaultTurfAppearanceCache.TryGetValue(cell.Turf.ObjectDefinition, out var appearance)) {
@@ -172,7 +176,14 @@ public sealed partial class DreamMapManager : IDreamMapManager {
             _defaultTurfAppearanceCache.Add(cell.Turf.ObjectDefinition, appearance);
         }
 
-        SetTurfAppearance(cell.Turf, appearance);
+        if (visContents != null) {
+            using var withVisContents = appearance.ToMutable();
+
+            withVisContents.VisContents.AddRange(visContents);
+            SetTurfAppearance(cell.Turf, withVisContents);
+        } else {
+            SetTurfAppearance(cell.Turf, appearance);
+        }
 
         cell.Turf.InitSpawn(creationArguments);
     }
@@ -193,7 +204,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         if (turf.Cell.Area.Appearance != _appearanceSystem.DefaultAppearance) {
             if (!appearance.Overlays.Contains(turf.Cell.Area.Appearance)) {
                 if (!_turfAreaLookup.TryGetValue((appearance, turf.Cell.Area.Appearance.MustGetId()), out var newAppearance)) {
-                    var mutable = appearance.ToMutable();
+                    using var mutable = appearance.ToMutable();
 
                     mutable.Overlays.Add(turf.Cell.Area.Appearance);
                     newAppearance = _appearanceSystem.AddAppearance(mutable);
@@ -207,8 +218,24 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         var level = _levels[turf.Z - 1];
         var turfId = appearance.MustGetId();
         var turfPos = new Vector2i(turf.X, turf.Y);
-        level.QueuedTileUpdates.Add( (turfPos, new Tile((int)turfId)) );
+        level.QueuedTileUpdates.Add( (turfPos, new Tile((int)turfId, GetTileFlags(turf))) );
         turf.Appearance = appearance;
+    }
+
+    /// <summary>
+    /// Sends a turf's tile to clients again, after its <see cref="DreamTileFlags"/> changed
+    /// </summary>
+    public void UpdateTileFlags(DreamObjectTurf turf) {
+        var level = _levels[turf.Z - 1];
+
+        level.QueuedTileUpdates.Add( (new Vector2i(turf.X, turf.Y), new Tile((int)turf.Appearance.MustGetId(), GetTileFlags(turf))) );
+    }
+
+    /// <summary>
+    /// The <see cref="DreamTileFlags"/> a turf's tile carries to clients
+    /// </summary>
+    private static byte GetTileFlags(DreamObjectTurf turf) {
+        return turf.Cell.Area.IsLit ? DreamTileFlags.AreaLit : (byte)0;
     }
 
     public void SetTurfAppearance(DreamObjectTurf turf, MutableAppearance appearance) {
@@ -245,7 +272,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
             var level = _levels[turf.Z - 1];
             var turfId = newAppearance.MustGetId();
             var turfPos = new Vector2i(turf.X, turf.Y);
-            level.QueuedTileUpdates.Add( (turfPos, new Tile((int)turfId)));
+            level.QueuedTileUpdates.Add( (turfPos, new Tile((int)turfId, GetTileFlags(turf))));
         }
     }
 
@@ -457,17 +484,28 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         return _levels[z - 1].Grid.Owner;
     }
 
-    public IEnumerable<DreamObjectMob> GetMobsInRange((int X, int Y, int Z) loc, int distance) {
-        _entityLookupSet.Clear();
-        _lookupSystem.GetEntitiesInRange(new(loc.Z), new(loc.X, loc.Y), distance, _entityLookupSet);
+    /// <summary>
+    /// The mobs on turfs within a square around a location, which is where viewers() and hearers() look.
+    /// Mobs inside other atoms are left out, as they can't see or hear out in BYOND.
+    /// </summary>
+    public IEnumerable<DreamObjectMob> GetMobsInRange((int X, int Y, int Z) loc, int distanceX, int distanceY) {
+        if (!_levels.TryGetValue(loc.Z - 1, out var level))
+            yield break;
 
-        foreach (var entity in _entityLookupSet) {
-            if (!_atomManager.TryGetMovableFromEntity(entity, out var movable))
-                continue;
-            if (movable is not DreamObjectMob mob)
-                continue;
+        var lowerX = Math.Max(loc.X - distanceX, 1);
+        var upperX = Math.Min(loc.X + distanceX, level.Cells.GetLength(0));
+        var lowerY = Math.Max(loc.Y - distanceY, 1);
+        var upperY = Math.Min(loc.Y + distanceY, level.Cells.GetLength(1));
 
-            yield return mob;
+        for (int x = lowerX; x <= upperX; x++) {
+            for (int y = lowerY; y <= upperY; y++) {
+                var cell = level.Cells[x - 1, y - 1];
+
+                for (int i = 0; i < cell.Movables.Count; i++) {
+                    if (cell.Movables[i] is DreamObjectMob mob)
+                        yield return mob;
+                }
+            }
         }
     }
 }
@@ -538,6 +576,7 @@ public interface IDreamMapManager {
     public void SetTurf(DreamObjectTurf turf, DreamObjectDefinition type, DreamProcArguments creationArguments);
     public void SetTurfAppearance(DreamObjectTurf turf, ImmutableAppearance appearance);
     public void SetTurfAppearance(DreamObjectTurf turf, MutableAppearance appearance);
+    public void UpdateTileFlags(DreamObjectTurf turf);
     public void SetAreaAppearance(DreamObjectArea area, MutableAppearance appearance);
     public bool TryGetCellAt(Vector2i pos, int z, [NotNullWhen(true)] out Cell? cell);
     public bool TryGetTurfAt(Vector2i pos, int z, [NotNullWhen(true)] out DreamObjectTurf? turf);
@@ -545,7 +584,7 @@ public interface IDreamMapManager {
     public void SetWorldSize(Vector2i size);
     public EntityUid GetZLevelEntity(int z);
 
-    public IEnumerable<DreamObjectMob> GetMobsInRange((int X, int Y, int Z) loc, int distance);
+    public IEnumerable<DreamObjectMob> GetMobsInRange((int X, int Y, int Z) loc, int distanceX, int distanceY);
 
     public IEnumerable<AtomDirection> CalculateSteps((int X, int Y, int Z) loc, (int X, int Y, int Z) dest, int targetDistance, int maxSteps);
 }

@@ -1,7 +1,4 @@
-﻿/proc/bounds(Ref=src, Dist=0)
-	set opendream_unimplemented = TRUE
-
-// An undocumented proc
+﻿// An undocumented proc
 // Doesn't evaluate DM as you might expect, but instead DMScript
 /proc/eval(script)
 	set opendream_unsupported = "eval() is officially deprecated"
@@ -13,8 +10,6 @@
 /proc/load_resource(File)
 	set opendream_unimplemented = TRUE
 proc/missile(Type, Start, End)
-	set opendream_unimplemented = TRUE
-/proc/obounds(Ref=src, Dist=0)
 	set opendream_unimplemented = TRUE
 /proc/run(File)
 	set opendream_unimplemented = TRUE

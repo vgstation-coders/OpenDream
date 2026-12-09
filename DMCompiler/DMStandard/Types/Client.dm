@@ -94,7 +94,6 @@
 
 	proc/SoundQuery()
 	proc/MeasureText(text, style, width=0)
-		set opendream_unimplemented = TRUE
 
 	proc/Move(loc, dir)
 		mob.Move(loc, dir)
