@@ -1,5 +1,15 @@
 [![OpenDream logo](.github/assets/OpenDream.png)](#)
 
+<!-- vgstation fork notice: keep this block self-contained so upstream README changes merge cleanly. -->
+> [!NOTE]
+> **This is [vgstation13](https://github.com/vgstation-coders/vgstation13)'s downstream fork of [OpenDream](https://github.com/OpenDreamProject/OpenDream).**
+> It tracks upstream `master` and carries the fixes vgstation13 needs to compile and run on OpenDream.
+>
+> - **Builds:** every push to `master` here publishes the [`latest` prerelease](https://github.com/vgstation-coders/OpenDream/releases/tag/latest) of this fork (DMCompiler and OpenDreamServer for Windows and Linux). vgstation13's CI is being switched to use these builds instead of upstream's.
+> - **Contributing:** send changes vgstation13 needs as [pull requests here](https://github.com/vgstation-coders/OpenDream/pulls). General OpenDream bugs and BYOND-parity fixes should also go [upstream](https://github.com/OpenDreamProject/OpenDream). See [CONTRIBUTING.md](CONTRIBUTING.md).
+> - Everything below this note is upstream's README. Links to upstream's Discord, wiki and releases point at the OpenDream project, not this fork.
+<!-- end vgstation fork notice -->
+
 **OpenDream** is a C# project that aims to compile games made in the [DM language], and run them.
 
 **This project is currently in early stages.** Expect bugs, missing features, and a lack of quality-of-life enhancements. Set your expectations accordingly.
