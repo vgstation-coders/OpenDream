@@ -89,6 +89,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     if: github.event_name == 'push'
+    permissions:
+      contents: write # create/update the "latest" tag and release
+      pull-requests: read # changelog lookup of PRs associated with commits
     steps:
     - name: Download artifacts
       uses: actions/download-artifact@v4

@@ -9,6 +9,9 @@ on:
 jobs:
   Label:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # add/remove labels and comment on PRs
     steps:
       - name: Check for Merge Conflicts
         uses: eps1lon/actions-label-merge-conflict@v3.0.2
