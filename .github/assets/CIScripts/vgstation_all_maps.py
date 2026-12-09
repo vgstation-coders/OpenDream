@@ -102,14 +102,13 @@ def summarize(results_dir, maps_json):
             else:
                 boot_cell = "❌ didn't compile with unit tests"
 
-        first_error = ""
-        for result in (compile_result, boot_result):
+        errors = []
+        for stage, result in (("compile", compile_result), ("boot", boot_result)):
             if result and result.get("result") != "pass" and result.get("first_error"):
-                first_error = result["first_error"]
-                break
+                errors.append(f"{stage}: {cell(result['first_error'])}")
 
         rows.append(
-            f"| {entry['map']} | {entry['override']} | {compile_cell} | {boot_cell} | {runtimes} | {unit_tests} | {cell(first_error)} |"
+            f"| {entry['map']} | {entry['override']} | {compile_cell} | {boot_cell} | {runtimes} | {unit_tests} | {'<br>'.join(errors)} |"
         )
 
     print("### vgstation13 maps on OpenDream")

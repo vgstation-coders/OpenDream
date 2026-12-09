@@ -76,6 +76,11 @@ server_status=""
 first_error=""
 
 write_result() {
+	# Paths in the first error are relative to the vgstation13 checkout.
+	local error="$first_error"
+	if [[ -n "${vg_dir:-}" ]]; then
+		error="${error//"$vg_dir/"/}"
+	fi
 	{
 		echo "result=$result"
 		echo "stage=$stage"
@@ -87,7 +92,7 @@ write_result() {
 		echo "unit_tests_passed=$unit_test_pass"
 		echo "unit_tests_failed=$unit_test_fail"
 		echo "server_exit=$server_status"
-		echo "first_error=$(tr -d '\r\n' <<< "$first_error")"
+		echo "first_error=$(tr -d '\r\n' <<< "$error")"
 	} > "$result_file"
 }
 trap write_result EXIT

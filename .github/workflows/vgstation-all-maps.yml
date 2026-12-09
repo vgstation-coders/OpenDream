@@ -1,10 +1,15 @@
 name: vgstation13 All Maps
 
 # Compiles every map a vgstation13 server can select (the MAP_OVERRIDE list in vgstation13's
-# __DEFINES/__compile_options.dm) with this repo's DMCompiler, then boots each one on OpenDreamServer
-# the way the smoke test boots test_tiny: unit tests compiled in, the round starts on its own, the
-# tests run and the world shuts down. A map fails on a compile error, a DM runtime error, a failed
-# unit test or a server that doesn't shut down.
+# __DEFINES/__compile_options.dm) with this repo's DMCompiler, and fails on a compile error.
+#
+# The nightly run (and a manual run, by default) also boots each map on OpenDreamServer the way the
+# smoke test boots test_tiny: unit tests compiled in, the round starts on its own, the tests run and
+# the world shuts down. A boot fails on a DM runtime error, a failed unit test or a server that
+# doesn't shut down. Boots don't run on pull requests: most station maps take 2-3.5 minutes,
+# junglestation takes over 20 and a map that hangs runs into the 25 minute timeout, so a run with
+# boots takes about 30 minutes and 100 job minutes. The smoke test still boots test_tiny on every pull request.
+#
 # The work for each map is done by .github/assets/CIScripts/vgstation_smoke_test.sh.
 
 on:
@@ -12,6 +17,8 @@ on:
     branches: [ master ]
   pull_request:
     branches: [ master ]
+  schedule:
+    - cron: "43 6 * * *"
   workflow_dispatch:
     inputs:
       boot:
@@ -35,7 +42,7 @@ permissions:
 env:
   VG_REPOSITORY: ${{ inputs.vgstation13_repository || 'vgstation-coders/vgstation13' }}
   VG_REF: ${{ inputs.vgstation13_ref || 'Bleeding-Edge' }}
-  BOOT: ${{ github.event_name != 'workflow_dispatch' || inputs.boot }}
+  BOOT: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.boot) }}
 
 jobs:
   list-maps:
@@ -88,11 +95,12 @@ jobs:
       run: dotnet build DMCompiler/DMCompiler.csproj --configuration Release --property WarningLevel=0 /m
 
     - name: Build OpenDreamServer
+      if: env.BOOT == 'true'
       run: dotnet build OpenDreamServer/OpenDreamServer.csproj --configuration Release --property WarningLevel=0 /m
 
     # upload-artifact doesn't keep the executable bit, so the binaries go in a tarball.
     - name: Pack binaries
-      run: tar -czf opendream-bin.tar.gz bin/DMCompiler bin/Content.Server
+      run: tar -czf opendream-bin.tar.gz bin/DMCompiler $([[ -d bin/Content.Server ]] && echo bin/Content.Server)
 
     - name: Upload binaries
       uses: actions/upload-artifact@v4
@@ -113,13 +121,13 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.list-maps.outputs.maps) }}
     steps:
-    # The server finds its resources (Resources/, RobustToolbox/Resources/) relative to bin/, so it runs
-    # from a checkout with submodules.
+    # The server finds its resources (Resources/, RobustToolbox/Resources/) relative to bin/, so a boot
+    # runs from a checkout with submodules.
     - name: Checkout OpenDream
       uses: actions/checkout@v4
       with:
         path: opendream
-        submodules: recursive
+        submodules: ${{ env.BOOT == 'true' && 'recursive' || 'false' }}
 
     - name: Setup .NET
       uses: actions/setup-dotnet@v4
@@ -142,10 +150,13 @@ jobs:
         path: vgstation13
 
     - name: Compile ${{ matrix.map }}
+      id: compile
       run: opendream/.github/assets/CIScripts/vgstation_smoke_test.sh --map ${{ matrix.override }} --compile-only opendream vgstation13 logs/compile
 
+    # A boot compiles again with the unit tests and with FileAlreadyIncluded downgraded to a warning (see
+    # the script), so it also runs for a map that only failed to compile on that lint.
     - name: Boot ${{ matrix.map }}
-      if: env.BOOT == 'true'
+      if: ${{ !cancelled() && env.BOOT == 'true' && steps.compile.outcome != 'skipped' }}
       run: opendream/.github/assets/CIScripts/vgstation_smoke_test.sh --map ${{ matrix.override }} opendream vgstation13 logs/boot
 
     - name: Upload logs
