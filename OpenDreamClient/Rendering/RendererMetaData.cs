@@ -69,6 +69,22 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public Vector2 MountNormal;
 
     /// <summary>
+    /// The map atom this belongs to hangs on a window if it's on a window's tile (3D view)
+    /// </summary>
+    public bool HangsOnWindow;
+
+    /// <summary>
+    /// Where the panel stands on the ground, in map coordinates (3D view, <see cref="View3DKind.Panel"/>)
+    /// </summary>
+    public Box2 PanelFootprint;
+
+    /// <summary>
+    /// The point of this sprite's 2D drawing with the colour of the panel's glass, in map coordinates, if it's the glass
+    /// (3D view, <see cref="View3DKind.Panel"/>)
+    /// </summary>
+    public Vector2? PanelGlass;
+
+    /// <summary>
     /// How far ahead of the camera this stands, for drawing far things first (3D view)
     /// </summary>
     public float Depth3D;
@@ -127,7 +143,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// <summary>
     /// Stands up off the ground in the 3D view, so it's drawn after what lies flat, far to near
     /// </summary>
-    public bool Sort3D => Kind3D is View3DKind.Upright or View3DKind.Mounted or View3DKind.Model or View3DKind.Block or View3DKind.BlockLight;
+    public bool Sort3D => Kind3D is View3DKind.Upright or View3DKind.Mounted or View3DKind.Model or View3DKind.Block or View3DKind.Panel or
+        View3DKind.Grating or View3DKind.BlockLight;
 
     public bool IsPlaneMaster => (AppearanceFlags & AppearanceFlags.PlaneMaster) != 0;
     public bool HasRenderSource => !string.IsNullOrEmpty(RenderSource);
@@ -170,6 +187,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Anchor2D = Vector2.Zero;
         Ground3D = Vector2.Zero;
         MountNormal = Vector2.Zero;
+        HangsOnWindow = false;
+        PanelFootprint = default;
+        PanelGlass = null;
         Depth3D = 0;
         Lateral3D = 0;
         Heading3D = 0;

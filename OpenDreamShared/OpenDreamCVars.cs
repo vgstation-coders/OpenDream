@@ -75,11 +75,27 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// Which see-through atoms the 3D view draws as boxes, like walls, separated by commas. "plane:layer" matches an
-    /// atom's plane and layer, and anything else is looked for in its name. The default suits vgstation13: open doors
-    /// and vending machines (4:1), full windows (4:6), closed doors (4:11), closed firedoors (10:5), girders and grilles.
+    /// atom's plane and layer, and anything else is looked for in its name. One whose sprite only fills a strip along an
+    /// edge of its tile is a thin panel on that edge instead. The default suits vgstation13: open doors and vending
+    /// machines (4:1), side windows (4:5), full windows (4:6), closed doors (4:11), closed firedoors (10:5) and girders.
     /// </summary>
     public static readonly CVarDef<string> View3DBoxes =
-        CVarDef.Create("opendream.view3d_boxes", "4:1,4:6,4:11,10:5,girder,grille", CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.view3d_boxes", "4:1,4:5,4:6,4:11,10:5,girder", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Which see-through atoms the 3D view stands up as a thin grating across the middle of their tile, towards the boxes
+    /// and gratings beside it, in the same form as opendream.view3d_boxes. The default suits vgstation13: grilles.
+    /// </summary>
+    public static readonly CVarDef<string> View3DGratings =
+        CVarDef.Create("opendream.view3d_gratings", "grille", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// The lowest layer of windows on the 3D view's upright plane. Things on that plane from this layer up hang on the
+    /// window whose tile they're on, like on a wall. 5 is vgstation13's SIDE_WINDOW_LAYER: signs and status displays are
+    /// above it, but items and open doors are below it, and mobs are on other planes.
+    /// </summary>
+    public static readonly CVarDef<float> View3DWindowLayer =
+        CVarDef.Create("opendream.view3d_window_layer", 5f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Draw the 3D view at the map's on-screen resolution, instead of at one pixel per icon pixel and scaled up. Sharper
@@ -94,6 +110,13 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<int> View3DUprightPlane =
         CVarDef.Create("opendream.view3d_upright_plane", 4, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// In the 3D view, movables on the upright plane below this layer lie flat too. 0.5 is vgstation13's TABLE_LAYER:
+    /// what's lower belongs on the floor, such as conveyor belts, open firelocks, open blast doors and spider webs.
+    /// </summary>
+    public static readonly CVarDef<float> View3DUprightLayer =
+        CVarDef.Create("opendream.view3d_upright_layer", 0.5f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Verbs the 3D view turns with its camera, so a key moves the player the way it points on screen, separated by

@@ -145,7 +145,10 @@ public sealed class Icon3DResource : DreamResource {
         }
     }
 
-    private static UIBox2i? FindOpaquePixels(Image<Rgba32> image, int x, int y, int width, int height) {
+    /// <summary>
+    /// The pixels of part of an image that aren't fully transparent, from that part's top-left; null if there are none
+    /// </summary>
+    internal static UIBox2i? FindOpaquePixels(Image<Rgba32> image, int x, int y, int width, int height) {
         var pixels = image.GetPixelSpan();
         int left = int.MaxValue, top = int.MaxValue, right = int.MinValue, bottom = int.MinValue;
 
