@@ -1,0 +1,66 @@
+# Keeps master in sync with upstream OpenDreamProject/OpenDream.
+#
+# When upstream master has commits that our master lacks, this pushes upstream
+# master, unmodified, to the `upstream-sync` branch and opens (or updates) a
+# single PR from it into master. Conflicts are not resolved here: GitHub shows
+# them on the PR and maintainers resolve them there. See
+# .github/scripts/upstream-sync.sh for the details.
+#
+# One-time setup by a repo/org admin:
+#   1. Actions must be enabled for this repository.
+#   2. Recommended: a repository secret UPSTREAM_SYNC_TOKEN holding a token that
+#      can push workflow files, e.g. a fine-grained PAT scoped to this repo with
+#      Contents, Pull requests and Workflows set to read and write (or a classic
+#      PAT with the `repo` and `workflow` scopes). Without it the job falls back
+#      to GITHUB_TOKEN, which GitHub never allows to push commits that change
+#      .github/workflows/; upstream does that regularly and the job then fails
+#      with a message saying so. PRs opened with GITHUB_TOKEN also don't trigger
+#      other workflows (no CI on the sync PR); PRs opened with the PAT do.
+#   3. If relying on GITHUB_TOKEN: enable "Allow GitHub Actions to create and
+#      approve pull requests" under Settings > Actions > General > Workflow
+#      permissions (org setting first, then repo).
+
+name: Upstream Sync
+
+on:
+  # Daily: upstream merges several PRs a week, so small, frequent sync PRs keep
+  # conflicts small and surface them early. A run with nothing new is a no-op
+  # that takes seconds, and the PR is only touched when upstream moved.
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only report what would happen (no push, no PR)"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # Never run in personal forks of this repo.
+    if: github.repository == 'vgstation-coders/OpenDream'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Sync with upstream
+        env:
+          GH_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN || secrets.GITHUB_TOKEN }}
+          USING_SYNC_TOKEN: ${{ secrets.UPSTREAM_SYNC_TOKEN != '' }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+        run: bash .github/scripts/upstream-sync.sh
