@@ -883,6 +883,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
         }
 
+        CollectView3DFog(tiles, gridUid, grid, eyeTile, seesAll: seeTurfs || blind);
         Resolve3D();
 
         using (_prof.Group("sort sprites")) {

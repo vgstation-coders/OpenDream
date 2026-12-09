@@ -64,6 +64,16 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public Vector2 Ground3D;
 
     /// <summary>
+    /// How wide the shadow under the map atom is, in tiles, or 0 for none (3D view). Only on the atom's own sprite.
+    /// </summary>
+    public float ShadowWidth3D;
+
+    /// <summary>
+    /// How far its feet are drawn from the middle of the bottom of the map atom's card, right and up, in tiles (3D view)
+    /// </summary>
+    public Vector2 ShadowFoot3D;
+
+    /// <summary>
     /// Out of the side of the box this hangs on (3D view, <see cref="View3DKind.Mounted"/>)
     /// </summary>
     public Vector2 MountNormal;
@@ -169,6 +179,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         AtomTile = Vector2i.Zero;
         Anchor2D = Vector2.Zero;
         Ground3D = Vector2.Zero;
+        ShadowWidth3D = 0;
+        ShadowFoot3D = Vector2.Zero;
         MountNormal = Vector2.Zero;
         Depth3D = 0;
         Lateral3D = 0;

@@ -89,6 +89,34 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.view3d_full_resolution", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
+    /// How far up the screen the 3D view draws the player: 0 at the bottom, 0.5 in the middle, 1 at the top. Above the
+    /// middle, the screen shows less of the distance, which walls mostly hide, and more of what's near.
+    /// </summary>
+    public static readonly CVarDef<float> View3DFraming =
+        CVarDef.Create("opendream.view3d_framing", 0.55f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// The 3D view draws a soft shadow on the ground under what stands up
+    /// </summary>
+    public static readonly CVarDef<bool> View3DShadows =
+        CVarDef.Create("opendream.view3d_shadows", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// The 3D view covers what the player can't see with dark fog as high as its walls, and lays dark fill over floor
+    /// that's only too dark to see, instead of leaving black holes in the ground
+    /// </summary>
+    public static readonly CVarDef<bool> View3DFog =
+        CVarDef.Create("opendream.view3d_fog", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Turfs that are open space to the 3D view, separated by commas: its fog leaves them black, as in 2D, and the sides of
+    /// walls facing them are lit like the wall, if they have no lighting of their own. Each is looked for in turfs' names.
+    /// The default is vgstation13's space.
+    /// </summary>
+    public static readonly CVarDef<string> View3DOpenTurfs =
+        CVarDef.Create("opendream.view3d_open_turfs", "space", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
     /// In the 3D view, movables on planes below this one lie flat on the ground (pipes, wires, blood) and the rest stand
     /// up. 4 is vgstation13's OBJ_PLANE. Plane 0 goes by layer instead: below OBJ_LAYER lies flat.
     /// </summary>

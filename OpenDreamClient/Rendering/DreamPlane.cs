@@ -53,10 +53,13 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
             // The render target may have more pixels than the view (see DreamViewOverlay.ViewScale)
             var size = overlay.BeginPlaneDraw(mainRenderTarget.Size);
+            overlay.BeginGround3D(handle, size, this);
 
             foreach (var sprite in Sprites) {
                 if (skipShadowMasked && sprite.ShadowMasked)
                     continue;
+
+                overlay.DrawFogBehind(handle, size, sprite);
 
                 var positionOffset = -worldAABB.BottomLeft;
 
@@ -67,6 +70,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 overlay.DrawIcon(handle, size, sprite, positionOffset, project3D: true);
             }
 
+            overlay.EndGround3D(handle, size);
             overlay.EndPlaneDraw(handle);
         }, new Color());
 
