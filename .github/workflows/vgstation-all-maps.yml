@@ -1,0 +1,179 @@
+name: vgstation13 All Maps
+
+# Compiles every map a vgstation13 server can select (the MAP_OVERRIDE list in vgstation13's
+# __DEFINES/__compile_options.dm) with this repo's DMCompiler, then boots each one on OpenDreamServer
+# the way the smoke test boots test_tiny: unit tests compiled in, the round starts on its own, the
+# tests run and the world shuts down. A map fails on a compile error, a DM runtime error, a failed
+# unit test or a server that doesn't shut down.
+# The work for each map is done by .github/assets/CIScripts/vgstation_smoke_test.sh.
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+  workflow_dispatch:
+    inputs:
+      boot:
+        description: Boot each map after compiling it
+        type: boolean
+        default: true
+      vgstation13_repository:
+        description: vgstation13 repository to test
+        default: vgstation-coders/vgstation13
+      vgstation13_ref:
+        description: Branch, tag or commit of vgstation13 to test
+        default: Bleeding-Edge
+
+concurrency:
+  group: "vgstation-all-maps-${{ github.head_ref || github.run_id }}"
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  VG_REPOSITORY: ${{ inputs.vgstation13_repository || 'vgstation-coders/vgstation13' }}
+  VG_REF: ${{ inputs.vgstation13_ref || 'Bleeding-Edge' }}
+  BOOT: ${{ github.event_name != 'workflow_dispatch' || inputs.boot }}
+
+jobs:
+  list-maps:
+    name: List vgstation13 maps
+    runs-on: ubuntu-latest
+    outputs:
+      maps: ${{ steps.list.outputs.maps }}
+      sha: ${{ steps.list.outputs.sha }}
+    steps:
+    - name: Checkout OpenDream CI scripts
+      uses: actions/checkout@v4
+      with:
+        path: opendream
+        sparse-checkout: .github/assets/CIScripts
+
+    - name: Checkout vgstation13 compile options
+      uses: actions/checkout@v4
+      with:
+        repository: ${{ env.VG_REPOSITORY }}
+        ref: ${{ env.VG_REF }}
+        path: vgstation13
+        sparse-checkout: __DEFINES/__compile_options.dm
+        sparse-checkout-cone-mode: false
+
+    - name: List maps
+      id: list
+      run: |
+        maps=$(python3 opendream/.github/assets/CIScripts/vgstation_all_maps.py list vgstation13/__DEFINES/__compile_options.dm)
+        echo "$maps" | python3 -m json.tool
+        echo "maps=$maps" >> "$GITHUB_OUTPUT"
+        # Every map job tests this commit, even if the branch moves during the run.
+        echo "sha=$(git -C vgstation13 rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        echo "Testing $VG_REPOSITORY@$(git -C vgstation13 rev-parse HEAD) ($VG_REF)" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build OpenDream
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout OpenDream
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 10.0.x
+
+    - name: Build DMCompiler
+      run: dotnet build DMCompiler/DMCompiler.csproj --configuration Release --property WarningLevel=0 /m
+
+    - name: Build OpenDreamServer
+      run: dotnet build OpenDreamServer/OpenDreamServer.csproj --configuration Release --property WarningLevel=0 /m
+
+    # upload-artifact doesn't keep the executable bit, so the binaries go in a tarball.
+    - name: Pack binaries
+      run: tar -czf opendream-bin.tar.gz bin/DMCompiler bin/Content.Server
+
+    - name: Upload binaries
+      uses: actions/upload-artifact@v4
+      with:
+        name: opendream-bin
+        path: opendream-bin.tar.gz
+        retention-days: 1
+        compression-level: 0
+
+  map:
+    name: ${{ matrix.map }}
+    needs: [ list-maps, build ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      # One broken map shouldn't hide the state of the others.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.list-maps.outputs.maps) }}
+    steps:
+    # The server finds its resources (Resources/, RobustToolbox/Resources/) relative to bin/, so it runs
+    # from a checkout with submodules.
+    - name: Checkout OpenDream
+      uses: actions/checkout@v4
+      with:
+        path: opendream
+        submodules: recursive
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 10.0.x
+
+    - name: Download binaries
+      uses: actions/download-artifact@v4
+      with:
+        name: opendream-bin
+
+    - name: Unpack binaries
+      run: tar -xzf opendream-bin.tar.gz -C opendream
+
+    - name: Checkout vgstation13
+      uses: actions/checkout@v4
+      with:
+        repository: ${{ env.VG_REPOSITORY }}
+        ref: ${{ needs.list-maps.outputs.sha }}
+        path: vgstation13
+
+    - name: Compile ${{ matrix.map }}
+      run: opendream/.github/assets/CIScripts/vgstation_smoke_test.sh --map ${{ matrix.override }} --compile-only opendream vgstation13 logs/compile
+
+    - name: Boot ${{ matrix.map }}
+      if: env.BOOT == 'true'
+      run: opendream/.github/assets/CIScripts/vgstation_smoke_test.sh --map ${{ matrix.override }} opendream vgstation13 logs/boot
+
+    - name: Upload logs
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: vgstation13-map-${{ matrix.map }}-logs
+        path: logs/
+        if-no-files-found: warn
+
+  summary:
+    name: Summarize results
+    needs: [ list-maps, map ]
+    if: always() && needs.list-maps.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+    - name: Checkout OpenDream CI scripts
+      uses: actions/checkout@v4
+      with:
+        sparse-checkout: .github/assets/CIScripts
+
+    - name: Download results
+      uses: actions/download-artifact@v4
+      with:
+        pattern: vgstation13-map-*-logs
+        path: results
+
+    - name: Summarize
+      env:
+        MAPS: ${{ needs.list-maps.outputs.maps }}
+      run: python3 .github/assets/CIScripts/vgstation_all_maps.py summary results "$MAPS" | tee -a "$GITHUB_STEP_SUMMARY"
