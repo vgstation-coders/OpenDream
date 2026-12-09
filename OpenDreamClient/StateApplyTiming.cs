@@ -18,11 +18,11 @@ namespace OpenDreamClient;
 /// apply doesn't run just before the next state arrives: it would number the client's inputs a tick ahead of the
 /// server, and the server holds an input until it reaches the input's tick.
 /// </remarks>
-public sealed class StateApplyTiming {
-    [Dependency] private readonly IGameTiming _timing = default!;
-    [Dependency] private readonly IClientGameStateManager _gameStateManager = default!;
-    [Dependency] private readonly IBaseClient _client = default!;
-    [Dependency] private readonly IConfigurationManager _configurationManager = default!;
+public sealed partial class StateApplyTiming {
+    [Dependency] private IGameTiming _timing = default!;
+    [Dependency] private IClientGameStateManager _gameStateManager = default!;
+    [Dependency] private IBaseClient _client = default!;
+    [Dependency] private IConfigurationManager _configurationManager = default!;
 
     // As a TickTimingAdjustment, the length of the tick after a state is applied: 1.5 tick periods
     private const float AfterTickAdjustment = -0.5f;
