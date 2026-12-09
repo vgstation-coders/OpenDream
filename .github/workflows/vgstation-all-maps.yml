@@ -40,9 +40,9 @@ permissions:
   contents: read
 
 env:
-  VG_REPOSITORY: ${{ inputs.vgstation13_repository || 'vgstation-coders/vgstation13' }}
-  VG_REF: ${{ inputs.vgstation13_ref || 'Bleeding-Edge' }}
-  BOOT: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.boot) }}
+  VG_REPOSITORY: west3436/vgstation13
+  VG_REF: odyssey-skip-flags
+  BOOT: true
 
 jobs:
   list-maps:
