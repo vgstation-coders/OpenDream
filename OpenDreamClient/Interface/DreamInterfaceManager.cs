@@ -1167,4 +1167,9 @@ public interface IDreamInterfaceManager {
     /// Saves the current values of the element's saved-params, so they're restored the next time this server is joined
     /// </summary>
     public void SaveParams(InterfaceElement element);
+
+    /// <summary>
+    /// Saves the current values of every element's saved-params, so they're restored the next time this server is joined
+    /// </summary>
+    public void SaveAllParams();
 }

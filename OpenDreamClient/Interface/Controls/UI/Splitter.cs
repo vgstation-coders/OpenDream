@@ -270,8 +270,8 @@ public sealed class Splitter : Container {
             BorderThickness = new(1)
         };
 
-        private static readonly Color HoverTint = Color.White.WithAlpha(0.25f);
-        private static readonly Color DragTint = Color.White.WithAlpha(0.4f);
+        private const float HoverTintAlpha = 0.15f;
+        private const float DragTintAlpha = 0.3f;
 
         public event Action<GUIBoundKeyEventArgs>? OnMouseDown;
         public event Action<GUIBoundKeyEventArgs>? OnMouseUp;
@@ -338,10 +338,14 @@ public sealed class Splitter : Container {
             var box = UIBox2.FromDimensions(Vector2.Zero, PixelSize);
 
             styleBox.Draw(handle, box, UIScale);
-            if (_pressed)
-                handle.DrawRect(box, DragTint);
-            else if (_hovered)
-                handle.DrawRect(box, HoverTint);
+            if (!_pressed && !_hovered)
+                return;
+
+            // Darken a light bar and lighten a dark one, so the highlight shows on either
+            var barColor = (styleBox as StyleBoxColoredTexture)?.BackgroundColor ?? Color.DarkGray;
+            var tint = DreamStylesheet.ContrastingTextColor(barColor);
+
+            handle.DrawRect(box, tint.WithAlpha(_pressed ? DragTintAlpha : HoverTintAlpha));
         }
     }
 }

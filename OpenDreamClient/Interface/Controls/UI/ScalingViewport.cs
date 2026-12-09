@@ -172,6 +172,12 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         DebugTools.AssertNull(_viewport);
 
         var vpSizeBase = ViewportSize;
+
+        // ViewportSize is 0 until the server sends the view size, and Clyde can't create an empty render target.
+        // Use a 1x1 placeholder; setting ViewportSize replaces it.
+        if (vpSizeBase.X <= 0 || vpSizeBase.Y <= 0)
+            vpSizeBase = Vector2i.One;
+
         var ourSize = PixelSize;
         var (ratioX, ratioY) = ourSize / (Vector2) vpSizeBase;
         var ratio = Math.Min(ratioX, ratioY);
@@ -194,7 +200,7 @@ public sealed partial class ScalingViewport : Control, IViewportControl {
         _curRenderScale = renderScale;
 
         _viewport = _clyde.CreateViewport(
-            ViewportSize * renderScale,
+            vpSizeBase * renderScale,
             new TextureSampleParameters {
                 Filter = StretchMode == ScalingViewportStretchMode.Bilinear,
             });

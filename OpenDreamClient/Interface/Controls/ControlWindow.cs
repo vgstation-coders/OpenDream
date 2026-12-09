@@ -167,6 +167,13 @@ public sealed partial class ControlWindow : InterfaceControl {
                 if (anchorTo.Y == 0)
                     anchorTo.Y = Size.Y;
 
+                // A size of 0 reaches to the edge of the space the control is anchored in,
+                // e.g. a winset of "pos=0,30;size=0x0" fills everything below y=30
+                if (elementSize.X == 0)
+                    elementSize.X = Math.Max(anchorTo.X - elementPos.X, 0);
+                if (elementSize.Y == 0)
+                    elementSize.Y = Math.Max(anchorTo.Y - elementPos.Y, 0);
+
                 var offset1X = elementPos.X - (anchorTo.X * control.Anchor1.Value.X / 100f);
                 var offset1Y = elementPos.Y - (anchorTo.Y * control.Anchor1.Value.Y / 100f);
                 var left = (_canvas.Width * control.Anchor1.Value.X / 100) + offset1X;

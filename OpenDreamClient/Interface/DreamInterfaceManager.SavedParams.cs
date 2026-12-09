@@ -95,7 +95,10 @@ internal sealed partial class DreamInterfaceManager {
         WriteSavedParams();
     }
 
-    private void OnDisconnectSaveParams(object? sender, NetDisconnectedArgs args) {
+    /// <summary>
+    /// Records the current values of every element's saved-params and writes them to disk
+    /// </summary>
+    public void SaveAllParams() {
         if (_savedParamsFile is null)
             return;
 
@@ -103,6 +106,10 @@ internal sealed partial class DreamInterfaceManager {
             CaptureParams(key, element);
 
         WriteSavedParams();
+    }
+
+    private void OnDisconnectSaveParams(object? sender, NetDisconnectedArgs args) {
+        SaveAllParams();
     }
 
     private void CaptureParams(string key, InterfaceElement element) {

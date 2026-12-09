@@ -10,13 +10,16 @@ public static class ParamsHelpers {
     /// <summary>
     /// Enumerates every parameter of a winset() string. These are list2params() strings, except that a value in
     /// double quotes may contain ';', '&amp;' and '=', and is kept exactly as written (quotes included).
+    /// Like BYOND, spaces around a key or value are ignored, so "background-color = #fff" works.
     /// A repeated parameter is only given once, with its last value.
     /// </summary>
     public static List<KeyValuePair<string, string>> EnumerateWinsetParams(string winsetParams) {
         var result = new List<KeyValuePair<string, string>>();
         var index = new Dictionary<string, int>();
 
-        foreach (var segment in SplitOutsideQuotes(winsetParams, ';', '&')) {
+        foreach (var rawSegment in SplitOutsideQuotes(winsetParams, ';', '&')) {
+            // Trimmed before decoding, so an encoded space (%20) is kept
+            var segment = rawSegment.Trim();
             if (segment.Length == 0)
                 continue;
 
@@ -26,8 +29,8 @@ public static class ParamsHelpers {
                 key = DecodeOutsideQuotes(segment);
                 value = string.Empty;
             } else {
-                key = DecodeOutsideQuotes(segment.Substring(0, equalsPos));
-                value = DecodeOutsideQuotes(segment.Substring(equalsPos + 1));
+                key = DecodeOutsideQuotes(segment.Substring(0, equalsPos).TrimEnd());
+                value = DecodeOutsideQuotes(segment.Substring(equalsPos + 1).TrimStart());
             }
 
             if (index.TryGetValue(key, out var existing)) {

@@ -64,6 +64,9 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public void SaveParams(InterfaceElement element) {
     }
 
+    public void SaveAllParams() {
+    }
+
     public void StopRepeatingCommand(string command) {
     }
 }
