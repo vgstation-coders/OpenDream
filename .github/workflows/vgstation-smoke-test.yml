@@ -22,13 +22,13 @@ jobs:
     timeout-minutes: 60
     steps:
     - name: Checkout OpenDream
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         path: opendream
         submodules: recursive
 
     - name: Setup .NET
-      uses: actions/setup-dotnet@v4
+      uses: actions/setup-dotnet@v6
       with:
         dotnet-version: 10.0.x
 
@@ -39,7 +39,7 @@ jobs:
       run: dotnet build opendream/OpenDreamServer/OpenDreamServer.csproj --configuration Release --property WarningLevel=0 /m
 
     - name: Checkout vgstation13
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: vgstation-coders/vgstation13
         ref: Bleeding-Edge
@@ -50,7 +50,7 @@ jobs:
 
     - name: Upload logs
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: vgstation13-smoke-test-logs
         path: logs/
