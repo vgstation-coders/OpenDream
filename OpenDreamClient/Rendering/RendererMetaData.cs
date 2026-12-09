@@ -136,17 +136,15 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public int Heading3D;
 
     /// <summary>
-    /// The 3D textures of the map atom this belongs to (3D view, <see cref="View3DKind.Model"/>)
+    /// The boxes of the map atom this belongs to (3D view, <see cref="View3DKind.Model"/>)
     /// </summary>
-    public Icon3DResource? Model3D;
+    public List<Icon3DResource.Part>? ModelParts;
 
     /// <summary>
-    /// This sprite's own 3D textures and the icon state to use from them, if it has any. Without, it's painted on the
-    /// front of its atom's box.
+    /// This sprite's own 3D textures, if it has any: each goes on the atom's box with its number, or makes another box if
+    /// the atom has none. Without, it's painted on the front of its atom's boxes.
     /// </summary>
-    public Icon3DResource? SpriteIcon3D;
-
-    public string? SpriteIconState3D;
+    public List<Icon3DResource.Part>? SpriteParts3D;
 
     /// <summary>
     /// This is the map atom's own sprite, whose 3D textures make the box (3D view)
@@ -159,15 +157,12 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public Vector2 ModelOrigin;
 
     /// <summary>
-    /// The box's footprint, in tiles: x to the right and y to the back, as seen from in front of it (3D view, models and
-    /// tables)
+    /// The box's footprint, in tiles: x to the right and y to the back, as seen from in front of it (3D view, tables)
     /// </summary>
     public Box2 ModelFootprint;
 
-    public float ModelHeight;
-
     /// <summary>
-    /// The point the box turns about to face its dir, in the same coordinates as <see cref="ModelFootprint"/>
+    /// The point the box turns about to face its dir, in tiles right and back from <see cref="ModelOrigin"/>
     /// </summary>
     public Vector2 ModelPivot;
 
@@ -236,13 +231,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Depth3D = 0;
         Lateral3D = 0;
         Heading3D = 0;
-        Model3D = null;
-        SpriteIcon3D = null;
-        SpriteIconState3D = null;
+        ModelParts = null;
+        SpriteParts3D = null;
         ModelBase = false;
         ModelOrigin = Vector2.Zero;
         ModelFootprint = default;
-        ModelHeight = 0;
         ModelPivot = Vector2.Zero;
         ModelFacing = 0;
     }

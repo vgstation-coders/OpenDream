@@ -35,6 +35,16 @@ public interface IDreamResourceManager {
     /// <param name="onResult">Given the resource ID of the 3D textures, or 0 if there are none</param>
     void LookupIcon3DAsync(int iconResourceId, Action<int> onResult);
 
+    /// <summary>
+    /// Forgets every icon's 3D textures, so they're asked for again and changes to their files show
+    /// </summary>
+    void ReloadIcon3Ds();
+
+    /// <summary>
+    /// How many times <see cref="ReloadIcon3Ds"/> was called
+    /// </summary>
+    int Icon3DReloads { get; }
+
     ResPath GetCacheFilePath(string filename);
     public bool EnsureCacheFile(string filename, int timeoutSeconds = 5);
 }
@@ -89,6 +99,18 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
         _pendingIcon3DLookups.Add(iconResourceId, new List<Action<int>> { onResult });
         _netManager.ClientSendMessage(new MsgLookupIcon3D { ResourceId = iconResourceId });
+    }
+
+    public int Icon3DReloads { get; private set; }
+
+    public void ReloadIcon3Ds() {
+        foreach (var icon3DId in _icon3DIds.Values) {
+            if (icon3DId != 0)
+                _resourceCache.Remove(icon3DId);
+        }
+
+        _icon3DIds.Clear();
+        Icon3DReloads++;
     }
 
     private void RxLookupIcon3DResponse(MsgLookupIcon3DResponse message) {

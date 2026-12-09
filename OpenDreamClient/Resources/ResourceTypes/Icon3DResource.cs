@@ -28,8 +28,9 @@ public enum Icon3DFace : byte {
 /// <remarks>
 /// Each state is an icon state of the ".dmi" and a face, separated by a space: "vending front", "vending side",
 /// "vending top". An atom whose icon state has any face here is drawn as a box with those faces. The top's opaque
-/// pixels give the box's footprint, and the front's give its height, at the map's icon size per tile. Without a top,
-/// the front's width and a side's depth make the footprint. "side" stands in for a missing left (mirrored) or right.
+/// pixels give the box's footprint, and the front's give how high it starts and ends, at the map's icon size per tile.
+/// Without a top, the front's width and a side's depth make the footprint. "side" stands in for a missing left (mirrored)
+/// or right. A number after the face is another box of the same model: "computer front2", "computer top2".
 /// </remarks>
 public sealed class Icon3DResource : DreamResource {
     /// <summary>
@@ -65,12 +66,122 @@ public sealed class Icon3DResource : DreamResource {
     }
 
     /// <summary>
+    /// One box of a model, in pixels. Its own coordinates are right (X), back (Y) and up from the front-left corner of the
+    /// model's tile, as seen from in front of it.
+    /// </summary>
+    public sealed class Part(int number) {
+        /// <summary>
+        /// The number after its faces' names, 1 if there's none
+        /// </summary>
+        public readonly int Number = number;
+
+        public Box2 Footprint { get; private set; }
+        public float Bottom { get; private set; }
+        public float Top { get; private set; }
+
+        /// <summary>
+        /// What of its front isn't behind another box of the model, seen from straight in front: right (X) and up (Y)
+        /// </summary>
+        public readonly List<Box2> FrontSeen = new();
+
+        private readonly Face?[] _faces = new Face?[6];
+
+        public Face? this[Icon3DFace face] {
+            get => _faces[(int)face];
+            set => _faces[(int)face] = value;
+        }
+
+        /// <summary>
+        /// Works out the box from its faces' opaque pixels
+        /// </summary>
+        /// <param name="size">The size of each texture</param>
+        public void Measure(Vector2i size) {
+            var front = this[Icon3DFace.Front]?.Opaque;
+            var right = (this[Icon3DFace.Right] ?? this[Icon3DFace.Side])?.Opaque;
+            var left = this[Icon3DFace.Left]?.Opaque;
+            var back = this[Icon3DFace.Back]?.Opaque;
+
+            // The top's opaque pixels are the footprint, else the front's are its width and a side's its depth
+            if (this[Icon3DFace.Top]?.Opaque is { } top) {
+                Footprint = new Box2(top.Left, size.Y - top.Bottom, top.Right, size.Y - top.Top);
+            } else {
+                float x0 = 0, x1 = size.X, y0 = 0, y1 = Math.Min(size.X, size.Y);
+                if (front is { } frontPixels)
+                    (x0, x1) = (frontPixels.Left, frontPixels.Right);
+
+                if (right is { } rightPixels)
+                    (y0, y1) = (rightPixels.Left, rightPixels.Right);
+                else if (left is { } leftPixels)
+                    (y0, y1) = (size.X - leftPixels.Right, size.X - leftPixels.Left);
+
+                Footprint = new Box2(x0, y0, x1, y1);
+            }
+
+            // As high as the front's opaque pixels, else a side's
+            (Bottom, Top) = (front ?? right ?? left ?? back) is { } upright
+                ? (size.Y - upright.Bottom, size.Y - upright.Top)
+                : (0, size.Y);
+        }
+
+        /// <summary>
+        /// Works out <see cref="FrontSeen"/>, once every box of the model is measured
+        /// </summary>
+        public void FindFrontSeen(List<Part> parts) {
+            FrontSeen.Clear();
+            FrontSeen.Add(new Box2(Footprint.Left, Bottom, Footprint.Right, Top));
+
+            foreach (var other in parts) {
+                if (other == this || other.Footprint.Bottom >= Footprint.Bottom)
+                    continue;
+
+                // What's left of each piece around the box in front of it
+                for (var i = FrontSeen.Count - 1; i >= 0; i--) {
+                    var piece = FrontSeen[i];
+                    var low = Math.Max(piece.Bottom, other.Bottom);
+                    var high = Math.Min(piece.Top, other.Top);
+                    var left = Math.Max(piece.Left, other.Footprint.Left);
+                    var right = Math.Min(piece.Right, other.Footprint.Right);
+                    if (low >= high || left >= right)
+                        continue;
+
+                    FrontSeen.RemoveAt(i);
+                    if (piece.Bottom < low)
+                        FrontSeen.Add(new Box2(piece.Left, piece.Bottom, piece.Right, low));
+                    if (piece.Top > high)
+                        FrontSeen.Add(new Box2(piece.Left, high, piece.Right, piece.Top));
+                    if (piece.Left < left)
+                        FrontSeen.Add(new Box2(piece.Left, low, left, high));
+                    if (piece.Right > right)
+                        FrontSeen.Add(new Box2(right, low, piece.Right, high));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Whether this box could cover some of another that doesn't overlap it. It can't if the camera and the other box are
+        /// both past one of its sides.
+        /// </summary>
+        /// <param name="other">The other box</param>
+        /// <param name="camera">Where they're seen from, in the model's own coordinates</param>
+        public bool CanCover(Part other, Vector3 camera) {
+            Box2 a = Footprint, b = other.Footprint;
+
+            return !IsPast(a.Left, a.Right, b.Left, b.Right, camera.X) &&
+                   !IsPast(a.Bottom, a.Top, b.Bottom, b.Top, camera.Y) &&
+                   !IsPast(Bottom, Top, other.Bottom, other.Top, camera.Z);
+
+            static bool IsPast(float low, float high, float otherLow, float otherHigh, float camera) {
+                return (otherLow >= high && camera >= high) || (otherHigh <= low && camera <= low);
+            }
+        }
+    }
+
+    /// <summary>
     /// The size of each texture, in pixels
     /// </summary>
     public Vector2i IconSize { get; private set; }
 
-    private readonly Dictionary<(string IconState, Icon3DFace Face), Face> _faces = new();
-    private readonly HashSet<string> _iconStates = new();
+    private readonly Dictionary<string, List<Part>> _parts = new();
 
     public Icon3DResource(int id, byte[] data) : base(id, data) {
         Load();
@@ -82,19 +193,14 @@ public sealed class Icon3DResource : DreamResource {
     }
 
     /// <summary>
-    /// Whether this has any faces for an icon state
+    /// The boxes that make an icon state, or null if it has no faces here
     /// </summary>
-    public bool HasIconState(string? iconState) {
-        return _iconStates.Contains(iconState ?? string.Empty);
-    }
-
-    public Face? GetFace(string? iconState, Icon3DFace face) {
-        return _faces.GetValueOrDefault((iconState ?? string.Empty, face));
+    public List<Part>? GetParts(string? iconState) {
+        return _parts.GetValueOrDefault(iconState ?? string.Empty);
     }
 
     private void Load() {
-        _faces.Clear();
-        _iconStates.Clear();
+        _parts.Clear();
 
         using var stream = new MemoryStream(Data);
         var description = DMIParser.ParseDMI(stream);
@@ -109,7 +215,7 @@ public sealed class Icon3DResource : DreamResource {
         foreach (var state in description.States.Values) {
             var split = state.Name.LastIndexOf(' ');
             var iconState = split == -1 ? string.Empty : state.Name[..split];
-            if (!TryParseFace(split == -1 ? state.Name : state.Name[(split + 1)..], out var face))
+            if (!TryParseFace(split == -1 ? state.Name : state.Name[(split + 1)..], out var face, out var number))
                 continue;
 
             var parsedFrames = state.GetFrames(AtomDirection.South);
@@ -128,20 +234,46 @@ public sealed class Icon3DResource : DreamResource {
             }
 
             var opaque = FindOpaquePixels(image, parsedFrames[0].X, parsedFrames[0].Y, width, height);
-            _faces[(iconState, face)] = new Face(frames, delays, duration, opaque);
-            _iconStates.Add(iconState);
+            if (!_parts.TryGetValue(iconState, out var parts))
+                _parts.Add(iconState, parts = new List<Part>());
+
+            var part = parts.Find(part => part.Number == number);
+            if (part == null) {
+                part = new Part(number);
+                parts.Add(part);
+            }
+
+            part[face] = new Face(frames, delays, duration, opaque);
+        }
+
+        foreach (var parts in _parts.Values) {
+            parts.Sort((a, b) => a.Number.CompareTo(b.Number));
+            foreach (var part in parts)
+                part.Measure(IconSize);
+            foreach (var part in parts)
+                part.FindFrontSeen(parts);
         }
     }
 
-    private static bool TryParseFace(string name, out Icon3DFace face) {
-        switch (name.ToLowerInvariant()) {
+    /// <summary>
+    /// Reads a face's name and the number of the box it's on: "front" is the first box's, "front2" the second's
+    /// </summary>
+    private static bool TryParseFace(string name, out Icon3DFace face, out int number) {
+        var letters = name.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
+
+        number = 1;
+        face = default;
+        if (letters.Length != name.Length && !int.TryParse(name[letters.Length..], out number))
+            return false;
+
+        switch (letters.ToLowerInvariant()) {
             case "front": face = Icon3DFace.Front; return true;
             case "back": face = Icon3DFace.Back; return true;
             case "left": face = Icon3DFace.Left; return true;
             case "right": face = Icon3DFace.Right; return true;
             case "side": face = Icon3DFace.Side; return true;
             case "top": face = Icon3DFace.Top; return true;
-            default: face = default; return false;
+            default: return false;
         }
     }
 

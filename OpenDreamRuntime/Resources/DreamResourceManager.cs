@@ -268,8 +268,12 @@ public sealed partial class DreamResourceManager {
             !path.EndsWith(Icon3DExtension, StringComparison.OrdinalIgnoreCase)) {
             var path3D = path[..^4] + Icon3DExtension;
 
-            if (DoesFileExist(path3D))
-                response.Icon3DId = LoadResource(path3D).Id;
+            if (DoesFileExist(path3D)) {
+                var icon3D = LoadResource(path3D);
+
+                icon3D.ReloadFromDisk(); // It may have been edited since, see the client's ".view3d reload"
+                response.Icon3DId = icon3D.Id;
+            }
         }
 
         message.MsgChannel.SendMessage(response);
