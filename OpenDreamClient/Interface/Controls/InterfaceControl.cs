@@ -93,17 +93,20 @@ public abstract class InterfaceControl : InterfaceElement {
     public override void SetProperty(string property, string value, bool manualWinset = false) {
         switch (property) {
             case "size":
+                // The descriptor keeps the size as given. A 0 there means "reach the edge of the window",
+                // which anchoring has to keep doing every time the window resizes. Storing the computed
+                // size instead turned the control into a fixed size after the first resize.
                 var size = new DMFPropertySize(value);
                 ControlDescriptor.Size = size;
 
                 // A size of 0 takes up the remaining space of the window as defined by the DMF
+                var elementSize = size;
                 if (size.X == 0 && Window != null)
-                    size.X = Window.Size.X - ControlDescriptor.Pos.X;
+                    elementSize.X = Window.Size.X - ControlDescriptor.Pos.X;
                 if (size.Y == 0 && Window != null)
-                    size.Y = Window.Size.Y - ControlDescriptor.Pos.Y;
+                    elementSize.Y = Window.Size.Y - ControlDescriptor.Pos.Y;
 
-                value = size.AsRaw(); // May have been modified by the above
-                UIElement.SetSize = size.Vector;
+                UIElement.SetSize = elementSize.Vector;
 
                 if (manualWinset)
                     Window?.UpdateAnchorPosition(this);
