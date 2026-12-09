@@ -246,6 +246,11 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private readonly HashSet<Vector2i> _view3DFogTiles = new();
 
+    /// <summary>
+    /// The tiles whose turf is opaque, of those drawn this frame. Turfs are collected before movables.
+    /// </summary>
+    private readonly HashSet<Vector2i> _view3DWallTurfs = new();
+
     // This frame's camera, in map coordinates (tiles; x east, y north, z up)
     private Box2 _camWorldAABB;
     private Vector2 _camTarget;
@@ -357,6 +362,7 @@ internal sealed partial class DreamViewOverlay {
         _view3DHalfTiles.Clear();
         _view3DLitTiles.Clear();
         _view3DFogTiles.Clear();
+        _view3DWallTurfs.Clear();
         if (!View3DActive) {
             _tileViewRange = _interfaceManager.View;
             _view3DYawSet = false;
@@ -599,7 +605,7 @@ internal sealed partial class DreamViewOverlay {
             kind = View3DKind.Light;
         else if ((model = FindIcon3D(atom)) != null)
             kind = View3DKind.Model;
-        else if (opaque || (_view3DBoxes.Matches(atom) && !IsOffItsTile3D(atom, atomBase)))
+        else if (opaque || (_view3DBoxes.Matches(atom) && !HangsOnWall3D(atom, atomBase, tile)))
             kind = opaque || !FindEdgePanel3D(atom, out panel, out glass) ? View3DKind.Block :
                 IsOpen3D(atom) ? View3DKind.Flat : View3DKind.Panel;
         else if (_view3DGratings.Matches(atom))
@@ -608,6 +614,9 @@ internal sealed partial class DreamViewOverlay {
             kind = View3DKind.Flat;
         else
             kind = View3DKind.Upright;
+
+        if (isTurf && opaque)
+            _view3DWallTurfs.Add(tile);
 
         var isTable = kind == View3DKind.Upright && _view3DTables.Matches(atom);
         if (_sight3DActive && !isTurf) {
@@ -1151,9 +1160,13 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Whether a sprite's pixel offset moves it off its atom's tile, as for what hangs on the wall next to it
+    /// Whether a movable can't be standing on its tile: it's on a wall's tile, or its pixel offset moves it off its own, as
+    /// for what hangs on the wall next to it
     /// </summary>
-    private bool IsOffItsTile3D(RendererMetaData atom, Vector2 atomBase) {
+    private bool HangsOnWall3D(RendererMetaData atom, Vector2 atomBase, Vector2i tile) {
+        if (_view3DWallTurfs.Contains(tile))
+            return true;
+
         var offset = atom.Position - atomBase;
         offset.X += ((atom.MainIcon?.DMI?.IconSize.X ?? IconSize) - IconSize) / (2f * IconSize); // Wide icons are centred
 
