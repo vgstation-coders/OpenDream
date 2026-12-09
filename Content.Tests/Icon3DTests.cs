@@ -81,7 +81,7 @@ public sealed class Icon3DTests {
             var camera = new Vector3(random.Next(-200, 232), random.Next(-200, 232), random.Next(40, 400));
             var point = new Vector3(Within(b.Footprint.Left, b.Footprint.Right), Within(b.Footprint.Bottom, b.Footprint.Top),
                 Within(b.Bottom, b.Top));
-            if (!Crosses(a, camera, point))
+            if (!a.IsBetween(camera, point))
                 continue;
 
             covering++;
@@ -91,6 +91,20 @@ public sealed class Icon3DTests {
         Assert.That(covering, Is.GreaterThan(100));
 
         float Within(float low, float high) => low + (high - low) * random.NextSingle();
+    }
+
+    [Test]
+    public void LinesThroughABoxAreFound() {
+        var box = MakePart(1, new Box2(10, 10, 20, 20), 5, 15);
+
+        Assert.Multiple(() => {
+            Assert.That(box.IsBetween(new Vector3(15, -50, 10), new Vector3(15, 50, 10)), "Straight through");
+            Assert.That(box.IsBetween(new Vector3(15, -50, 60), new Vector3(15, 25, 2)), "Down through it");
+            Assert.That(box.IsBetween(new Vector3(15, -50, 10), new Vector3(15, 5, 10)), Is.False, "Ends in front of it");
+            Assert.That(box.IsBetween(new Vector3(15, -50, 40), new Vector3(15, 50, 40)), Is.False, "Over it");
+            Assert.That(box.IsBetween(new Vector3(15, -50, 10), new Vector3(15, 10, 10)), Is.False, "Ends on its front");
+            Assert.That(box.IsBetween(new Vector3(20, -50, 10), new Vector3(20, 50, 10)), Is.False, "Along its side");
+        });
     }
 
     private static Icon3DResource.Part RandomPart(Random random) {
@@ -110,27 +124,6 @@ public sealed class Icon3DTests {
         return a.Footprint.Left < b.Footprint.Right && b.Footprint.Left < a.Footprint.Right &&
                a.Footprint.Bottom < b.Footprint.Top && b.Footprint.Bottom < a.Footprint.Top &&
                a.Bottom < b.Top && b.Bottom < a.Top;
-    }
-
-    /// <summary>
-    /// Whether the line between two points goes through a box
-    /// </summary>
-    private static bool Crosses(Icon3DResource.Part box, Vector3 from, Vector3 to) {
-        float enter = 0, leave = 1;
-
-        return Clip(box.Footprint.Left, box.Footprint.Right, from.X, to.X) &&
-               Clip(box.Footprint.Bottom, box.Footprint.Top, from.Y, to.Y) &&
-               Clip(box.Bottom, box.Top, from.Z, to.Z) && leave - enter > 0.0001f;
-
-        bool Clip(float low, float high, float start, float end) {
-            var step = end - start;
-            if (step == 0)
-                return start > low && start < high;
-
-            enter = Math.Max(enter, Math.Min((low - start) / step, (high - start) / step));
-            leave = Math.Min(leave, Math.Max((low - start) / step, (high - start) / step));
-            return enter < leave;
-        }
     }
 
     private static Icon3DResource.Part MakePart(int number, Box2 footprint, int bottom, int top) {

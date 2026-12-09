@@ -47,11 +47,15 @@ public sealed class Icon3DResource : DreamResource {
         public readonly UIBox2i? Opaque = opaque;
 
         /// <summary>
-        /// The frame to show at a time, looping
+        /// The frame to show at a time
         /// </summary>
-        public AtlasTexture GetFrame(TimeSpan time) {
+        /// <param name="time">How long it's been playing</param>
+        /// <param name="loop">Start over after the last frame, instead of staying on it</param>
+        public AtlasTexture GetFrame(TimeSpan time, bool loop = true) {
             if (Frames.Length == 1 || Duration <= TimeSpan.Zero)
                 return Frames[0];
+            if (!loop && time >= Duration)
+                return Frames[^1];
 
             var into = new TimeSpan(time.Ticks % Duration.Ticks);
             for (var i = 0; i < Frames.Length; i++) {
@@ -172,6 +176,27 @@ public sealed class Icon3DResource : DreamResource {
 
             static bool IsPast(float low, float high, float otherLow, float otherHigh, float camera) {
                 return (otherLow >= high && camera >= high) || (otherHigh <= low && camera <= low);
+            }
+        }
+
+        /// <summary>
+        /// Whether the line between two points goes through this box, in the model's own coordinates. Touching it doesn't count.
+        /// </summary>
+        public bool IsBetween(Vector3 from, Vector3 to) {
+            float enter = 0, leave = 1;
+
+            return Clip(Footprint.Left, Footprint.Right, from.X, to.X) &&
+                   Clip(Footprint.Bottom, Footprint.Top, from.Y, to.Y) &&
+                   Clip(Bottom, Top, from.Z, to.Z) && leave - enter > 0.0001f;
+
+            bool Clip(float low, float high, float start, float end) {
+                var step = end - start;
+                if (step == 0)
+                    return start > low && start < high;
+
+                enter = Math.Max(enter, Math.Min((low - start) / step, (high - start) / step));
+                leave = Math.Min(leave, Math.Max((low - start) / step, (high - start) / step));
+                return enter < leave;
             }
         }
     }

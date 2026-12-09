@@ -254,7 +254,7 @@ internal sealed partial class DreamViewOverlay {
     private readonly HashSet<Vector2i> _view3DWallTurfs = new();
 
     /// <summary>
-    /// The tiles with a window filling them this frame and the last one, which machines face away from. The last frame's
+    /// The tiles with a window or grating filling them this frame and the last one, which machines face away from. The last frame's
     /// are complete, whatever order things are collected in.
     /// </summary>
     private HashSet<Vector2i> _view3DGlassTiles = new(), _view3DGlassTilesLast = new();
@@ -688,6 +688,7 @@ internal sealed partial class DreamViewOverlay {
                 _view3DGlassTiles.Add(tile);
         } else if (kind == View3DKind.Grating) {
             _view3DGratingTiles.Add(tile);
+            _view3DGlassTiles.Add(tile); // Windows are often panes around a grille
         } else if (kind == View3DKind.Light && atom.Plane == _view3DLightingPlane) {
             _view3DLitTiles.Add(tile);
         }
@@ -730,10 +731,10 @@ internal sealed partial class DreamViewOverlay {
     /// The boxes a sprite's 3D textures make, if it has any for its icon state
     /// </summary>
     private List<Icon3DResource.Part>? FindIcon3D(RendererMetaData sprite) {
-        var icon = sprite.MainIcon;
-        if (icon?.DMI is not { } dmi)
-            return null;
+        return sprite.MainIcon is { DMI: { } dmi } icon ? FindIcon3D(dmi, icon.IconState) : null;
+    }
 
+    private List<Icon3DResource.Part>? FindIcon3D(DMIResource dmi, string? iconState) {
         if (!_icon3D.TryGetValue(dmi.Id, out var icon3D)) {
             // Asked for once per icon. It shows up as a box once they've loaded.
             var iconId = dmi.Id;
@@ -745,13 +746,19 @@ internal sealed partial class DreamViewOverlay {
             });
         }
 
-        return icon3D?.GetParts(icon.IconState);
+        return icon3D?.GetParts(iconState);
     }
 
     /// <summary>
     /// Works out where a model's boxes go, and how its sprites go on them
     /// </summary>
     private void SetupModel3D(int firstSprite, RendererMetaData atom, List<Icon3DResource.Part> model) {
+        // A flick() plays on the model if its icon state has 3D textures too, otherwise the model stays as it is
+        if (atom.Flick is { } flick && FindIcon3D(flick.Icon, flick.IconState) is { } flicked)
+            model = flicked;
+        else
+            atom.Flick = null;
+
         var size = atom.MainIcon!.DMI!.IconSize;
         var width = size.X / (float)IconSize;
         var depth = Math.Min(width, size.Y / (float)IconSize);
@@ -1159,9 +1166,10 @@ internal sealed partial class DreamViewOverlay {
             sprite.Anchor2D.Y += (dmi.IconSize.Y - filled.Bottom) / (float)IconSize;
 
         // The table is drawn by how far away its middle is. What stands on its far half still goes after it, far to near.
+        // So does what's right on its middle, where rounding could put it either way.
         var behind = sprite.Depth3D - Vector2.Dot(table.Ground3D, _camForward);
-        if (behind > 0)
-            sprite.Depth3D -= behind + 0.01f * (1 - MathF.Min(behind, 0.9f));
+        if (behind > -0.01f)
+            sprite.Depth3D -= behind + 0.01f * (1 - Math.Clamp(behind, 0f, 0.9f));
     }
 
     /// <summary>
@@ -1962,13 +1970,22 @@ internal sealed partial class DreamViewOverlay {
         Vector2i renderTargetSize, ShaderInstance? shader) {
         float x0 = box.Footprint.Left, x1 = box.Footprint.Right, y0 = box.Footprint.Bottom, y1 = box.Footprint.Top;
         float z0 = box.Bottom, z1 = box.Top;
-        var time = _gameTiming.CurTime;
+        var flick = sprite.ModelBase ? sprite.Flick : null;
+        var time = _gameTiming.CurTime - (flick?.StartTime ?? TimeSpan.Zero);
+        var loop = flick == null;
         var front = faces[Icon3DFace.Front];
-        FaceImage? frontImage = front != null ? new FaceImage(front.GetFrame(time)) : null;
+        FaceImage? frontImage = front != null ? new FaceImage(front.GetFrame(time, loop)) : null;
 
         // What fills the sides without a texture. Those of a box an overlay is painted on show the box.
         var isOwn = box == faces;
         FaceImage? fill = isOwn ? frontImage ?? (faces.Number == 1 ? new FaceImage(source, uv, size) : null) : null;
+
+        void QueueFace(Icon3DResource.Face face, FaceImage image) {
+            if (!isOwn && IsOverlayFaceHidden3D(sprite, box, face, camera))
+                return;
+
+            QueueModelFace(handle, sprite, image, color, shader, renderTargetSize);
+        }
 
         if (camera.Y < y0) { // Front
             if (frontImage is { } image) {
@@ -1978,7 +1995,7 @@ internal sealed partial class DreamViewOverlay {
                 SetModelCorner(1, x1, y0, z0, x1, bottom);
                 SetModelCorner(2, x1, y0, z1, x1, top);
                 SetModelCorner(3, x0, y0, z1, x0, top);
-                QueueModelFace(handle, sprite, image, color, shader, renderTargetSize);
+                QueueFace(front!, image);
             } else if (sprite.ModelBase && faces.Number == 1) {
                 QueueOnModelFront(handle, source, color, sprite, box, true, renderTargetSize, shader);
             }
@@ -1986,14 +2003,14 @@ internal sealed partial class DreamViewOverlay {
 
         if (camera.X > x1) { // Right
             if ((faces[Icon3DFace.Right] ?? faces[Icon3DFace.Side]) is { } right) {
-                var image = new FaceImage(right.GetFrame(time));
+                var image = new FaceImage(right.GetFrame(time, loop));
                 float bottom = image.Size.Y - z0, top = image.Size.Y - z1;
 
                 SetModelCorner(0, x1, y0, z0, y0, bottom);
                 SetModelCorner(1, x1, y1, z0, y1, bottom);
                 SetModelCorner(2, x1, y1, z1, y1, top);
                 SetModelCorner(3, x1, y0, z1, y0, top);
-                QueueModelFace(handle, sprite, image, color, shader, renderTargetSize);
+                QueueFace(right, image);
             } else if (fill is { } image) {
                 QueueModelFill(handle, sprite, box, image, x1, y0, x1, y1, x1 - 0.5f, color, shader, renderTargetSize);
             }
@@ -2001,23 +2018,23 @@ internal sealed partial class DreamViewOverlay {
 
         if (camera.X < x0) { // Left
             if (faces[Icon3DFace.Left] is { } left) {
-                var image = new FaceImage(left.GetFrame(time));
+                var image = new FaceImage(left.GetFrame(time, loop));
                 float bottom = image.Size.Y - z0, top = image.Size.Y - z1, width = image.Size.X;
 
                 SetModelCorner(0, x0, y1, z0, width - y1, bottom);
                 SetModelCorner(1, x0, y0, z0, width - y0, bottom);
                 SetModelCorner(2, x0, y0, z1, width - y0, top);
                 SetModelCorner(3, x0, y1, z1, width - y1, top);
-                QueueModelFace(handle, sprite, image, color, shader, renderTargetSize);
+                QueueFace(left, image);
             } else if (faces[Icon3DFace.Side] is { } side) { // The right side, mirrored
-                var image = new FaceImage(side.GetFrame(time));
+                var image = new FaceImage(side.GetFrame(time, loop));
                 float bottom = image.Size.Y - z0, top = image.Size.Y - z1;
 
                 SetModelCorner(0, x0, y1, z0, y1, bottom);
                 SetModelCorner(1, x0, y0, z0, y0, bottom);
                 SetModelCorner(2, x0, y0, z1, y0, top);
                 SetModelCorner(3, x0, y1, z1, y1, top);
-                QueueModelFace(handle, sprite, image, color, shader, renderTargetSize);
+                QueueFace(side, image);
             } else if (fill is { } image) {
                 QueueModelFill(handle, sprite, box, image, x0, y1, x0, y0, x0 + 0.5f, color, shader, renderTargetSize);
             }
@@ -2025,14 +2042,14 @@ internal sealed partial class DreamViewOverlay {
 
         if (camera.Y > y1) { // Back
             if ((faces[Icon3DFace.Back] ?? (isOwn ? faces[Icon3DFace.Side] : null)) is { } back) {
-                var image = new FaceImage(back.GetFrame(time));
+                var image = new FaceImage(back.GetFrame(time, loop));
                 float bottom = image.Size.Y - z0, top = image.Size.Y - z1, width = image.Size.X;
 
                 SetModelCorner(0, x1, y1, z0, width - x1, bottom);
                 SetModelCorner(1, x0, y1, z0, width - x0, bottom);
                 SetModelCorner(2, x0, y1, z1, width - x0, top);
                 SetModelCorner(3, x1, y1, z1, width - x1, top);
-                QueueModelFace(handle, sprite, image, color, shader, renderTargetSize);
+                QueueFace(back, image);
             } else if (fill is { } image) {
                 QueueModelFill(handle, sprite, box, image, x1, y1, x0, y1, x0 + 0.5f, color, shader, renderTargetSize);
             }
@@ -2040,14 +2057,14 @@ internal sealed partial class DreamViewOverlay {
 
         if (camera.Z > z1) { // Top
             if (faces[Icon3DFace.Top] is { } topFace) {
-                var image = new FaceImage(topFace.GetFrame(time));
+                var image = new FaceImage(topFace.GetFrame(time, loop));
                 var bottom = image.Size.Y;
 
                 SetModelCorner(0, x0, y0, z1, x0, bottom - y0);
                 SetModelCorner(1, x1, y0, z1, x1, bottom - y0);
                 SetModelCorner(2, x1, y1, z1, x1, bottom - y1);
                 SetModelCorner(3, x0, y1, z1, x0, bottom - y1);
-                QueueModelFace(handle, sprite, image, color, shader, renderTargetSize);
+                QueueFace(topFace, image);
             } else if (fill is { } image) {
                 // The front's top row, carried back over the top
                 var row = Math.Clamp(image.Size.Y - z1 + 0.5f, 0.5f, image.Size.Y - 0.5f);
@@ -2091,6 +2108,34 @@ internal sealed partial class DreamViewOverlay {
     private void SetModelCorner(int corner, float x, float y, float z, float pixelX, float pixelY) {
         _modelCorners[corner] = new Vector3(x, y, z);
         _modelPixels[corner] = new Vector2(pixelX, pixelY);
+    }
+
+    /// <summary>
+    /// Whether the model face set up with <see cref="SetModelCorner"/>, painted on one of its atom's boxes by an overlay, is
+    /// mostly behind the others. Overlays are drawn after all of the boxes, or on another plane like the glow of screens.
+    /// </summary>
+    private bool IsOverlayFaceHidden3D(RendererMetaData sprite, Icon3DResource.Part box, Icon3DResource.Face face, Vector3 camera) {
+        if (sprite.ModelParts!.Count == 1 || face.Opaque is not { } opaque)
+            return false;
+
+        var hidden = 0;
+        for (var i = 0; i < 5; i++) { // Its middle, and halfway from there to each corner
+            var pixel = new Vector2(
+                MathHelper.Lerp(opaque.Left, opaque.Right, i == 0 ? 0.5f : i % 2 == 0 ? 0.25f : 0.75f),
+                MathHelper.Lerp(opaque.Top, opaque.Bottom, i == 0 ? 0.5f : i < 3 ? 0.25f : 0.75f));
+            var across = (pixel.X - _modelPixels[0].X) / (_modelPixels[1].X - _modelPixels[0].X);
+            var up = (pixel.Y - _modelPixels[0].Y) / (_modelPixels[3].Y - _modelPixels[0].Y);
+            var point = _modelCorners[0] + (_modelCorners[1] - _modelCorners[0]) * across + (_modelCorners[3] - _modelCorners[0]) * up;
+
+            foreach (var other in sprite.ModelParts) {
+                if (other != box && other.IsBetween(camera, point)) {
+                    hidden++;
+                    break;
+                }
+            }
+        }
+
+        return hidden >= 3;
     }
 
     /// <summary>
