@@ -148,6 +148,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _netManager.RegisterNetMessage<MsgAckLoadInterface>();
         _netManager.RegisterNetMessage<MsgUpdateClientInfo>(RxUpdateClientInfo);
         _clyde.OnWindowFocused += OnWindowFocused;
+        InitializeSavedParams();
     }
 
     private void RxUpdateStatPanels(MsgUpdateStatPanels message) {
@@ -213,6 +214,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             } else if (referencedElement is ControlBrowser browser) {
                 // TODO: What does "closing" the browser mean? Redirect to a blank page or remove the control entirely?
                 browser.SetFileSource(null);
+                browser.SetShownByGame(false);
             }
         } else if (pBrowse.HtmlSource != null) {
             var htmlFileName = $"browse_{pBrowse.Window}_{_random.Next()}"; // TODO: Possible collisions and explicit file names
@@ -248,6 +250,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
             var cacheFile = _dreamResource.CreateCacheFile(htmlFileName + ".html", pBrowse.HtmlSource);
             outputBrowser.SetFileSource(cacheFile);
+            outputBrowser.SetShownByGame(true);
         }
     }
 
@@ -1041,6 +1044,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         if (DefaultWindow == null)
             throw new Exception("Given DMF did not have a default window");
 
+        LoadSavedParams();
+
         DefaultWindow.RegisterOnClydeWindow(_clyde.MainWindow);
         DefaultWindow.UIElement.Name = "MainWindow";
         LayoutContainer.SetAnchorRight(DefaultWindow.UIElement, 1);
@@ -1157,4 +1162,14 @@ public interface IDreamInterfaceManager {
     public void WinSet(string? controlId, string winsetParams);
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false);
     public string[] ExpandElementIds(string controlId);
+
+    /// <summary>
+    /// Saves the current values of the element's saved-params, so they're restored the next time this server is joined
+    /// </summary>
+    public void SaveParams(InterfaceElement element);
+
+    /// <summary>
+    /// Saves the current values of every element's saved-params, so they're restored the next time this server is joined
+    /// </summary>
+    public void SaveAllParams();
 }

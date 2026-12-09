@@ -13,6 +13,25 @@ namespace OpenDreamClient.Interface.Controls.UI;
 /// <remarks>Do not add children directly! Use <see cref="Left"/> and <see cref="Right"/>.</remarks>
 [UsedImplicitly(ImplicitUseTargetFlags.WithMembers)]
 public sealed class Splitter : Container {
+    /// <summary>
+    /// Which pane keeps its pixel size when the splitter itself is resized.
+    /// Equivalent to the CHILD control's "lock" attribute.
+    /// </summary>
+    public enum LockMode {
+        None,
+        Left,
+        Right
+    }
+
+    /// <summary>The default width of the bar between the two panes, in virtual pixels</summary>
+    public const float DefaultSplitterWidth = 4f;
+
+    /// <summary>How far past the drawn bar the mouse can still grab it, on each side</summary>
+    private const float GrabMargin = 3f;
+
+    /// <summary>The smallest size, in virtual pixels, a pane can be dragged down to</summary>
+    private const float MinPaneSize = 16f;
+
     public bool ShowSplitter {
         get;
         set {
@@ -28,7 +47,7 @@ public sealed class Splitter : Container {
             field = value;
             InvalidateMeasure();
         }
-    }
+    } = DefaultSplitterWidth;
 
     public Control? Left {
         get => _left;
@@ -44,6 +63,9 @@ public sealed class Splitter : Container {
                 _left.Orphan();
                 AddChild(_left);
             }
+
+            // The drag bar has to be the last child so it gets the mouse before the panes do
+            _drag.SetPositionLast();
         }
     }
 
@@ -61,13 +83,16 @@ public sealed class Splitter : Container {
                 _right.Orphan();
                 AddChild(_right);
             }
+
+            _drag.SetPositionLast();
         }
     }
 
+    /// <summary>The fraction of the space given to the left (or top) pane, from 0 to 1</summary>
     public float SplitterPercentage {
         get;
         set {
-            field = value;
+            field = Math.Clamp(value, 0f, 1f);
             InvalidateMeasure();
         }
     } = 0.5f;
@@ -81,19 +106,32 @@ public sealed class Splitter : Container {
         }
     }
 
+    public LockMode Lock { get; set; } = LockMode.None;
+
     public StyleBox? DragStyleBoxOverride {
         get => _drag.StyleBoxOverride;
         set => _drag.StyleBoxOverride = value;
     }
 
-    private readonly DragControl _drag = new();
+    /// <summary>
+    /// Raised when the user drags the splitter, or a lock changes its percentage.
+    /// The argument is the new <see cref="SplitterPercentage"/>.
+    /// </summary>
+    public event Action<float>? OnSplitterMoved;
+
+    /// <summary>Raised when the user lets go of the splitter after dragging it</summary>
+    public event Action? OnDragFinished;
+
+    private readonly DragControl _drag;
 
     private bool _dragging;
     private Control? _left, _right;
+    private float _lastAxisSize;
 
     public Splitter() {
         MouseFilter = MouseFilterMode.Stop;
 
+        _drag = new DragControl(this);
         _drag.OnMouseMove += MouseMove;
         _drag.OnMouseDown += StartDragging;
         _drag.OnMouseUp += StopDragging;
@@ -112,6 +150,8 @@ public sealed class Splitter : Container {
     }
 
     protected override Vector2 ArrangeOverride(Vector2 finalSize) {
+        ApplyLock(finalSize);
+
         var space = CalculateSpace(finalSize);
 
         _left?.Arrange(space.LeftBox);
@@ -122,17 +162,54 @@ public sealed class Splitter : Container {
         return finalSize;
     }
 
+    /// <summary>
+    /// When locked, keeps the locked pane at the same pixel size after the splitter is resized
+    /// by moving the split point instead of scaling both panes.
+    /// </summary>
+    private void ApplyLock(Vector2 finalSize) {
+        var axisSize = Vertical ? finalSize.X : finalSize.Y;
+        var lastAxisSize = _lastAxisSize;
+
+        _lastAxisSize = axisSize;
+        if (Lock == LockMode.None || _dragging || lastAxisSize <= 0f || axisSize <= 0f ||
+            MathHelper.CloseTo(lastAxisSize, axisSize))
+            return;
+
+        float newPercentage;
+        if (Lock == LockMode.Left) {
+            var leftSize = lastAxisSize * SplitterPercentage;
+
+            newPercentage = leftSize / axisSize;
+        } else {
+            var rightSize = lastAxisSize * (1f - SplitterPercentage);
+
+            newPercentage = 1f - (rightSize / axisSize);
+        }
+
+        newPercentage = Math.Clamp(newPercentage, 0f, 1f);
+        if (MathHelper.CloseTo(newPercentage, SplitterPercentage))
+            return;
+
+        // Re-measures next frame; the size is unchanged by then, so this only runs once per resize
+        SplitterPercentage = newPercentage;
+        OnSplitterMoved?.Invoke(SplitterPercentage);
+    }
+
     protected override void MouseMove(GUIMouseMoveEventArgs args) {
         if (!_dragging)
             return;
 
         var relative = args.GlobalPosition - GlobalPosition;
+        var axisSize = Vertical ? Size.X : Size.Y;
+        if (axisSize <= 0f)
+            return;
 
-        if (Vertical) {
-            SplitterPercentage = relative.X / Size.X;
-        } else {
-            SplitterPercentage = relative.Y / Size.Y;
-        }
+        var position = Vertical ? relative.X : relative.Y;
+        var minSize = Math.Min(MinPaneSize, axisSize / 2f);
+
+        position = Math.Clamp(position, minSize, axisSize - minSize);
+        SplitterPercentage = position / axisSize;
+        OnSplitterMoved?.Invoke(SplitterPercentage);
     }
 
     private void StartDragging(GUIBoundKeyEventArgs args) {
@@ -144,8 +221,12 @@ public sealed class Splitter : Container {
     }
 
     private void StopDragging(GUIBoundKeyEventArgs args) {
+        if (!_dragging)
+            return;
+
         _dragging = false;
         DefaultCursorShape = CursorShape.Arrow;
+        OnDragFinished?.Invoke();
     }
 
     private (UIBox2 LeftBox, UIBox2 DragBox, UIBox2 RightBox) CalculateSpace(Vector2 available) {
@@ -159,11 +240,11 @@ public sealed class Splitter : Container {
             return (default, default, default);
 
         var leftSize = Vertical
-            ? available with { X = available.X * SplitterPercentage - splitterWidth/2 }
-            : available with { Y = available.Y * SplitterPercentage - splitterWidth/2 };
+            ? available with { X = MathF.Max(0f, available.X * SplitterPercentage - splitterWidth/2) }
+            : available with { Y = MathF.Max(0f, available.Y * SplitterPercentage - splitterWidth/2) };
         var rightSize = Vertical
-            ? available with { X = available.X * (1f - SplitterPercentage) - splitterWidth/2 }
-            : available with { Y = available.Y * (1f - SplitterPercentage) - splitterWidth/2 };
+            ? available with { X = MathF.Max(0f, available.X * (1f - SplitterPercentage) - splitterWidth/2) }
+            : available with { Y = MathF.Max(0f, available.Y * (1f - SplitterPercentage) - splitterWidth/2) };
         var dragSize = ShowSplitter
             ? Vertical
                 ? available with { X = splitterWidth }
@@ -189,14 +270,43 @@ public sealed class Splitter : Container {
             BorderThickness = new(1)
         };
 
+        private const float HoverTintAlpha = 0.15f;
+        private const float DragTintAlpha = 0.3f;
+
         public event Action<GUIBoundKeyEventArgs>? OnMouseDown;
         public event Action<GUIBoundKeyEventArgs>? OnMouseUp;
         public event Action<GUIMouseMoveEventArgs>? OnMouseMove;
 
         public StyleBox? StyleBoxOverride;
 
-        public DragControl() {
+        private readonly Splitter _owner;
+        private bool _hovered;
+        private bool _pressed;
+
+        public DragControl(Splitter owner) {
+            _owner = owner;
             MouseFilter = MouseFilterMode.Stop;
+        }
+
+        /// <summary>
+        /// The bar is only a few pixels wide, so let the mouse grab it from a little further away
+        /// </summary>
+        protected override bool HasPoint(Vector2 point) {
+            var marginX = _owner.Vertical ? GrabMargin : 0f;
+            var marginY = _owner.Vertical ? 0f : GrabMargin;
+
+            return point.X >= -marginX && point.X < Size.X + marginX &&
+                   point.Y >= -marginY && point.Y < Size.Y + marginY;
+        }
+
+        protected override void MouseEntered() {
+            base.MouseEntered();
+            _hovered = true;
+        }
+
+        protected override void MouseExited() {
+            base.MouseExited();
+            _hovered = false;
         }
 
         protected override void MouseMove(GUIMouseMoveEventArgs args) {
@@ -206,20 +316,36 @@ public sealed class Splitter : Container {
 
         protected override void KeyBindDown(GUIBoundKeyEventArgs args) {
             base.KeyBindDown(args);
-            if (args.Function == EngineKeyFunctions.UIClick)
-                OnMouseDown?.Invoke(args);
+            if (args.Function != EngineKeyFunctions.UIClick)
+                return;
+
+            _pressed = true;
+            args.Handle();
+            OnMouseDown?.Invoke(args);
         }
 
         protected override void KeyBindUp(GUIBoundKeyEventArgs args) {
             base.KeyBindUp(args);
-            if (args.Function == EngineKeyFunctions.UIClick)
-                OnMouseUp?.Invoke(args);
+            if (args.Function != EngineKeyFunctions.UIClick)
+                return;
+
+            _pressed = false;
+            OnMouseUp?.Invoke(args);
         }
 
         protected override void Draw(DrawingHandleScreen handle) {
             var styleBox = StyleBoxOverride ?? DragControlStyleBoxDefault;
+            var box = UIBox2.FromDimensions(Vector2.Zero, PixelSize);
 
-            styleBox.Draw(handle, UIBox2.FromDimensions(Vector2.Zero, PixelSize), UIScale);
+            styleBox.Draw(handle, box, UIScale);
+            if (!_pressed && !_hovered)
+                return;
+
+            // Darken a light bar and lighten a dark one, so the highlight shows on either
+            var barColor = (styleBox as StyleBoxColoredTexture)?.BackgroundColor ?? Color.DarkGray;
+            var tint = DreamStylesheet.ContrastingTextColor(barColor);
+
+            handle.DrawRect(box, tint.WithAlpha(_pressed ? DragTintAlpha : HoverTintAlpha));
         }
     }
 }

@@ -107,6 +107,11 @@ public sealed partial class EntryPoint : GameClient {
         }
     }
 
+    public override void Shutdown() {
+        // The engine closes the connection without raising a disconnect, so save the skin's params here as well
+        _dreamInterface.SaveAllParams();
+    }
+
     private void RxAllAppearances(MsgAllAppearances message) {
         if (!_entitySystemManager.TryGetEntitySystem<ClientAppearanceSystem>(out var clientAppearanceSystem)) {
             Logger.GetSawmill("opendream").Error("Received MsgAllAppearances before initializing entity systems");
