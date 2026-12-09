@@ -1,0 +1,1448 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using OpenDreamClient.Resources;
+using OpenDreamClient.Resources.ResourceTypes;
+using OpenDreamShared;
+using OpenDreamShared.Dream;
+using Robust.Client.Graphics;
+using Robust.Shared.Configuration;
+using Robust.Shared.Console;
+using Robust.Shared.Timing;
+
+namespace OpenDreamClient.Rendering;
+
+/// <summary>
+/// How the 3D view (opendream.view3d) draws a sprite
+/// </summary>
+internal enum View3DKind : byte {
+    /// <summary>Drawn on the screen as in 2D: screen objects, or anything while the 3D view is off</summary>
+    None,
+
+    /// <summary>Lies on the ground: turfs, pipes, wires, blood, lying mobs, and lighting away from boxes</summary>
+    Flat,
+
+    /// <summary>Stands as a card facing the camera: objects and mobs</summary>
+    Upright,
+
+    /// <summary>Hangs flat against the side of a box: things mounted on walls, such as APCs and signs</summary>
+    Mounted,
+
+    /// <summary>A box filling its tile, with its sprite on the top and on the sides: walls, doors, windows, girders</summary>
+    Block,
+
+    /// <summary>
+    /// A box made from its icon's 3D textures (a ".3d.dmi" file beside its ".dmi"), turned to face its dir: machines.
+    /// Its overlays go on the box's front, or on its sides too if they have 3D textures of their own.
+    /// </summary>
+    Model,
+
+    /// <summary>Lighting, until it's known whether there's a box on its tile (see <see cref="DreamViewOverlay.Resolve3D"/>)</summary>
+    Light,
+
+    /// <summary>Lighting on a box's tile, spread over the faces of the box</summary>
+    BlockLight
+}
+
+/// <summary>
+/// opendream.view3d, which isn't BYOND behaviour: the map is drawn through a tilted perspective camera, which can turn
+/// to look along any of the four directions.
+/// </summary>
+/// <remarks>
+/// The map is still drawn sprite by sprite onto its planes, the same as in 2D, so plane masters, blend modes, colours,
+/// filters and the lighting plane all keep working. Only where each sprite lands changes:
+/// <list type="bullet">
+/// <item>What lies flat (turfs, pipes, lighting) is laid on the ground, each corner put through the camera.</item>
+/// <item>What stands up (objects, mobs) is a card standing where its sprite's bottom edge is, facing the camera. A card
+/// is all the same distance from the camera, so it's the 2D sprite scaled and moved.</item>
+/// <item>A card whose pixel offset puts it on a wall instead hangs flat against that wall's side.</item>
+/// <item>Opaque atoms (walls, closed doors), and the see-through ones opendream.view3d_boxes names (windows, open doors,
+/// girders), are boxes. Their sprite is drawn on the top and on each side the camera can see.</item>
+/// <item>An atom whose icon has 3D textures for its icon state is a box made from them (see <see cref="Icon3DResource"/>).</item>
+/// </list>
+/// Cards and what hangs on walls show the dir, and the smoothing junction, that faces the camera, so they stay put in
+/// the world as the camera turns.
+/// What stands up has no depth buffer to sort it, so it's drawn far to near onto one plane of its own (the 3D world
+/// plane), which is put just below the lighting plane. What lies flat is drawn first, so it never covers anything.
+/// The camera only tilts and turns about the point it looks at, so far to near is along the way it looks.
+/// The planes are drawn at the map's on-screen resolution (opendream.view3d_full_resolution): scaled up from one pixel
+/// per icon pixel, the perspective's resampling shows as big crawling pixels whenever anything moves.
+/// </remarks>
+internal sealed partial class DreamViewOverlay {
+    [Dependency] private IGameTiming _gameTiming = default!;
+    [Dependency] private IDreamResourceManager _dreamResources = default!;
+
+    /// <summary>
+    /// The most tiles the 3D view looks out in any direction. RT sends entities within net.pvs_range (25) of the eye.
+    /// </summary>
+    private const int View3DMaxRange = 24;
+
+    /// <summary>
+    /// Vertices queued before they're drawn, at most
+    /// </summary>
+    private const int View3DMaxBatchVertices = 6 * 2048;
+
+    /// <summary>
+    /// How far into a box's tile a card's foot has to be to hang on that box, in tiles. Wall-mounted things are offset a
+    /// whole tile or 24 pixels of 32; things merely nudged towards a wall shouldn't stick to it.
+    /// </summary>
+    private const float View3DMountDepth = 0.2f;
+
+    /// <summary>
+    /// How far off a box's side what hangs on it is, in tiles
+    /// </summary>
+    private const float View3DMountGap = 0.02f;
+
+    /// <summary>
+    /// How quickly the camera turns to a new heading (1/seconds): it closes about 70% of the gap each tenth of a second
+    /// </summary>
+    private const float View3DTurnRate = 12f;
+
+    private bool _view3DEnabled, _view3DFollow, _view3DFullResolution;
+    private float _view3DTilt, _view3DDistance, _view3DWallHeight;
+    private int _view3DUprightPlane, _view3DHeading;
+    private readonly List<(int Plane, float Layer)> _view3DBoxLayers = new();
+    private readonly List<string> _view3DBoxNames = new();
+
+    /// <summary>
+    /// The way the camera looks, in radians clockwise from north. It turns smoothly to each new heading.
+    /// </summary>
+    private float _view3DYaw;
+
+    private bool _view3DYawSet;
+
+    /// <summary>
+    /// The heading nearest the way the camera looks this frame: 0 north, 1 east, 2 south, 3 west
+    /// </summary>
+    private int _view3DQuarter;
+
+    /// <summary>
+    /// The 3D textures of each icon the 3D view has drawn, by its resource ID: null if it has none, or until they load
+    /// </summary>
+    private readonly Dictionary<int, Icon3DResource?> _icon3D = new();
+
+    /// <summary>
+    /// The map is being drawn through the 3D view's camera this frame
+    /// </summary>
+    public bool View3DActive { get; private set; }
+
+    /// <summary>
+    /// Pixels of the planes' render targets per pixel of an icon: 1, or the viewport's scale when the 3D view draws at
+    /// full resolution
+    /// </summary>
+    public int ViewScale { get; private set; } = 1;
+
+    /// <summary>
+    /// What's being drawn is scaled up this much, onto a plane at <see cref="ViewScale"/>
+    /// </summary>
+    private float _drawScale = 1f;
+
+    /// <summary>
+    /// The tiles whose visibility is worked out this frame, centred on the eye. The view in 2D, bigger in 3D.
+    /// </summary>
+    private ViewRange _tileViewRange;
+
+    private Vector2i _view3DEyeTile;
+
+    /// <summary>
+    /// The tiles with a box on them this frame
+    /// </summary>
+    private readonly HashSet<Vector2i> _view3DBoxTiles = new();
+
+    // This frame's camera, in map coordinates (tiles; x east, y north, z up)
+    private Box2 _camWorldAABB;
+    private Vector2 _camTarget;
+    private Vector2 _camForward, _camRight; // On the ground: the way it looks, and its right
+    private Vector3 _camPos;
+    private float _camSin, _camCos, _camDistance;
+
+    /// <summary>
+    /// The lowest plane above the player's mob whose plane master multiplies onto what's below it (the lighting plane).
+    /// Map atoms on it or above lie on the ground as light.
+    /// </summary>
+    private int _view3DLightingPlane = int.MaxValue;
+
+    /// <summary>
+    /// The 3D world plane is drawn just before this plane
+    /// </summary>
+    private int _world3DInsertBefore = int.MaxValue;
+
+    /// <summary>
+    /// Everything that stands up, drawn far to near
+    /// </summary>
+    private DreamPlane? _world3DPlane;
+
+    private readonly List<DrawVertexUV2DColor> _view3DVertices = new();
+    private Texture? _view3DBatchTexture;
+    private ShaderInstance? _view3DBatchShader;
+
+    // A quad's corners, reused
+    private readonly Vector2[] _quadMap = new Vector2[4];
+    private readonly Vector2[] _quadUV = new Vector2[4];
+    private readonly Vector3[] _quadWorld = new Vector3[4];
+    private readonly Vector2[] _quadFaceUV = new Vector2[4];
+    private readonly Vector2[] _quadProjected = new Vector2[4];
+
+    // A model face's corners, in the box's own coordinates, and the pixels of its texture there
+    private readonly Vector3[] _modelCorners = new Vector3[4];
+    private readonly Vector2[] _modelPixels = new Vector2[4];
+
+    /// <summary>
+    /// A texture to put on a face, as DrawPrimitives() draws it
+    /// </summary>
+    private readonly record struct FaceImage(Texture Source, Box2 UV, Vector2 Size) {
+        public FaceImage(Texture texture) : this(GetSourceTexture(texture, out var uv), uv, texture.Size) { }
+
+        /// <summary>
+        /// The texture coordinates of a point of the image, in pixels from its top-left
+        /// </summary>
+        public Vector2 UVAt(Vector2 pixel) {
+            return new Vector2(UV.Left + UV.Width * pixel.X / Size.X, UV.Top - UV.Height * pixel.Y / Size.Y);
+        }
+    }
+
+    private static readonly Comparison<RendererMetaData> World3DOrder = (a, b) => {
+        var val = b.Depth3D.CompareTo(a.Depth3D);
+        if (val != 0)
+            return val;
+
+        val = b.Lateral3D.CompareTo(a.Lateral3D);
+        return val != 0 ? val : a.CompareTo(b);
+    };
+
+    private void InitView3D() {
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3D, value => {
+            _view3DEnabled = value;
+            DirtyTileVisibility();
+        }, true);
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3DTilt, value => {
+            _view3DTilt = value;
+            DirtyTileVisibility();
+        }, true);
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3DDistance, value => {
+            _view3DDistance = value;
+            DirtyTileVisibility();
+        }, true);
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3DWallHeight, value => _view3DWallHeight = value, true);
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3DUprightPlane, value => _view3DUprightPlane = value, true);
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3DHeading, value => _view3DHeading = value, true);
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3DFollow, value => _view3DFollow = value, true);
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3DBoxes, ParseView3DBoxes, true);
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3DFullResolution, value => _view3DFullResolution = value, true);
+    }
+
+    private void ParseView3DBoxes(string rules) {
+        _view3DBoxLayers.Clear();
+        _view3DBoxNames.Clear();
+
+        foreach (var rule in rules.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+            var parts = rule.Split(':');
+            if (parts.Length == 2 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var plane) &&
+                float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var layer)) {
+                _view3DBoxLayers.Add((plane, layer));
+            } else {
+                _view3DBoxNames.Add(rule);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sets up this frame's camera, looking at the middle of the view
+    /// </summary>
+    /// <param name="eye">The player's mob, which the camera turns to follow if opendream.view3d_follow is on</param>
+    private void SetupView3D(Box2 worldAABB, Vector2i eyeTile, EntityUid eye) {
+        View3DActive = _view3DEnabled;
+        _view3DBoxTiles.Clear();
+        if (!View3DActive) {
+            _tileViewRange = _interfaceManager.View;
+            _view3DYawSet = false;
+            if (_world3DPlane != null) {
+                _world3DPlane.Dispose();
+                _world3DPlane = null;
+            }
+
+            return;
+        }
+
+        if (_view3DFollow && _spriteQuery.TryGetComponent(eye, out var eyeSprite) &&
+            eyeSprite.Icon.Appearance?.Direction is { } facing && HeadingOf(facing) is { } heading &&
+            heading != _view3DHeading) {
+            // Kept in the cvar, so the camera stays put when following stops
+            _configurationManager.SetCVar(OpenDreamCVars.View3DHeading, heading);
+        }
+
+        var targetYaw = (((_view3DHeading % 4) + 4) % 4) * MathF.PI / 2;
+        if (!_view3DYawSet) {
+            _view3DYaw = targetYaw;
+            _view3DYawSet = true;
+        } else {
+            var turn = WrapAngle(targetYaw - _view3DYaw);
+            var share = 1f - MathF.Exp(-View3DTurnRate * (float)_gameTiming.RealFrameTime.TotalSeconds);
+            _view3DYaw = MathF.Abs(turn) < 0.001f ? targetYaw : WrapAngle(_view3DYaw + turn * share);
+        }
+
+        _view3DQuarter = ((int)MathF.Round(_view3DYaw / (MathF.PI / 2)) % 4 + 4) % 4;
+
+        var tilt = MathHelper.DegreesToRadians(Math.Clamp(_view3DTilt, 0f, 75f));
+        _camSin = MathF.Sin(tilt);
+        _camCos = MathF.Cos(tilt);
+        _camDistance = Math.Max(2f, _view3DDistance);
+        _camForward = new Vector2(MathF.Sin(_view3DYaw), MathF.Cos(_view3DYaw));
+        _camRight = new Vector2(_camForward.Y, -_camForward.X);
+        _camWorldAABB = worldAABB;
+        _camTarget = worldAABB.Center;
+        var camGround = _camTarget - _camForward * (_camDistance * _camSin);
+        _camPos = new Vector3(camGround.X, camGround.Y, _camDistance * _camCos);
+        _view3DEyeTile = eyeTile;
+        _tileViewRange = View3DTileRange(worldAABB);
+    }
+
+    /// <summary>
+    /// The heading (0 north, 1 east, 2 south, 3 west) that looks the way a direction points, if it's a cardinal one
+    /// </summary>
+    private static int? HeadingOf(AtomDirection direction) {
+        return direction switch {
+            AtomDirection.North => 0,
+            AtomDirection.East => 1,
+            AtomDirection.South => 2,
+            AtomDirection.West => 3,
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// The same angle, between -π and π
+    /// </summary>
+    private static float WrapAngle(float angle) {
+        angle %= MathF.Tau;
+        if (angle > MathF.PI)
+            angle -= MathF.Tau;
+        else if (angle < -MathF.PI)
+            angle += MathF.Tau;
+
+        return angle;
+    }
+
+    /// <summary>
+    /// The tiles the camera can see: far more ahead of it than the 2D view, where the ground recedes. The same whichever
+    /// way the camera looks, so turning it doesn't redo the tile visibility every frame.
+    /// </summary>
+    private ViewRange View3DTileRange(Box2 worldAABB) {
+        var view = _interfaceManager.View;
+        float reach = Math.Max(view.CenterX, view.CenterY);
+        var half = worldAABB.Size / 2;
+
+        for (var i = 0; i < 4; i++) {
+            var corner = new Vector2((i & 1) == 0 ? -half.X : half.X, (i & 2) == 0 ? -half.Y : half.Y);
+            var ground = View3DGroundOffset(corner);
+            if (ground == null) { // Looking above the horizon
+                reach = View3DMaxRange;
+                break;
+            }
+
+            reach = Math.Max(reach, Math.Max(Math.Abs(ground.Value.X), Math.Abs(ground.Value.Y)));
+        }
+
+        // The tops of walls past the far edge still show
+        var range = Math.Clamp((int)MathF.Ceiling(reach) + 2, Math.Max(view.CenterX, view.CenterY), View3DMaxRange);
+        return new ViewRange(range * 2 + 1, range * 2 + 1);
+    }
+
+    /// <summary>
+    /// Where a point in the 3D world shows up, in the 2D view's map coordinates
+    /// </summary>
+    /// <param name="scale">How much bigger things are there than in the 2D view</param>
+    /// <returns>False if the point is behind the camera</returns>
+    private bool Project3D(Vector3 point, out Vector2 projected, out float scale) {
+        var d = point - _camPos;
+        var ahead = d.X * _camForward.X + d.Y * _camForward.Y;
+        var side = d.X * _camRight.X + d.Y * _camRight.Y;
+        var depth = ahead * _camSin - d.Z * _camCos;
+        if (depth < 0.05f) {
+            projected = default;
+            scale = 0;
+            return false;
+        }
+
+        scale = _camDistance / depth;
+        projected = _camTarget + new Vector2(side, ahead * _camCos + d.Z * _camSin) * scale;
+        return true;
+    }
+
+    /// <summary>
+    /// Where the line of sight through a point of the screen meets the ground, relative to what the camera looks at
+    /// </summary>
+    /// <param name="screenOffset">The point, in tiles from the middle of the view</param>
+    /// <returns>Tiles to the camera's right and ahead of it, or null if that line of sight never meets the ground</returns>
+    private Vector2? View3DGroundOffset(Vector2 screenOffset) {
+        var a = screenOffset.X / _camDistance;
+        var b = screenOffset.Y / _camDistance;
+        var direction = new Vector3(a, b * _camCos + _camSin, b * _camSin - _camCos); // Right, ahead, up
+        if (direction.Z > -0.01f)
+            return null;
+
+        var distance = -_camPos.Z / direction.Z;
+        return new Vector2(direction.X * distance, direction.Y * distance - _camDistance * _camSin);
+    }
+
+    /// <summary>
+    /// The point on the ground shown at a point of the view
+    /// </summary>
+    /// <param name="viewPosition">The point, in the 2D view's map coordinates</param>
+    /// <returns>Null if the 3D view is off, or the point shows no ground</returns>
+    public Vector2? View3DScreenToGround(Vector2 viewPosition) {
+        if (!View3DActive)
+            return null;
+
+        var ground = View3DGroundOffset(viewPosition - _camTarget);
+        return ground == null ? null : _camTarget + _camRight * ground.Value.X + _camForward * ground.Value.Y;
+    }
+
+    /// <summary>
+    /// The point of a sprite's 2D drawing that shows at a point of the view
+    /// </summary>
+    /// <param name="viewPosition">The point, in the 2D view's map coordinates</param>
+    public Vector2 View3DUnproject(RendererMetaData sprite, Vector2 viewPosition) {
+        if (!View3DActive || sprite.Kind3D == View3DKind.None)
+            return viewPosition;
+
+        // A hung card is near enough to facing the camera for working out where on it was clicked
+        if (sprite.Kind3D is View3DKind.Upright or View3DKind.Mounted) {
+            if (!Project3D(Foot3D(sprite), out var foot, out var scale))
+                return viewPosition;
+
+            return sprite.Anchor2D + (viewPosition - foot) / scale;
+        }
+
+        return View3DScreenToGround(viewPosition) ?? viewPosition;
+    }
+
+    /// <summary>
+    /// Finds the lighting plane, so the map atoms on it can be laid on the ground. It's above the player's mob, or the
+    /// mob wouldn't be lit: lower planes that multiply (vgstation13's space parallax) only darken what's under the map.
+    /// </summary>
+    private void FindView3DLightingPlane(EntityUid eye) {
+        _view3DLightingPlane = int.MaxValue;
+
+        var above = int.MinValue;
+        if (_spriteQuery.TryGetComponent(eye, out var eyeSprite) && eyeSprite.Icon.Appearance is { } eyeAppearance)
+            above = ResolvePlane(eyeAppearance.Plane);
+
+        foreach (var uid in _screenOverlaySystem.ScreenObjects) {
+            if (!_spriteQuery.TryGetComponent(uid, out var sprite))
+                continue;
+
+            var appearance = sprite.Icon.Appearance;
+            if (appearance == null || (appearance.AppearanceFlags & AppearanceFlags.PlaneMaster) == 0 ||
+                appearance.BlendMode != BlendMode.Multiply)
+                continue;
+
+            var plane = ResolvePlane(appearance.Plane);
+            if (plane > above)
+                _view3DLightingPlane = Math.Min(_view3DLightingPlane, plane);
+        }
+    }
+
+    /// <summary>
+    /// A plane with FLOAT_PLANE taken off, as it is for anything without a parent
+    /// </summary>
+    private static int ResolvePlane(int plane) {
+        return plane < -10000 ? plane + 32767 : plane;
+    }
+
+    /// <summary>
+    /// Decides how a map atom's sprites are drawn in 3D: the sprites from <paramref name="firstSprite"/> to the end of
+    /// the sprite list, the last being the atom's own.
+    /// </summary>
+    /// <param name="atomBase">The bottom-left corner of the atom's tile, in map coordinates</param>
+    /// <param name="tile">The atom's grid tile</param>
+    private void Classify3D(int firstSprite, Vector2 atomBase, Vector2i tile, bool isTurf, bool opaque) {
+        var count = _spriteContainer.Count;
+        if (!View3DActive || firstSprite >= count)
+            return;
+
+        var atom = _spriteContainer[count - 1];
+        Icon3DResource? model = null;
+        View3DKind kind;
+        if (atom.Plane >= _view3DLightingPlane)
+            kind = View3DKind.Light;
+        else if ((model = FindIcon3D(atom)) != null)
+            kind = View3DKind.Model;
+        else if (opaque || IsBox3D(atom))
+            kind = View3DKind.Block;
+        else if (isTurf || LiesFlat3D(atom.Plane, atom.Layer) || IsOnItsSide3D(atom.TransformToApply))
+            kind = View3DKind.Flat;
+        else
+            kind = View3DKind.Upright;
+
+        if (kind == View3DKind.Block)
+            _view3DBoxTiles.Add(tile);
+
+        // A card stands half a tile north of its sprite's bottom edge: on its tile's middle, unless its pixel offset
+        // moves it. Its overlays stand with it.
+        var iconWidth = atom.MainIcon?.DMI?.IconSize.X ?? IconSize;
+        var anchor = new Vector2(atom.Position.X + iconWidth / (2f * IconSize), atom.Position.Y);
+        var ground = kind == View3DKind.Upright ? anchor + new Vector2(0, 0.5f) : atomBase + new Vector2(0.5f);
+
+        for (var i = firstSprite; i < count; i++) {
+            var sprite = _spriteContainer[i];
+
+            sprite.Kind3D = kind;
+            sprite.AtomBase = atomBase;
+            sprite.AtomTile = tile;
+            sprite.Anchor2D = anchor;
+            sprite.Ground3D = ground;
+        }
+
+        if (model != null)
+            SetupModel3D(firstSprite, atom, model);
+    }
+
+    /// <summary>
+    /// A sprite's 3D textures, if it has any for its icon state
+    /// </summary>
+    private Icon3DResource? FindIcon3D(RendererMetaData sprite) {
+        var icon = sprite.MainIcon;
+        if (icon?.DMI is not { } dmi)
+            return null;
+
+        if (!_icon3D.TryGetValue(dmi.Id, out var icon3D)) {
+            // Asked for once per icon. It shows up as a box once they've loaded.
+            var iconId = dmi.Id;
+
+            _icon3D.Add(iconId, null);
+            _dreamResources.LookupIcon3DAsync(iconId, icon3DId => {
+                if (icon3DId != 0)
+                    _dreamResources.LoadResourceAsync<Icon3DResource>(icon3DId, loaded => _icon3D[iconId] = loaded);
+            });
+        }
+
+        return icon3D != null && icon3D.HasIconState(icon.IconState) ? icon3D : null;
+    }
+
+    /// <summary>
+    /// Works out a model's box from its 3D textures, and how its sprites go on it
+    /// </summary>
+    private void SetupModel3D(int firstSprite, RendererMetaData atom, Icon3DResource model) {
+        var state = atom.MainIcon!.IconState;
+        var pixels = (float)IconSize;
+        var size = model.IconSize;
+        var width = size.X / pixels;
+        var depth = Math.Min(width, size.Y / pixels);
+        var front = model.GetFace(state, Icon3DFace.Front)?.Opaque;
+        var right = (model.GetFace(state, Icon3DFace.Right) ?? model.GetFace(state, Icon3DFace.Side))?.Opaque;
+        var left = model.GetFace(state, Icon3DFace.Left)?.Opaque;
+        var back = model.GetFace(state, Icon3DFace.Back)?.Opaque;
+
+        // The top's opaque pixels are the footprint, else the front's are its width and a side's its depth
+        var footprint = new Box2(0, 0, width, depth);
+        if (model.GetFace(state, Icon3DFace.Top)?.Opaque is { } top) {
+            footprint = new Box2(top.Left / pixels, (size.Y - top.Bottom) / pixels, top.Right / pixels,
+                (size.Y - top.Top) / pixels);
+        } else {
+            if (front is { } frontPixels)
+                footprint = new Box2(frontPixels.Left / pixels, footprint.Bottom, frontPixels.Right / pixels, footprint.Top);
+
+            if (right is { } rightPixels)
+                footprint = new Box2(footprint.Left, rightPixels.Left / pixels, footprint.Right, rightPixels.Right / pixels);
+            else if (left is { } leftPixels)
+                footprint = new Box2(footprint.Left, (size.X - leftPixels.Right) / pixels, footprint.Right,
+                    (size.X - leftPixels.Left) / pixels);
+        }
+
+        // As tall as the front's tallest pixel, else a side's
+        var height = size.Y / pixels;
+        if ((front ?? right ?? left ?? back) is { } upright)
+            height = (size.Y - upright.Top) / pixels;
+
+        // An icon state drawn in one direction doesn't say which way it faces (vgstation13's machines are all left
+        // facing south, whichever wall they stand against), so it faces away from the wall behind it
+        var facing = atom.MainIcon.DMI?.Description.GetStateOrDefault(state)?.Directions.Count > 1
+            ? ModelFacingOf(atom.MainIcon.Direction)
+            : FaceAwayFromWalls3D(atom.AtomTile);
+        var pivot = new Vector2(width / 2, depth / 2);
+        var origin = atom.Position;
+        var center = ModelToGround(origin, pivot, facing, footprint.Center);
+
+        for (var i = firstSprite; i < _spriteContainer.Count; i++) {
+            var sprite = _spriteContainer[i];
+            var isBase = sprite == atom;
+
+            sprite.Model3D = model;
+            sprite.ModelBase = isBase;
+            sprite.SpriteIcon3D = isBase ? model : FindIcon3D(sprite);
+            sprite.SpriteIconState3D = sprite.MainIcon?.IconState;
+            sprite.ModelOrigin = origin;
+            sprite.ModelFootprint = footprint;
+            sprite.ModelHeight = height;
+            sprite.ModelPivot = pivot;
+            sprite.ModelFacing = facing;
+            sprite.Ground3D = center;
+
+            // Its 2D sprites are seen from in front, whichever way the box faces
+            sprite.Heading3D = facing;
+        }
+    }
+
+    /// <summary>
+    /// The way a model's front faces for a dir, in quarter turns clockwise from south (0 south, 1 west, 2 north, 3 east).
+    /// Also the heading of a camera looking straight at it. Diagonals face east or west, as BYOND draws them.
+    /// </summary>
+    private static int ModelFacingOf(AtomDirection direction) {
+        if ((direction & AtomDirection.East) != 0)
+            return 3;
+        if ((direction & AtomDirection.West) != 0)
+            return 1;
+
+        return direction == AtomDirection.North ? 2 : 0;
+    }
+
+    private static readonly int[] FacingPreference = [0, 2, 1, 3]; // South, north, west, east
+
+    /// <summary>
+    /// The way a model on this tile faces if its dir doesn't say, as <see cref="ModelFacingOf"/>: away from a wall behind
+    /// it, else towards open floor, south first
+    /// </summary>
+    private int FaceAwayFromWalls3D(Vector2i tile) {
+        foreach (var facing in FacingPreference) {
+            var ahead = FacingStep(facing);
+            if (!IsOpaqueTile3D(tile + ahead) && IsOpaqueTile3D(tile - ahead))
+                return facing;
+        }
+
+        foreach (var facing in FacingPreference) {
+            if (!IsOpaqueTile3D(tile + FacingStep(facing)))
+                return facing;
+        }
+
+        return 0;
+
+        static Vector2i FacingStep(int facing) => facing switch {
+            0 => new Vector2i(0, -1),
+            1 => new Vector2i(-1, 0),
+            2 => new Vector2i(0, 1),
+            _ => new Vector2i(1, 0)
+        };
+    }
+
+    /// <summary>
+    /// Where a point of a model's box is on the ground, in map coordinates
+    /// </summary>
+    /// <param name="origin">The bottom-left corner of the model's 2D drawing</param>
+    /// <param name="pivot">The point it turns about, in the box's own coordinates</param>
+    /// <param name="facing">Quarter turns clockwise from facing south</param>
+    /// <param name="point">The point, in the box's own coordinates: tiles to the right and back from the front-left</param>
+    private static Vector2 ModelToGround(Vector2 origin, Vector2 pivot, int facing, Vector2 point) {
+        return origin + pivot + TurnClockwise(point - pivot, facing);
+    }
+
+    private static Vector2 ModelToGround(RendererMetaData sprite, Vector2 point) {
+        return ModelToGround(sprite.ModelOrigin, sprite.ModelPivot, sprite.ModelFacing, point);
+    }
+
+    /// <summary>
+    /// Turns a direction on the ground clockwise as seen from above, a quarter turn at a time
+    /// </summary>
+    private static Vector2 TurnClockwise(Vector2 direction, int quarterTurns) {
+        for (var i = 0; i < quarterTurns; i++)
+            direction = new Vector2(direction.Y, -direction.X);
+
+        return direction;
+    }
+
+    /// <summary>
+    /// The heading (0 north, 1 east, 2 south, 3 west) nearest a direction on the ground
+    /// </summary>
+    private static int HeadingOf(Vector2 direction) {
+        if (MathF.Abs(direction.X) > MathF.Abs(direction.Y))
+            return direction.X > 0 ? 1 : 3;
+
+        return direction.Y >= 0 ? 0 : 2;
+    }
+
+    /// <summary>
+    /// Finishes classifying the map's sprites once all of them are known, before they're sorted: lighting goes onto
+    /// the boxes on its tile, cards that meet a box hang on it, and everything gets its distance from the camera.
+    /// </summary>
+    private void Resolve3D() {
+        if (!View3DActive)
+            return;
+
+        foreach (var sprite in _spriteContainer) {
+            switch (sprite.Kind3D) {
+                case View3DKind.None:
+                    continue;
+                case View3DKind.Light:
+                    sprite.Kind3D = _view3DBoxTiles.Contains(sprite.AtomTile) ? View3DKind.BlockLight : View3DKind.Flat;
+                    break;
+                case View3DKind.Upright:
+                    // A card shows the side of it the camera sees; hung on a wall, the side that faces out of the wall
+                    MountOnBox3D(sprite);
+                    sprite.Heading3D = sprite.Kind3D == View3DKind.Mounted ? HeadingOf(-sprite.MountNormal) : _view3DQuarter;
+                    break;
+            }
+
+            sprite.Depth3D = Vector2.Dot(sprite.Ground3D, _camForward);
+            sprite.Lateral3D = MathF.Abs(Vector2.Dot(sprite.Ground3D - _camTarget, _camRight));
+
+            if (sprite.Heading3D != 0 && sprite.KeepTogetherGroup != null) {
+                foreach (var member in sprite.KeepTogetherGroup)
+                    member.Heading3D = sprite.Heading3D;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Hangs a card on the side of a box if it stands in that box: pixel offset onto the wall next to it (an APC, a
+    /// fire alarm), or on a wall's own tile (a sign), where it goes on the side facing the camera
+    /// </summary>
+    private void MountOnBox3D(RendererMetaData sprite) {
+        var ground = sprite.Ground3D;
+        var corner = sprite.AtomBase;
+        var into = ground - corner;
+        var step = new Vector2i(
+            into.X > 1 + View3DMountDepth ? 1 : into.X < -View3DMountDepth ? -1 : 0,
+            into.Y > 1 + View3DMountDepth ? 1 : into.Y < -View3DMountDepth ? -1 : 0);
+
+        Vector2 normal; // Out of the box's side, towards where the card hangs
+        if (step != Vector2i.Zero) {
+            if (!_view3DBoxTiles.Contains(sprite.AtomTile + step))
+                return;
+
+            // Hang it on the side it went in through the most
+            var overX = step.X > 0 ? into.X - 1 : -into.X;
+            var overY = step.Y > 0 ? into.Y - 1 : -into.Y;
+            if (step.X != 0 && (step.Y == 0 || overX >= overY)) {
+                normal = new Vector2(-step.X, 0);
+                ground.X = step.X > 0 ? corner.X + 1 - View3DMountGap : corner.X + View3DMountGap;
+            } else {
+                normal = new Vector2(0, -step.Y);
+                ground.Y = step.Y > 0 ? corner.Y + 1 - View3DMountGap : corner.Y + View3DMountGap;
+            }
+        } else if (IsOpaqueTile3D(sprite.AtomTile)) {
+            // On a wall's own tile: on the side its dir points out of (a camera, a sign), so it stays put as the
+            // camera turns, else on the side facing the camera
+            var outward = sprite.MainIcon?.Direction switch {
+                AtomDirection.North => new Vector2i(0, 1),
+                AtomDirection.South => new Vector2i(0, -1),
+                AtomDirection.East => new Vector2i(1, 0),
+                AtomDirection.West => new Vector2i(-1, 0),
+                _ => Vector2i.Zero
+            };
+
+            if (outward != Vector2i.Zero && !IsOpaqueTile3D(sprite.AtomTile + outward) &&
+                !_view3DBoxTiles.Contains(sprite.AtomTile + outward)) {
+                normal = outward;
+                if (outward.X != 0)
+                    ground.X = outward.X > 0 ? corner.X + 1 + View3DMountGap : corner.X - View3DMountGap;
+                else
+                    ground.Y = outward.Y > 0 ? corner.Y + 1 + View3DMountGap : corner.Y - View3DMountGap;
+            } else if (MathF.Abs(_camForward.X) > MathF.Abs(_camForward.Y)) {
+                normal = new Vector2(-MathF.Sign(_camForward.X), 0);
+                ground.X = _camForward.X > 0 ? corner.X - View3DMountGap : corner.X + 1 + View3DMountGap;
+            } else {
+                normal = new Vector2(0, -MathF.Sign(_camForward.Y));
+                ground.Y = _camForward.Y > 0 ? corner.Y - View3DMountGap : corner.Y + 1 + View3DMountGap;
+            }
+        } else {
+            return;
+        }
+
+        sprite.Kind3D = View3DKind.Mounted;
+        sprite.Ground3D = ground;
+        sprite.MountNormal = normal;
+    }
+
+    /// <summary>
+    /// Whether opendream.view3d_boxes makes this see-through atom a box
+    /// </summary>
+    private bool IsBox3D(RendererMetaData atom) {
+        foreach (var (plane, layer) in _view3DBoxLayers) {
+            if (atom.Plane == plane && MathF.Abs(atom.Layer - layer) < 0.0001f)
+                return true;
+        }
+
+        if (_view3DBoxNames.Count == 0 || atom.MainIcon?.Appearance?.Name is not { } name)
+            return false;
+
+        foreach (var part in _view3DBoxNames) {
+            if (name.Contains(part, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a movable on this plane and layer lies on the ground, rather than standing up
+    /// </summary>
+    private bool LiesFlat3D(int plane, float layer) {
+        if (plane == 0)
+            return layer < 3; // Below OBJ_LAYER
+
+        return plane < _view3DUprightPlane;
+    }
+
+    /// <summary>
+    /// Whether an atom's transform turns it nearer a quarter turn than upright or upside down. Games lay mobs down
+    /// that way, so in 3D it lies on the ground instead of standing up sideways.
+    /// </summary>
+    private static bool IsOnItsSide3D(Matrix3x2 transform) {
+        return MathF.Abs(transform.M12) > MathF.Abs(transform.M11);
+    }
+
+    private bool IsOpaqueTile3D(Vector2i tile) {
+        if (_tileInfo == null)
+            return false;
+
+        var index = tile - _view3DEyeTile + _tileViewRange.Center + Vector2i.One;
+        if (index.X < 0 || index.Y < 0 || index.X >= _tileInfo.GetLength(0) || index.Y >= _tileInfo.GetLength(1))
+            return false;
+
+        return _tileInfo[index.X, index.Y]?.Opaque ?? false;
+    }
+
+    /// <summary>
+    /// Readies the 3D world plane for this frame, and works out where it goes among the planes
+    /// </summary>
+    /// <param name="size">The planes' render target size</param>
+    private void PrepareWorld3DPlane(Vector2i size) {
+        if (_world3DPlane == null) {
+            _world3DPlane = new(_clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8Srgb), name: "3D World"));
+        } else {
+            if (_world3DPlane.RenderTarget.Size != size)
+                _world3DPlane.SetMainRenderTarget(_clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8Srgb), name: "3D World"));
+
+            _world3DPlane.Clear();
+        }
+
+        if (_view3DLightingPlane != int.MaxValue) {
+            _world3DInsertBefore = _view3DLightingPlane;
+            return;
+        }
+
+        // No lighting plane: just above the highest plane anything stands up on
+        var highest = int.MinValue;
+        foreach (var sprite in _spriteContainer) {
+            if (sprite.Sort3D)
+                highest = Math.Max(highest, sprite.Plane);
+        }
+
+        _world3DInsertBefore = highest == int.MinValue ? int.MaxValue : highest + 1;
+    }
+
+    /// <summary>
+    /// Whether this sprite goes on the 3D world plane instead of its own
+    /// </summary>
+    private bool OnWorld3DPlane(RendererMetaData sprite) {
+        return View3DActive && sprite.Sort3D && sprite.Plane < _world3DInsertBefore;
+    }
+
+    private void SortWorld3DPlane() {
+        _world3DPlane?.Sprites.Sort(World3DOrder);
+    }
+
+    private void DrawWorld3DPlane(DrawingHandleWorld handle, Box2 worldAABB, IRenderTexture target, bool skipShadowMasked) {
+        var plane = _world3DPlane!;
+
+        plane.Draw(this, handle, worldAABB, skipShadowMasked);
+        handle.UseShader(null);
+        handle.SetTransform(CreateRenderTargetFlipMatrix(target.Size, Vector2.Zero));
+        handle.DrawTextureRect(plane.RenderTarget.Texture, Box2.FromTwoPoints(Vector2.Zero, target.Size));
+    }
+
+    /// <summary>
+    /// Starts drawing a plane's sprites onto its render target, which may be bigger than one pixel per icon pixel
+    /// </summary>
+    /// <returns>The size to draw the sprites as, in icon pixels</returns>
+    public Vector2i BeginPlaneDraw(Vector2i renderTargetSize) {
+        _drawScale = ViewScale;
+        return renderTargetSize / ViewScale;
+    }
+
+    public void EndPlaneDraw(DrawingHandleWorld handle) {
+        FlushView3D(handle);
+        _drawScale = 1f;
+    }
+
+    /// <summary>
+    /// Draws a sprite's quad onto the current render target, through the 3D view's camera if the sprite is in it
+    /// </summary>
+    /// <param name="size">The quad's size, in icon pixels</param>
+    /// <param name="drawMatrix">Places the quad in 2D, see <see cref="CalculateDrawingMatrix"/></param>
+    /// <param name="renderTargetSize">The render target's size, in icon pixels</param>
+    /// <param name="project3D">Drawn onto a plane, rather than a render_target or KEEP_TOGETHER group</param>
+    public void DrawSpriteQuad(DrawingHandleWorld handle, Texture texture, Vector2 size, Matrix3x2 drawMatrix, Color color,
+        RendererMetaData sprite, Vector2i renderTargetSize, ShaderInstance? shader, bool project3D) {
+        project3D &= View3DActive && sprite.Kind3D != View3DKind.None;
+        if (project3D && sprite.Kind3D != View3DKind.Upright) {
+            QueueProjectedQuad(handle, texture, size, drawMatrix, color, sprite, renderTargetSize, shader);
+            return;
+        }
+
+        FlushView3D(handle);
+        if (project3D)
+            drawMatrix *= UprightTransform(sprite, renderTargetSize);
+        if (_drawScale != 1f)
+            drawMatrix *= Matrix3x2.CreateScale(_drawScale);
+
+        handle.UseShader(shader);
+        handle.SetTransform(drawMatrix);
+        handle.DrawTextureRect(texture, Box2.FromDimensions(Vector2.Zero, size), color);
+    }
+
+    /// <summary>
+    /// Scales a matrix that draws in icon pixels to draw onto the current render target
+    /// </summary>
+    public Matrix3x2 ScaleToTarget(Matrix3x2 matrix) {
+        return _drawScale == 1f ? matrix : matrix * Matrix3x2.CreateScale(_drawScale);
+    }
+
+    /// <summary>
+    /// Moves render target pixels of a sprite's 2D drawing to where they show in 3D, as if the sprite stood up.
+    /// Exact for upright sprites, since a card facing the camera is all the same distance from it.
+    /// </summary>
+    public Matrix3x2 UprightTransform(RendererMetaData sprite, Vector2i renderTargetSize) {
+        if (!Project3D(Foot3D(sprite), out var foot, out var scale))
+            return Matrix3x2.CreateScale(0);
+
+        var from = MapToRenderTarget(sprite.Anchor2D, renderTargetSize);
+        var to = MapToRenderTarget(foot, renderTargetSize);
+        return new Matrix3x2(scale, 0, 0, scale, to.X - scale * from.X, to.Y - scale * from.Y);
+    }
+
+    /// <summary>
+    /// Where a card's feet are in the 3D world
+    /// </summary>
+    private static Vector3 Foot3D(RendererMetaData sprite) {
+        return new Vector3(sprite.Ground3D, 0f);
+    }
+
+    private Vector2 MapToRenderTarget(Vector2 map, Vector2i renderTargetSize) {
+        return new Vector2((map.X - _camWorldAABB.Left) * IconSize,
+            renderTargetSize.Y - (map.Y - _camWorldAABB.Bottom) * IconSize);
+    }
+
+    private Vector2 RenderTargetToMap(Vector2 pixel, Vector2i renderTargetSize) {
+        return new Vector2(pixel.X / IconSize + _camWorldAABB.Left,
+            (renderTargetSize.Y - pixel.Y) / IconSize + _camWorldAABB.Bottom);
+    }
+
+    /// <summary>
+    /// Queues a quad that isn't a card, each corner put through the camera: lying flat, hung on a box, or a box
+    /// </summary>
+    private void QueueProjectedQuad(DrawingHandleWorld handle, Texture texture, Vector2 size, Matrix3x2 drawMatrix,
+        Color color, RendererMetaData sprite, Vector2i renderTargetSize, ShaderInstance? shader) {
+        var source = GetSourceTexture(texture, out var uv);
+
+        // Corners in the order Clyde gives a texture rect its texture coordinates
+        _quadMap[0] = RenderTargetToMap(Vector2.Transform(Vector2.Zero, drawMatrix), renderTargetSize);
+        _quadMap[1] = RenderTargetToMap(Vector2.Transform(new Vector2(size.X, 0), drawMatrix), renderTargetSize);
+        _quadMap[2] = RenderTargetToMap(Vector2.Transform(size, drawMatrix), renderTargetSize);
+        _quadMap[3] = RenderTargetToMap(Vector2.Transform(new Vector2(0, size.Y), drawMatrix), renderTargetSize);
+        _quadUV[0] = uv.BottomLeft;
+        _quadUV[1] = uv.BottomRight;
+        _quadUV[2] = uv.TopRight;
+        _quadUV[3] = uv.TopLeft;
+
+        if (sprite.Kind3D == View3DKind.Flat) {
+            for (var i = 0; i < 4; i++)
+                _quadWorld[i] = new Vector3(_quadMap[i], 0);
+
+            QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+            return;
+        }
+
+        if (sprite.Kind3D == View3DKind.Model) {
+            QueueModel3D(handle, source, uv, size, color, sprite, renderTargetSize, shader);
+            return;
+        }
+
+        if (sprite.Kind3D == View3DKind.Mounted) {
+            // Flat against the side, upright, read left to right by someone facing that side
+            var normal = sprite.MountNormal;
+            var ground = sprite.Ground3D;
+            if (Vector2.Dot(new Vector2(_camPos.X, _camPos.Y) - ground, normal) <= 0)
+                return; // The camera's behind the side it hangs on
+
+            var along = new Vector2(-normal.Y, normal.X);
+            for (var i = 0; i < 4; i++) {
+                var offset = _quadMap[i] - sprite.Anchor2D;
+                _quadWorld[i] = new Vector3(ground + along * offset.X, offset.Y);
+            }
+
+            QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+            return;
+        }
+
+        var corner = sprite.AtomBase;
+        var tile = sprite.AtomTile;
+        var height = _view3DWallHeight;
+        var light = sprite.Kind3D == View3DKind.BlockLight;
+
+        // The sides the camera sees, unless another box covers them. Each side's sprite reads left to right to someone
+        // facing it.
+        if (_camPos.X < corner.X && !_view3DBoxTiles.Contains(tile + new Vector2i(-1, 0))) { // West
+            if (light) {
+                QueueLightFace(handle, source, shader, color, renderTargetSize, uv, height, edgeAxis: 0, takeMax: false,
+                    p => new Vector3(corner.X, p.Y, 0));
+            } else {
+                for (var i = 0; i < 4; i++) {
+                    var offset = _quadMap[i] - corner;
+                    _quadWorld[i] = new Vector3(corner.X, corner.Y + 1 - offset.X, offset.Y * height);
+                }
+
+                QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+            }
+        }
+
+        if (_camPos.X > corner.X + 1 && !_view3DBoxTiles.Contains(tile + new Vector2i(1, 0))) { // East
+            if (light) {
+                QueueLightFace(handle, source, shader, color, renderTargetSize, uv, height, edgeAxis: 0, takeMax: true,
+                    p => new Vector3(corner.X + 1, p.Y, 0));
+            } else {
+                for (var i = 0; i < 4; i++) {
+                    var offset = _quadMap[i] - corner;
+                    _quadWorld[i] = new Vector3(corner.X + 1, corner.Y + offset.X, offset.Y * height);
+                }
+
+                QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+            }
+        }
+
+        if (_camPos.Y < corner.Y && !_view3DBoxTiles.Contains(tile + new Vector2i(0, -1))) { // South
+            if (light) {
+                QueueLightFace(handle, source, shader, color, renderTargetSize, uv, height, edgeAxis: 1, takeMax: false,
+                    p => new Vector3(p.X, corner.Y, 0));
+            } else {
+                for (var i = 0; i < 4; i++) {
+                    var offset = _quadMap[i] - corner;
+                    _quadWorld[i] = new Vector3(corner.X + offset.X, corner.Y, offset.Y * height);
+                }
+
+                QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+            }
+        }
+
+        if (_camPos.Y > corner.Y + 1 && !_view3DBoxTiles.Contains(tile + new Vector2i(0, 1))) { // North
+            if (light) {
+                QueueLightFace(handle, source, shader, color, renderTargetSize, uv, height, edgeAxis: 1, takeMax: true,
+                    p => new Vector3(p.X, corner.Y + 1, 0));
+            } else {
+                for (var i = 0; i < 4; i++) {
+                    var offset = _quadMap[i] - corner;
+                    _quadWorld[i] = new Vector3(corner.X + 1 - offset.X, corner.Y + 1, offset.Y * height);
+                }
+
+                QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+            }
+        }
+
+        // Top
+        for (var i = 0; i < 4; i++)
+            _quadWorld[i] = new Vector3(_quadMap[i], height);
+
+        QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+    }
+
+    /// <summary>
+    /// Queues a sprite of a model. Each face of the box that its 3D textures have, and that the camera sees, gets that
+    /// face's texture. Without a front, its 2D sprite goes on the front instead. The box's own sprite fills in the faces
+    /// its 3D textures lack with the edges of its front.
+    /// </summary>
+    /// <param name="size">The 2D sprite's size, in icon pixels</param>
+    /// <remarks>
+    /// Each texture is as seen from straight in front of its face, upright, at one pixel per pixel of the map's icons.
+    /// The box's own coordinates are tiles right and back from its front-left corner, as seen from in front of it.
+    /// </remarks>
+    private void QueueModel3D(DrawingHandleWorld handle, Texture source, Box2 uv, Vector2 size, Color color,
+        RendererMetaData sprite, Vector2i renderTargetSize, ShaderInstance? shader) {
+        var box = sprite.ModelFootprint;
+        float x0 = box.Left, x1 = box.Right, y0 = box.Bottom, y1 = box.Top, height = sprite.ModelHeight;
+        float pixels = IconSize;
+        var icon3D = sprite.SpriteIcon3D;
+        var state = sprite.SpriteIconState3D;
+        var time = _gameTiming.CurTime;
+        var front = icon3D?.GetFace(state, Icon3DFace.Front);
+        FaceImage? frontImage = front != null ? new FaceImage(front.GetFrame(time)) : null;
+
+        if (SeesModelSide(sprite, new Vector2((x0 + x1) / 2, y0), new Vector2(0, -1))) {
+            if (frontImage is { } image) {
+                float bottom = image.Size.Y, top = bottom - height * pixels;
+
+                SetModelCorner(0, x0, y0, 0, x0 * pixels, bottom);
+                SetModelCorner(1, x1, y0, 0, x1 * pixels, bottom);
+                SetModelCorner(2, x1, y0, height, x1 * pixels, top);
+                SetModelCorner(3, x0, y0, height, x0 * pixels, top);
+                QueueModelFace(handle, sprite, image, color, shader, renderTargetSize);
+            } else if (icon3D == null || sprite.ModelBase) {
+                // Its 2D sprite, where it would be drawn in 2D, on the front
+                for (var i = 0; i < 4; i++) {
+                    var offset = _quadMap[i] - sprite.ModelOrigin;
+
+                    _quadWorld[i] = new Vector3(ModelToGround(sprite, new Vector2(offset.X, y0)), offset.Y);
+                }
+
+                QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+            }
+        }
+
+        if (icon3D == null) // A 2D overlay only goes on the front
+            return;
+
+        FaceImage? fill = sprite.ModelBase ? frontImage ?? new FaceImage(source, uv, size) : null;
+
+        if (SeesModelSide(sprite, new Vector2(x1, (y0 + y1) / 2), new Vector2(1, 0))) { // Right
+            if ((icon3D.GetFace(state, Icon3DFace.Right) ?? icon3D.GetFace(state, Icon3DFace.Side)) is { } right) {
+                var image = new FaceImage(right.GetFrame(time));
+                float bottom = image.Size.Y, top = bottom - height * pixels;
+
+                SetModelCorner(0, x1, y0, 0, y0 * pixels, bottom);
+                SetModelCorner(1, x1, y1, 0, y1 * pixels, bottom);
+                SetModelCorner(2, x1, y1, height, y1 * pixels, top);
+                SetModelCorner(3, x1, y0, height, y0 * pixels, top);
+                QueueModelFace(handle, sprite, image, color, shader, renderTargetSize);
+            } else if (fill is { } image) {
+                QueueModelFill(handle, sprite, image, x1, y0, x1, y1, x1 * pixels - 0.5f, color, shader, renderTargetSize);
+            }
+        }
+
+        if (SeesModelSide(sprite, new Vector2(x0, (y0 + y1) / 2), new Vector2(-1, 0))) { // Left
+            if (icon3D.GetFace(state, Icon3DFace.Left) is { } left) {
+                var image = new FaceImage(left.GetFrame(time));
+                float bottom = image.Size.Y, top = bottom - height * pixels, width = image.Size.X;
+
+                SetModelCorner(0, x0, y1, 0, width - y1 * pixels, bottom);
+                SetModelCorner(1, x0, y0, 0, width - y0 * pixels, bottom);
+                SetModelCorner(2, x0, y0, height, width - y0 * pixels, top);
+                SetModelCorner(3, x0, y1, height, width - y1 * pixels, top);
+                QueueModelFace(handle, sprite, image, color, shader, renderTargetSize);
+            } else if (icon3D.GetFace(state, Icon3DFace.Side) is { } side) { // The right side, mirrored
+                var image = new FaceImage(side.GetFrame(time));
+                float bottom = image.Size.Y, top = bottom - height * pixels;
+
+                SetModelCorner(0, x0, y1, 0, y1 * pixels, bottom);
+                SetModelCorner(1, x0, y0, 0, y0 * pixels, bottom);
+                SetModelCorner(2, x0, y0, height, y0 * pixels, top);
+                SetModelCorner(3, x0, y1, height, y1 * pixels, top);
+                QueueModelFace(handle, sprite, image, color, shader, renderTargetSize);
+            } else if (fill is { } image) {
+                QueueModelFill(handle, sprite, image, x0, y1, x0, y0, x0 * pixels + 0.5f, color, shader, renderTargetSize);
+            }
+        }
+
+        if (SeesModelSide(sprite, new Vector2((x0 + x1) / 2, y1), new Vector2(0, 1))) { // Back
+            if ((icon3D.GetFace(state, Icon3DFace.Back) ?? icon3D.GetFace(state, Icon3DFace.Side)) is { } back) {
+                var image = new FaceImage(back.GetFrame(time));
+                float bottom = image.Size.Y, top = bottom - height * pixels, width = image.Size.X;
+
+                SetModelCorner(0, x1, y1, 0, width - x1 * pixels, bottom);
+                SetModelCorner(1, x0, y1, 0, width - x0 * pixels, bottom);
+                SetModelCorner(2, x0, y1, height, width - x0 * pixels, top);
+                SetModelCorner(3, x1, y1, height, width - x1 * pixels, top);
+                QueueModelFace(handle, sprite, image, color, shader, renderTargetSize);
+            } else if (fill is { } image) {
+                QueueModelFill(handle, sprite, image, x1, y1, x0, y1, x0 * pixels + 0.5f, color, shader, renderTargetSize);
+            }
+        }
+
+        if (_camPos.Z > height) { // Top
+            if (icon3D.GetFace(state, Icon3DFace.Top) is { } topFace) {
+                var image = new FaceImage(topFace.GetFrame(time));
+                var bottom = image.Size.Y;
+
+                SetModelCorner(0, x0, y0, height, x0 * pixels, bottom - y0 * pixels);
+                SetModelCorner(1, x1, y0, height, x1 * pixels, bottom - y0 * pixels);
+                SetModelCorner(2, x1, y1, height, x1 * pixels, bottom - y1 * pixels);
+                SetModelCorner(3, x0, y1, height, x0 * pixels, bottom - y1 * pixels);
+                QueueModelFace(handle, sprite, image, color, shader, renderTargetSize);
+            } else if (fill is { } image) {
+                // The front's top row, carried back over the top
+                var row = Math.Clamp(image.Size.Y - height * pixels + 0.5f, 0.5f, image.Size.Y - 0.5f);
+
+                SetModelCorner(0, x0, y0, height, x0 * pixels, row);
+                SetModelCorner(1, x1, y0, height, x1 * pixels, row);
+                SetModelCorner(2, x1, y1, height, x1 * pixels, row);
+                SetModelCorner(3, x0, y1, height, x0 * pixels, row);
+                QueueModelFace(handle, sprite, image, color, shader, renderTargetSize);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Fills a side of a model's box with one column of its front, carried across it
+    /// </summary>
+    /// <param name="column">The column of the front, in pixels from its left</param>
+    private void QueueModelFill(DrawingHandleWorld handle, RendererMetaData sprite, FaceImage image, float leftX, float leftY,
+        float rightX, float rightY, float column, Color color, ShaderInstance? shader, Vector2i renderTargetSize) {
+        var height = sprite.ModelHeight;
+        float bottom = image.Size.Y, top = bottom - height * IconSize;
+
+        SetModelCorner(0, leftX, leftY, 0, column, bottom);
+        SetModelCorner(1, rightX, rightY, 0, column, bottom);
+        SetModelCorner(2, rightX, rightY, height, column, top);
+        SetModelCorner(3, leftX, leftY, height, column, top);
+        QueueModelFace(handle, sprite, image, color, shader, renderTargetSize);
+    }
+
+    private void SetModelCorner(int corner, float x, float y, float z, float pixelX, float pixelY) {
+        _modelCorners[corner] = new Vector3(x, y, z);
+        _modelPixels[corner] = new Vector2(pixelX, pixelY);
+    }
+
+    /// <summary>
+    /// Queues the model face set up with <see cref="SetModelCorner"/>
+    /// </summary>
+    private void QueueModelFace(DrawingHandleWorld handle, RendererMetaData sprite, FaceImage image, Color color,
+        ShaderInstance? shader, Vector2i renderTargetSize) {
+        for (var i = 0; i < 4; i++) {
+            var corner = _modelCorners[i];
+
+            _quadWorld[i] = new Vector3(ModelToGround(sprite, new Vector2(corner.X, corner.Y)), corner.Z);
+            _quadFaceUV[i] = image.UVAt(_modelPixels[i]);
+        }
+
+        QueueQuad3D(handle, image.Source, shader, color, _quadWorld, _quadFaceUV, renderTargetSize);
+    }
+
+    /// <summary>
+    /// Whether the camera is outside a side of a model's box, so it sees it
+    /// </summary>
+    /// <param name="point">A point on the side, in the box's own coordinates</param>
+    /// <param name="outward">Out of the side, in the box's own coordinates</param>
+    private bool SeesModelSide(RendererMetaData sprite, Vector2 point, Vector2 outward) {
+        var ground = ModelToGround(sprite, point);
+        var normal = TurnClockwise(outward, sprite.ModelFacing);
+
+        return Vector2.Dot(new Vector2(_camPos.X, _camPos.Y) - ground, normal) > 0;
+    }
+
+    /// <summary>
+    /// Lights one side of a box with the edge of its tile's lighting sprite nearest that side, the same from the
+    /// ground to the top
+    /// </summary>
+    /// <param name="edgeAxis">0 for an east or west side, 1 for a north or south side</param>
+    /// <param name="takeMax">The side is on the east or north, rather than the west or south</param>
+    /// <param name="onGround">Where a corner of the sprite's quad meets the side, on the ground</param>
+    private void QueueLightFace(DrawingHandleWorld handle, Texture source, ShaderInstance? shader, Color color,
+        Vector2i renderTargetSize, Box2 uv, float height, int edgeAxis, bool takeMax, Func<Vector2, Vector3> onGround) {
+        // The two corners on that edge
+        int first = -1, second = -1;
+        for (var i = 0; i < 4; i++) {
+            if (first == -1 || IsFurther(_quadMap[i], _quadMap[first])) {
+                second = first;
+                first = i;
+            } else if (second == -1 || IsFurther(_quadMap[i], _quadMap[second])) {
+                second = i;
+            }
+        }
+
+        // Half a texel in from the edge, so it doesn't pick up the next icon in the atlas
+        var uvCenter = uv.Center;
+        var inset = 1f / Math.Max(1f, MathF.Max(uv.Width * source.Width, uv.Height * source.Height));
+        var firstUV = Vector2.Lerp(_quadUV[first], uvCenter, inset);
+        var secondUV = Vector2.Lerp(_quadUV[second], uvCenter, inset);
+        var firstGround = onGround(_quadMap[first]);
+        var secondGround = onGround(_quadMap[second]);
+        var up = new Vector3(0, 0, height);
+
+        _quadWorld[0] = firstGround;
+        _quadWorld[1] = secondGround;
+        _quadWorld[2] = secondGround + up;
+        _quadWorld[3] = firstGround + up;
+        _quadFaceUV[0] = firstUV;
+        _quadFaceUV[1] = secondUV;
+        _quadFaceUV[2] = secondUV;
+        _quadFaceUV[3] = firstUV;
+        QueueQuad3D(handle, source, shader, color, _quadWorld, _quadFaceUV, renderTargetSize);
+        return;
+
+        bool IsFurther(Vector2 a, Vector2 b) {
+            var valueA = edgeAxis == 0 ? a.X : a.Y;
+            var valueB = edgeAxis == 0 ? b.X : b.Y;
+            return takeMax ? valueA > valueB : valueA < valueB;
+        }
+    }
+
+    /// <summary>
+    /// Queues a quad with corners in the 3D world, to be drawn with the others that share its texture and shader
+    /// </summary>
+    private void QueueQuad3D(DrawingHandleWorld handle, Texture source, ShaderInstance? shader, Color color,
+        Vector3[] corners, Vector2[] uvs, Vector2i renderTargetSize) {
+        var projected = _quadProjected;
+        for (var i = 0; i < 4; i++) {
+            if (!Project3D(corners[i], out var point, out _))
+                return;
+
+            projected[i] = MapToRenderTarget(point, renderTargetSize) * _drawScale;
+        }
+
+        if (_view3DVertices.Count > 0 &&
+            (_view3DBatchTexture != source || _view3DBatchShader != shader || _view3DVertices.Count >= View3DMaxBatchVertices))
+            FlushView3D(handle);
+
+        _view3DBatchTexture = source;
+        _view3DBatchShader = shader;
+        _view3DVertices.Add(new(projected[0], uvs[0], color));
+        _view3DVertices.Add(new(projected[1], uvs[1], color));
+        _view3DVertices.Add(new(projected[2], uvs[2], color));
+        _view3DVertices.Add(new(projected[0], uvs[0], color));
+        _view3DVertices.Add(new(projected[2], uvs[2], color));
+        _view3DVertices.Add(new(projected[3], uvs[3], color));
+    }
+
+    /// <summary>
+    /// Draws the queued 3D quads. Anything else drawn onto the same render target must come after this.
+    /// </summary>
+    public void FlushView3D(DrawingHandleWorld handle) {
+        if (_view3DVertices.Count == 0)
+            return;
+
+        handle.UseShader(_view3DBatchShader);
+        handle.SetTransform(Matrix3x2.Identity);
+        handle.DrawPrimitives(DrawPrimitiveTopology.TriangleList, _view3DBatchTexture!,
+            CollectionsMarshal.AsSpan(_view3DVertices));
+        _view3DVertices.Clear();
+        _view3DBatchTexture = null;
+        _view3DBatchShader = null;
+    }
+
+    /// <summary>
+    /// The texture DrawPrimitives() can draw, and the texture coordinates of this texture within it
+    /// </summary>
+    private static Texture GetSourceTexture(Texture texture, out Box2 uv) {
+        if (texture is AtlasTexture atlas) {
+            var sourceSize = atlas.SourceTexture.Size;
+            float width = sourceSize.X, height = sourceSize.Y;
+            var region = atlas.SubRegion;
+
+            uv = new Box2(region.Left / width, (height - region.Bottom) / height, region.Right / width,
+                (height - region.Top) / height);
+            return atlas.SourceTexture;
+        }
+
+        uv = new Box2(0, 0, 1, 1);
+        return texture;
+    }
+}
+
+/// <summary>
+/// Turns directions and smoothing junctions a quarter turn at a time, for the 3D view
+/// </summary>
+public static class View3DTurn {
+    /// <summary>
+    /// Turns a direction clockwise as seen from above (north to east), or counterclockwise for negative turns.
+    /// Up and down stay.
+    /// </summary>
+    public static AtomDirection TurnDirection(AtomDirection direction, int quarterTurns) {
+        return (AtomDirection)TurnMask((int)direction, quarterTurns);
+    }
+
+    /// <summary>
+    /// Turns a bitmask of directions (north 1, south 2, east 4, west 8), as <see cref="TurnDirection"/>
+    /// </summary>
+    public static int TurnMask(int mask, int quarterTurns) {
+        quarterTurns = (quarterTurns % 4 + 4) % 4;
+
+        var cardinals = mask & 0xF;
+        for (var i = 0; i < quarterTurns; i++) {
+            cardinals = ((cardinals & 1) != 0 ? 4 : 0) // North to east
+                        | ((cardinals & 4) != 0 ? 2 : 0) // East to south
+                        | ((cardinals & 2) != 0 ? 8 : 0) // South to west
+                        | ((cardinals & 8) != 0 ? 1 : 0); // West to north
+        }
+
+        return (mask & ~0xF) | cardinals;
+    }
+
+    /// <summary>
+    /// Turns a smoothing junction icon state: one ending in the bitmask of the directions it joins up with, from an icon
+    /// with a state for none and for each single direction ("wall0", "wall1", "wall2", "wall4", "wall8", ...)
+    /// </summary>
+    /// <returns>The turned junction's icon state if the icon has it, else the same icon state</returns>
+    public static string? TurnJunction(DMIResource dmi, string? iconState, int quarterTurns) {
+        if (string.IsNullOrEmpty(iconState) || quarterTurns % 4 == 0)
+            return iconState;
+
+        var digits = 0;
+        while (digits < iconState.Length && iconState[^(digits + 1)] is >= '0' and <= '9')
+            digits++;
+        if (digits is 0 or > 2)
+            return iconState;
+
+        var junction = int.Parse(iconState.AsSpan(iconState.Length - digits), NumberStyles.None, CultureInfo.InvariantCulture);
+        if (junction > 15)
+            return iconState;
+
+        var prefix = iconState[..^digits];
+        if (!dmi.HasState(prefix + "0") || !dmi.HasState(prefix + "1") || !dmi.HasState(prefix + "2") ||
+            !dmi.HasState(prefix + "4") || !dmi.HasState(prefix + "8"))
+            return iconState;
+
+        var turned = prefix + TurnMask(junction, quarterTurns).ToString(CultureInfo.InvariantCulture);
+        return dmi.HasState(turned) ? turned : iconState;
+    }
+}
+
+/// <summary>
+/// Turns the 3D view on and off and turns its camera, for the "view3d" console command, the ".view3d" client command
+/// and the [ and ] keys
+/// </summary>
+public static class View3DControls {
+    public const string Usage = "view3d [on|off|cw|ccw|follow [on|off]]";
+
+    /// <summary>
+    /// Runs the command's arguments
+    /// </summary>
+    /// <returns>What it did, or why it didn't</returns>
+    public static string Run(IConfigurationManager config, IReadOnlyList<string> args) {
+        var argument = args.Count > 0 ? args[0].ToLowerInvariant() : null;
+
+        switch (argument) {
+            case null:
+                return SetEnabled(config, !config.GetCVar(OpenDreamCVars.View3D));
+            case "on" or "1" or "true":
+                return SetEnabled(config, true);
+            case "off" or "0" or "false":
+                return SetEnabled(config, false);
+            case "cw" or "clockwise" or "right":
+                return Turn(config, 1);
+            case "ccw" or "counterclockwise" or "anticlockwise" or "left":
+                return Turn(config, -1);
+            case "follow":
+                var follow = args.Count < 2
+                    ? !config.GetCVar(OpenDreamCVars.View3DFollow)
+                    : args[1].ToLowerInvariant() is "on" or "1" or "true";
+                config.SetCVar(OpenDreamCVars.View3DFollow, follow);
+                return $"3D camera {(follow ? "follows the way you face" : "stays put")}";
+            default:
+                return $"Usage: {Usage}";
+        }
+    }
+
+    /// <summary>
+    /// Turns the camera a quarter turn at a time, clockwise as seen from above, and stops it following the player
+    /// </summary>
+    public static string Turn(IConfigurationManager config, int quarterTurns) {
+        config.SetCVar(OpenDreamCVars.View3DFollow, false);
+
+        var heading = ((config.GetCVar(OpenDreamCVars.View3DHeading) + quarterTurns) % 4 + 4) % 4;
+        config.SetCVar(OpenDreamCVars.View3DHeading, heading);
+        return $"3D camera looks {heading switch { 0 => "north", 1 => "east", 2 => "south", _ => "west" }}";
+    }
+
+    private static string SetEnabled(IConfigurationManager config, bool enabled) {
+        config.SetCVar(OpenDreamCVars.View3D, enabled);
+        return $"3D view {(enabled ? "on" : "off")}";
+    }
+}
+
+public sealed class View3DCommand : IConsoleCommand {
+    // ReSharper disable once StringLiteralTypo
+    public string Command => "view3d";
+    public string Description => "Toggle drawing the map through a tilted 3D camera, or turn its camera";
+    public string Help => View3DControls.Usage;
+
+    public void Execute(IConsoleShell shell, string argStr, string[] args) {
+        shell.WriteLine(View3DControls.Run(IoCManager.Resolve<IConfigurationManager>(), args));
+    }
+}

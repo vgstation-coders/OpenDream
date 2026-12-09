@@ -51,6 +51,13 @@ public sealed class DMIResource : DreamResource {
         return _states[stateName];
     }
 
+    /// <summary>
+    /// Whether this has a state of exactly this name, without falling back to the default state
+    /// </summary>
+    public bool HasState(string stateName) {
+        return _states.ContainsKey(stateName);
+    }
+
     public ICursor? GetStateAsImage(IClyde clyde, string? stateName) {
         using var dmiStream = new MemoryStream(Data);
         var description = DMIParser.ParseDMI(dmiStream);

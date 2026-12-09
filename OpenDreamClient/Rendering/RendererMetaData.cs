@@ -1,3 +1,4 @@
+using OpenDreamClient.Resources.ResourceTypes;
 using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
 using OpenDreamClient.Rendering.Particles;
@@ -37,6 +38,97 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// </summary>
     public bool ShadowMasked;
 
+    /// <summary>
+    /// How the 3D view (opendream.view3d) draws this, decided by the map atom it belongs to
+    /// </summary>
+    public View3DKind Kind3D;
+
+    /// <summary>
+    /// The bottom-left corner of the tile the map atom this belongs to is on, in map coordinates (3D view)
+    /// </summary>
+    public Vector2 AtomBase;
+
+    /// <summary>
+    /// The grid tile the map atom this belongs to is on (3D view)
+    /// </summary>
+    public Vector2i AtomTile;
+
+    /// <summary>
+    /// The point of the map atom's 2D drawing that's at its feet: the middle of its sprite's bottom edge (3D view)
+    /// </summary>
+    public Vector2 Anchor2D;
+
+    /// <summary>
+    /// Where the map atom stands on the ground, in map coordinates (3D view)
+    /// </summary>
+    public Vector2 Ground3D;
+
+    /// <summary>
+    /// Out of the side of the box this hangs on (3D view, <see cref="View3DKind.Mounted"/>)
+    /// </summary>
+    public Vector2 MountNormal;
+
+    /// <summary>
+    /// How far ahead of the camera this stands, for drawing far things first (3D view)
+    /// </summary>
+    public float Depth3D;
+
+    /// <summary>
+    /// How far to the side of the camera this stands, for drawing far things first among those as far ahead (3D view)
+    /// </summary>
+    public float Lateral3D;
+
+    /// <summary>
+    /// Which way this is seen from in the 3D view, in quarter turns clockwise from looking north. Its dir and smoothing
+    /// junction are turned back by this much, so it shows the side the camera sees.
+    /// </summary>
+    public int Heading3D;
+
+    /// <summary>
+    /// The 3D textures of the map atom this belongs to (3D view, <see cref="View3DKind.Model"/>)
+    /// </summary>
+    public Icon3DResource? Model3D;
+
+    /// <summary>
+    /// This sprite's own 3D textures and the icon state to use from them, if it has any. Without, it's painted on the
+    /// front of its atom's box.
+    /// </summary>
+    public Icon3DResource? SpriteIcon3D;
+
+    public string? SpriteIconState3D;
+
+    /// <summary>
+    /// This is the map atom's own sprite, whose 3D textures make the box (3D view)
+    /// </summary>
+    public bool ModelBase;
+
+    /// <summary>
+    /// Where the map atom's 2D drawing has its bottom-left corner, which its box is measured from (3D view)
+    /// </summary>
+    public Vector2 ModelOrigin;
+
+    /// <summary>
+    /// The box's footprint, in tiles: x to the right and y to the back, as seen from in front of it (3D view)
+    /// </summary>
+    public Box2 ModelFootprint;
+
+    public float ModelHeight;
+
+    /// <summary>
+    /// The point the box turns about to face its dir, in the same coordinates as <see cref="ModelFootprint"/>
+    /// </summary>
+    public Vector2 ModelPivot;
+
+    /// <summary>
+    /// The way the box's front faces, in quarter turns clockwise from south (3D view)
+    /// </summary>
+    public int ModelFacing;
+
+    /// <summary>
+    /// Stands up off the ground in the 3D view, so it's drawn after what lies flat, far to near
+    /// </summary>
+    public bool Sort3D => Kind3D is View3DKind.Upright or View3DKind.Mounted or View3DKind.Model or View3DKind.Block or View3DKind.BlockLight;
+
     public bool IsPlaneMaster => (AppearanceFlags & AppearanceFlags.PlaneMaster) != 0;
     public bool HasRenderSource => !string.IsNullOrEmpty(RenderSource);
     public bool ShouldPassMouse => HasRenderSource && (AppearanceFlags & AppearanceFlags.PassMouse) != 0;
@@ -72,6 +164,24 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         MaptextSize = null;
         Particles = null;
         ShadowMasked = false;
+        Kind3D = View3DKind.None;
+        AtomBase = Vector2.Zero;
+        AtomTile = Vector2i.Zero;
+        Anchor2D = Vector2.Zero;
+        Ground3D = Vector2.Zero;
+        MountNormal = Vector2.Zero;
+        Depth3D = 0;
+        Lateral3D = 0;
+        Heading3D = 0;
+        Model3D = null;
+        SpriteIcon3D = null;
+        SpriteIconState3D = null;
+        ModelBase = false;
+        ModelOrigin = Vector2.Zero;
+        ModelFootprint = default;
+        ModelHeight = 0;
+        ModelPivot = Vector2.Zero;
+        ModelFacing = 0;
     }
 
     public Texture? GetTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle) {
@@ -117,6 +227,24 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         val = IsScreen.CompareTo(other.IsScreen);
         if (val != 0) {
             return val;
+        }
+
+        //3D view: what stands up is drawn after what lies flat, from far to near
+        val = Sort3D.CompareTo(other.Sort3D);
+        if (val != 0) {
+            return val;
+        }
+
+        if (Sort3D) {
+            val = other.Depth3D.CompareTo(Depth3D);
+            if (val != 0) {
+                return val;
+            }
+
+            val = other.Lateral3D.CompareTo(Lateral3D);
+            if (val != 0) {
+                return val;
+            }
         }
 
         //depending on world.map_format, either layer or physical position

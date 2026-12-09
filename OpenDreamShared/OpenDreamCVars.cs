@@ -34,6 +34,77 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.pixel_shadows", false, CVar.CLIENTONLY);
 
     /// <summary>
+    /// Not BYOND behaviour: draw the map through a tilted perspective camera. Opaque atoms (walls, closed doors) become
+    /// boxes, objects and mobs stand up as cards facing the camera, and everything else lies on the ground.
+    /// Toggled with the "view3d" console command or the ".view3d on|off" client command, which also turns the camera
+    /// (".view3d cw|ccw|follow").
+    /// </summary>
+    public static readonly CVarDef<bool> View3D =
+        CVarDef.Create("opendream.view3d", false, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// How far the 3D view's camera leans from looking straight down, in degrees
+    /// </summary>
+    public static readonly CVarDef<float> View3DTilt =
+        CVarDef.Create("opendream.view3d_tilt", 40f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// How far the 3D view's camera is from the point it looks at, in tiles. Further is flatter.
+    /// </summary>
+    public static readonly CVarDef<float> View3DDistance =
+        CVarDef.Create("opendream.view3d_distance", 20f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// How tall the 3D view's walls are, in tiles
+    /// </summary>
+    public static readonly CVarDef<float> View3DWallHeight =
+        CVarDef.Create("opendream.view3d_wall_height", 1.25f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Which way the 3D view's camera looks: 0 north, 1 east, 2 south, 3 west. Turned with ".view3d cw|ccw" or the
+    /// [ and ] keys.
+    /// </summary>
+    public static readonly CVarDef<int> View3DHeading =
+        CVarDef.Create("opendream.view3d_heading", 0, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// The 3D view's camera turns to look the way the player's mob faces
+    /// </summary>
+    public static readonly CVarDef<bool> View3DFollow =
+        CVarDef.Create("opendream.view3d_follow", false, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Which see-through atoms the 3D view draws as boxes, like walls, separated by commas. "plane:layer" matches an
+    /// atom's plane and layer, and anything else is looked for in its name. The default suits vgstation13: open doors
+    /// and vending machines (4:1), full windows (4:6), closed doors (4:11), closed firedoors (10:5), girders and grilles.
+    /// </summary>
+    public static readonly CVarDef<string> View3DBoxes =
+        CVarDef.Create("opendream.view3d_boxes", "4:1,4:6,4:11,10:5,girder,grille", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Draw the 3D view at the map's on-screen resolution, instead of at one pixel per icon pixel and scaled up. Sharper
+    /// and steadier in motion, for more GPU work.
+    /// </summary>
+    public static readonly CVarDef<bool> View3DFullResolution =
+        CVarDef.Create("opendream.view3d_full_resolution", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// In the 3D view, movables on planes below this one lie flat on the ground (pipes, wires, blood) and the rest stand
+    /// up. 4 is vgstation13's OBJ_PLANE. Plane 0 goes by layer instead: below OBJ_LAYER lies flat.
+    /// </summary>
+    public static readonly CVarDef<int> View3DUprightPlane =
+        CVarDef.Create("opendream.view3d_upright_plane", 4, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Verbs the 3D view turns with its camera, so a key moves the player the way it points on screen, separated by
+    /// commas. Their first argument is a BYOND dir, and the second, if they have one, whether the key is pressed (not 0)
+    /// or released (0). vgstation13 moves with MoveKey. The .north to .southwest verbs, and others named for a direction
+    /// (northface), are turned without being listed.
+    /// </summary>
+    public static readonly CVarDef<string> View3DTurnVerbs =
+        CVarDef.Create("opendream.view3d_turn_verbs", "MoveKey", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
     /// Apply each game state from the server as soon as it arrives, like BYOND, instead of on RT's steady client clock, which
     /// keeps at least one state waiting and so shows every change 1-2 ticks after it arrives. Turn it off on a connection
     /// that delivers states unevenly; then net.buffer_size sets how many states are kept waiting to smooth that over.

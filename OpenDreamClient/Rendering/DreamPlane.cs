@@ -51,6 +51,9 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             if (!Enabled) // Inside the RenderInRenderTarget() to ensure it gets cleared
                 return;
 
+            // The render target may have more pixels than the view (see DreamViewOverlay.ViewScale)
+            var size = overlay.BeginPlaneDraw(mainRenderTarget.Size);
+
             foreach (var sprite in Sprites) {
                 if (skipShadowMasked && sprite.ShadowMasked)
                     continue;
@@ -61,8 +64,10 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                     sprite.TextureOverride = renderSourceTexture.Texture;
                 }
 
-                overlay.DrawIcon(handle, mainRenderTarget.Size, sprite, positionOffset);
+                overlay.DrawIcon(handle, size, sprite, positionOffset, project3D: true);
             }
+
+            overlay.EndPlaneDraw(handle);
         }, new Color());
 
         if (_temporaryRenderTarget != null) {
@@ -95,8 +100,6 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             if (sprite.MouseOpacity == MouseOpacity.Transparent || sprite.ShouldPassMouse)
                 continue;
 
-            handle.UseShader(overlay.GetMouseMapShader(sprite));
-
             var texture = sprite.MainIcon?.LastRenderedTexture;
             if (texture == null)
                 continue;
@@ -119,8 +122,11 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             var colorB = (byte)((hash >> 16) & 0xFF);
             Color targetColor = new Color(colorR, colorG, colorB); //TODO - this could result in mis-clicks due to hash-collision since we ditch a whole byte.
             overlay.MouseMapLookup[targetColor] = sprite;
-            handle.SetTransform(DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, pos, textureSize, renderTargetSize));
-            handle.DrawTextureRect(texture, new Box2(Vector2.Zero, textureSize), targetColor);
+            overlay.DrawSpriteQuad(handle, texture, textureSize,
+                DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, pos, textureSize, renderTargetSize),
+                targetColor, sprite, renderTargetSize, overlay.GetMouseMapShader(sprite), project3D: true);
         }
+
+        overlay.FlushView3D(handle);
     }
 }
