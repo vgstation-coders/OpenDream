@@ -16,6 +16,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web;
+using DMCompiler.Bytecode;
 using DMCompiler.DM;
 using JetBrains.Annotations;
 using OpenDreamRuntime.Map;
@@ -335,17 +336,29 @@ internal static class DreamProcNativeRoot {
         if (!bundle.GetArgument(0, "T1").TryGetValueAsString(out var t1))
             return DreamValue.False;
 
+        var text1 = WithoutNounMarker(t1);
         for (int i = 1; i < bundle.Arguments.Length; i++) {
             var arg = bundle.Arguments[i];
 
             if (!arg.TryGetValueAsString(out var t2))
                 return DreamValue.False;
 
-            if (!t2.Equals(t1, StringComparison.InvariantCultureIgnoreCase))
+            if (!WithoutNounMarker(t2).Equals(text1, StringComparison.InvariantCultureIgnoreCase))
                 return DreamValue.False;
         }
 
         return DreamValue.True;
+    }
+
+    /// <summary>
+    /// cmptext() ignores a leading \proper or \improper, so cmptext("\improper Arrival Shuttle", "Arrival Shuttle") is true
+    /// </summary>
+    private static ReadOnlySpan<char> WithoutNounMarker(string text) {
+        if (text.Length > 0 && StringFormatEncoder.Decode(text[0], out var suffix) &&
+            suffix is StringFormatEncoder.FormatSuffix.Proper or StringFormatEncoder.FormatSuffix.Improper)
+            return text.AsSpan(1);
+
+        return text;
     }
 
     [DreamProc("cmptextEx")]
