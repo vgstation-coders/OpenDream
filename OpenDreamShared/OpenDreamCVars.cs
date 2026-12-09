@@ -77,9 +77,9 @@ public abstract class OpenDreamCVars {
     /// <summary>
     /// Which see-through atoms the 3D view draws as boxes, like walls, separated by commas. "plane:layer" matches an
     /// atom's plane and layer, "!name" leaves out atoms with that in their name, and anything else is looked for in their
-    /// name. One whose sprite only fills a strip along an edge of its tile is a thin panel on that edge instead. The
-    /// default suits vgstation13: open doors and vending machines (4:1), side windows (4:5), full windows (4:6), closed
-    /// doors (4:11), closed firedoors (10:5) and girders.
+    /// name. One whose sprite only fills a strip along an edge of its tile is a thin panel on that edge instead, and one
+    /// moved off its tile by its pixel offset isn't a box. The default suits vgstation13: open doors and vending machines
+    /// (4:1), side windows (4:5), full windows (4:6), closed doors (4:11), closed firedoors (10:5) and girders.
     /// </summary>
     public static readonly CVarDef<string> View3DBoxes =
         CVarDef.Create("opendream.view3d_boxes", "4:1,4:5,4:6,4:11,10:5,girder", CVar.CLIENTONLY | CVar.ARCHIVE);

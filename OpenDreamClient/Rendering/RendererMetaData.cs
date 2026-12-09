@@ -115,9 +115,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public (Vector2 Point, float Fade)? PanelGlass;
 
     /// <summary>
-    /// Lies flat, but it's seen even where the ground is out of sight and covered, so it's drawn on top of that (3D view)
+    /// What the player's sight flags let them see this through (3D view)
     /// </summary>
-    public bool SeenThroughShade3D;
+    public View3DSeen Seen3D;
 
     /// <summary>
     /// How far ahead of the camera this stands, for drawing far things first (3D view)
@@ -232,7 +232,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         HangsOnWindow = false;
         PanelFootprint = default;
         PanelGlass = null;
-        SeenThroughShade3D = false;
+        Seen3D = View3DSeen.Normally;
         Depth3D = 0;
         Lateral3D = 0;
         Heading3D = 0;

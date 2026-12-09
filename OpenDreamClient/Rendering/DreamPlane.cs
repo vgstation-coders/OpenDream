@@ -100,7 +100,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         if (Master?.MouseOpacity == MouseOpacity.Transparent || !Enabled)
             return;
 
-        overlay.BlockMouseMap3D(handle, renderTargetSize, this);
+        overlay.BeginMouseMap3D(handle, renderTargetSize, this);
 
         foreach (var sprite in Sprites) {
             if (sprite.MouseOpacity == MouseOpacity.Transparent || sprite.ShouldPassMouse)
@@ -128,11 +128,13 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             var colorB = (byte)((hash >> 16) & 0xFF);
             Color targetColor = new Color(colorR, colorG, colorB); //TODO - this could result in mis-clicks due to hash-collision since we ditch a whole byte.
             overlay.MouseMapLookup[targetColor] = sprite;
+            overlay.DrawFogBehind(handle, renderTargetSize, sprite);
             overlay.DrawSpriteQuad(handle, texture, textureSize,
                 DreamViewOverlay.CalculateDrawingMatrix(sprite.TransformToApply, pos, textureSize, renderTargetSize),
                 targetColor, sprite, renderTargetSize, overlay.GetMouseMapShader(sprite), project3D: true);
         }
 
+        overlay.EndGround3D(handle, renderTargetSize);
         overlay.FlushView3D(handle);
     }
 }

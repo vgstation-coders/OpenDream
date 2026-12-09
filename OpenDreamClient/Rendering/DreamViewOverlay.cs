@@ -843,15 +843,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 // Things on tiles the eye can't see (out of sight or unlit) are hidden,
                 // unless the eye's sight flags let it see that kind of thing anywhere
                 var seenEverywhere = SightSeesEverywhere(entity, eye, sight);
-                if (!seenEverywhere) {
-                    var tilePos = entityTile - eyeTile.GridIndices + _tileViewRange.Center + 1;
-                    if (tilePos.X < 0 || tilePos.Y < 0 || tilePos.X >= tiles.GetLength(0) || tilePos.Y >= tiles.GetLength(1))
-                        continue;
-
-                    var tile = tiles[tilePos.X, tilePos.Y];
-                    if (tile == null || !IsTileDrawn(tile))
-                        continue;
-                }
+                var tilePos = entityTile - eyeTile.GridIndices + _tileViewRange.Center + 1;
+                var tileDrawn = tilePos.X >= 0 && tilePos.Y >= 0 && tilePos.X < tiles.GetLength(0) && tilePos.Y < tiles.GetLength(1) &&
+                                tiles[tilePos.X, tilePos.Y] is { } tile && IsTileDrawn(tile);
+                if (!tileDrawn && !seenEverywhere)
+                    continue;
 
                 var flick = _appearanceSystem.GetMovableFlick(entity);
 
@@ -861,7 +857,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 if (!seenEverywhere)
                     MarkShadowMasked(firstSprite);
 
-                Classify3D(firstSprite, worldPos - new Vector2(0.5f), entityTile, isTurf: false, opaque: sprite.Icon.Appearance?.Opacity ?? false);
+                Classify3D(firstSprite, worldPos - new Vector2(0.5f), entityTile, isTurf: false, opaque: sprite.Icon.Appearance?.Opacity ?? false,
+                    outOfSight: !tileDrawn);
             }
         }
 

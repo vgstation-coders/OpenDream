@@ -130,8 +130,8 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>
     /// Stops clicks on ground that's out of sight
     /// </summary>
-    public void BlockMouseMap3D(DrawingHandleWorld handle, Vector2i renderTargetSize, DreamPlane plane) {
-        if (!_sight3DActive || _sight3DSeesTurfs || plane != _world3DPlane)
+    private void BlockShadeClicks3D(DrawingHandleWorld handle, Vector2i renderTargetSize) {
+        if (!_sight3DActive || _sight3DSeesTurfs)
             return;
 
         foreach (var shade in _sightLines.Shades) {

@@ -75,6 +75,19 @@ internal enum View3DBox : byte {
 }
 
 /// <summary>
+/// What the player sees a map atom through in the 3D view, with SEE_MOBS and the like
+/// </summary>
+internal enum View3DSeen : byte {
+    Normally,
+
+    /// <summary>Lies flat where some of the ground is out of sight and covered. It's drawn on top of that.</summary>
+    Shade,
+
+    /// <summary>On a tile that's out of sight. It's drawn on top of everything, as nothing hides it in 2D.</summary>
+    Walls
+}
+
+/// <summary>
 /// opendream.view3d, which isn't BYOND behaviour: the map is drawn through a tilted perspective camera, which can turn
 /// to look along any of the four directions.
 /// </summary>
@@ -108,6 +121,11 @@ internal sealed partial class DreamViewOverlay {
     /// The most tiles the 3D view looks out in any direction. RT sends entities within net.pvs_range (25) of the eye.
     /// </summary>
     private const int View3DMaxRange = 24;
+
+    /// <summary>
+    /// Further than anything in view is from anything else, see <see cref="View3DSeen"/>
+    /// </summary>
+    private const float View3DSeenDepth = 1000;
 
     /// <summary>
     /// Vertices queued before they're drawn, at most
@@ -566,7 +584,8 @@ internal sealed partial class DreamViewOverlay {
     /// <param name="tile">The atom's grid tile</param>
     /// <param name="isTurf">The atom is a turf</param>
     /// <param name="opaque">The atom's opacity is set</param>
-    private void Classify3D(int firstSprite, Vector2 atomBase, Vector2i tile, bool isTurf, bool opaque) {
+    /// <param name="outOfSight">The atom's tile isn't drawn, but the player's sight flags let them see the atom anyway</param>
+    private void Classify3D(int firstSprite, Vector2 atomBase, Vector2i tile, bool isTurf, bool opaque, bool outOfSight = false) {
         var count = _spriteContainer.Count;
         if (!View3DActive || firstSprite >= count)
             return;
@@ -580,7 +599,7 @@ internal sealed partial class DreamViewOverlay {
             kind = View3DKind.Light;
         else if ((model = FindIcon3D(atom)) != null)
             kind = View3DKind.Model;
-        else if (opaque || _view3DBoxes.Matches(atom))
+        else if (opaque || (_view3DBoxes.Matches(atom) && !IsOffItsTile3D(atom, atomBase)))
             kind = opaque || !FindEdgePanel3D(atom, out panel, out glass) ? View3DKind.Block :
                 IsOpen3D(atom) ? View3DKind.Flat : View3DKind.Panel;
         else if (_view3DGratings.Matches(atom))
@@ -598,8 +617,13 @@ internal sealed partial class DreamViewOverlay {
                 return;
             }
 
-            atom.SeenThroughShade3D = kind == View3DKind.Flat && !atom.ShadowMasked && !_sight3DSeesTurfs;
+            if (kind == View3DKind.Flat && !atom.ShadowMasked && !_sight3DSeesTurfs)
+                atom.Seen3D = View3DSeen.Shade;
         }
+
+        // Seeing the walls too, there's nothing to make up for
+        if (outOfSight && !_sight3DSeesTurfs && kind != View3DKind.Light)
+            atom.Seen3D = View3DSeen.Walls;
 
         var box = View3DBox.Wall;
         var halfCorner = AtomDirection.None;
@@ -655,9 +679,7 @@ internal sealed partial class DreamViewOverlay {
             sprite.HangsOnWindow = windowHigh;
             sprite.PanelFootprint = panel;
             sprite.PanelGlass = sprite == atom ? glass : null;
-            sprite.SeenThroughShade3D = atom.SeenThroughShade3D;
-            if (atom.SeenThroughShade3D)
-                sprite.Depth3D = float.MaxValue; // Before anything that stands up
+            sprite.Seen3D = atom.Seen3D;
         }
 
         if (model != null)
@@ -859,6 +881,12 @@ internal sealed partial class DreamViewOverlay {
             sprite.Lateral3D = MathF.Abs(Vector2.Dot(sprite.Ground3D - _camTarget, _camRight));
             if (sprite.Kind3D is View3DKind.Upright or View3DKind.Model)
                 StandOnTable3D(sprite);
+
+            // Before or after everything that's seen normally, but still far to near
+            if (sprite.Seen3D == View3DSeen.Shade)
+                sprite.Depth3D += View3DSeenDepth;
+            else if (sprite.Seen3D == View3DSeen.Walls)
+                sprite.Depth3D -= View3DSeenDepth;
 
             if (sprite.Heading3D != 0 && sprite.KeepTogetherGroup != null) {
                 foreach (var member in sprite.KeepTogetherGroup)
@@ -1122,6 +1150,16 @@ internal sealed partial class DreamViewOverlay {
         return MathF.Abs(transform.M12) > MathF.Abs(transform.M11);
     }
 
+    /// <summary>
+    /// Whether a sprite's pixel offset moves it off its atom's tile, as for what hangs on the wall next to it
+    /// </summary>
+    private bool IsOffItsTile3D(RendererMetaData atom, Vector2 atomBase) {
+        var offset = atom.Position - atomBase;
+        offset.X += ((atom.MainIcon?.DMI?.IconSize.X ?? IconSize) - IconSize) / (2f * IconSize); // Wide icons are centred
+
+        return MathF.Abs(offset.X) > 0.5f || MathF.Abs(offset.Y) > 0.5f;
+    }
+
     private bool IsOpaqueTile3D(Vector2i tile) {
         if (_tileInfo == null)
             return false;
@@ -1166,7 +1204,7 @@ internal sealed partial class DreamViewOverlay {
     /// Whether this sprite goes on the 3D world plane instead of its own
     /// </summary>
     private bool OnWorld3DPlane(RendererMetaData sprite) {
-        return View3DActive && (sprite.Sort3D || sprite.SeenThroughShade3D) && sprite.Plane < _world3DInsertBefore;
+        return View3DActive && (sprite.Sort3D || sprite.Seen3D != View3DSeen.Normally) && sprite.Plane < _world3DInsertBefore;
     }
 
     private void SortWorld3DPlane() {

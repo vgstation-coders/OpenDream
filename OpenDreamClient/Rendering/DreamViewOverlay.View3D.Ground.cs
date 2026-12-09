@@ -57,7 +57,8 @@ internal sealed partial class DreamViewOverlay {
     private enum GroundPass : byte {
         None,
         World,
-        Light
+        Light,
+        MouseMap
     }
 
     /// <summary>
@@ -128,6 +129,11 @@ internal sealed partial class DreamViewOverlay {
     private readonly Stack<int> _openTiles = new();
 
     private GroundPass _groundPass;
+
+    /// <summary>
+    /// How much the lighting is brightened all over the view, as night vision does, see <see cref="FindVisionLight3D"/>
+    /// </summary>
+    private Color _visionLight3D;
     private int _nextFog;
     private Texture? _shadowTexture, _mistTexture;
 
@@ -496,6 +502,9 @@ internal sealed partial class DreamViewOverlay {
         else
             return;
 
+        if (_groundPass == GroundPass.World)
+            _visionLight3D = FindVisionLight3D();
+
         var width = _coverReach * 2 + 1;
         foreach (var patch in _darkFloor) {
             SetGroundQuad(patch.Right, patch.Ahead, patch.Length);
@@ -528,11 +537,51 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
+    /// Starts a plane's mouse map, where the fog and ground that's out of sight stop clicks on what they hide
+    /// </summary>
+    public void BeginMouseMap3D(DrawingHandleWorld handle, Vector2i renderTargetSize, DreamPlane plane) {
+        _groundPass = GroundPass.None;
+        _nextFog = 0;
+        if (!View3DActive || plane != _world3DPlane)
+            return;
+
+        _groundPass = GroundPass.MouseMap;
+        BlockShadeClicks3D(handle, renderTargetSize);
+    }
+
+    /// <summary>
+    /// The light added by screen objects covering the whole view on the lighting plane. The fog isn't any easier to see
+    /// through with night vision, so it has to look the same.
+    /// </summary>
+    private Color FindVisionLight3D() {
+        float r = 0, g = 0, b = 0;
+        if (_view3DLightingPlane != int.MaxValue && Planes.TryGetValue(_view3DLightingPlane, out var lighting)) {
+            foreach (var sprite in lighting.Sprites) {
+                if (!sprite.IsScreen || sprite.BlendMode != BlendMode.Add || sprite.MainIcon?.DMI is not { } dmi)
+                    continue;
+
+                var view = _interfaceManager.View;
+                if (MathF.Abs(sprite.TransformToApply.M11) * dmi.IconSize.X < view.Width * IconSize ||
+                    MathF.Abs(sprite.TransformToApply.M22) * dmi.IconSize.Y < view.Height * IconSize)
+                    continue;
+
+                var strength = sprite.AlphaToApply * sprite.ColorToApply.A;
+                r += sprite.ColorToApply.R * strength;
+                g += sprite.ColorToApply.G * strength;
+                b += sprite.ColorToApply.B * strength;
+            }
+        }
+
+        return new Color(r, g, b);
+    }
+
+    /// <summary>
     /// Draws the fog that goes behind a sprite, before it's drawn
     /// </summary>
     public void DrawFogBehind(DrawingHandleWorld handle, Vector2i renderTargetSize, RendererMetaData sprite) {
         // On the lighting plane, the lighting that lies flat comes first
-        if (_groundPass == GroundPass.None || _nextFog >= _fog.Count || (!sprite.Sort3D && !sprite.IsScreen))
+        if (_groundPass == GroundPass.None || _nextFog >= _fog.Count ||
+            (!sprite.Sort3D && !sprite.IsScreen && sprite.Seen3D == View3DSeen.Normally))
             return;
 
         while (_nextFog < _fog.Count) {
@@ -547,7 +596,7 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Draws the rest of the fog on a plane, after its sprites
+    /// Draws the rest of the fog on a plane or its mouse map, after its sprites
     /// </summary>
     public void EndGround3D(DrawingHandleWorld handle, Vector2i renderTargetSize) {
         if (_groundPass == GroundPass.None)
@@ -575,6 +624,11 @@ internal sealed partial class DreamViewOverlay {
             return;
         }
 
+        if (_groundPass == GroundPass.MouseMap) {
+            QueuePlain(handle, Color.Black, renderTargetSize, BlockColorInstance);
+            return;
+        }
+
         _mistTexture ??= CreateMistTexture();
         QueueCreased(handle, _mistTexture, _quadWorld[0].Z, _quadWorld[1].Z, _quadWorld[2].Z, _quadWorld[3].Z, renderTargetSize);
     }
@@ -590,8 +644,11 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>
     /// The color to draw something in for it to look like this once it's lit
     /// </summary>
-    private static Color Unlit(Color shown, float light) {
-        return new Color(shown.R / light, shown.G / light, shown.B / light);
+    private Color Unlit(Color shown, float light) {
+        return new Color(
+            shown.R / MathF.Min(1, light + _visionLight3D.R),
+            shown.G / MathF.Min(1, light + _visionLight3D.G),
+            shown.B / MathF.Min(1, light + _visionLight3D.B));
     }
 
     /// <summary>
@@ -622,11 +679,11 @@ internal sealed partial class DreamViewOverlay {
         return position / MistSize + new Vector2(drift, drift * 0.6f);
     }
 
-    private void QueuePlain(DrawingHandleWorld handle, Color color, Vector2i renderTargetSize) {
+    private void QueuePlain(DrawingHandleWorld handle, Color color, Vector2i renderTargetSize, ShaderInstance? shader = null) {
         var white = GetSourceTexture(Texture.White, out var uv);
 
         Array.Fill(_quadFaceUV, uv.Center);
-        QueueQuad3D(handle, white, null, color, _quadWorld, _quadFaceUV, renderTargetSize);
+        QueueQuad3D(handle, white, shader, color, _quadWorld, _quadFaceUV, renderTargetSize);
     }
 
     /// <summary>
