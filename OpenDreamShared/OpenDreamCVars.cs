@@ -82,6 +82,38 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.view3d_boxes", "4:1,4:6,4:11,10:5,girder,grille", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
+    /// Which of the 3D view's boxes are doors, separated by commas: "plane:layer" matches an atom's plane and layer,
+    /// "!name" leaves out atoms with that in their name, and anything else is looked for in their name. A door's top
+    /// shows the top edge of its sprite, carried across it, instead of the whole sprite, which would look like a second
+    /// door lying on top of the first. The default suits vgstation13: closed doors (4:11), closed blast doors and
+    /// shutters (4:12) and closed firedoors (10:5).
+    /// </summary>
+    public static readonly CVarDef<string> View3DDoors =
+        CVarDef.Create("opendream.view3d_doors", "4:11,4:12,10:5", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Which standing atoms the 3D view draws as tables, as in <see cref="View3DDoors"/>: low boxes with the top of
+    /// their sprite on top and its front edge (see <see cref="View3DTableFront"/>) on the sides. What's drawn above a
+    /// table on its tile stands on it. The default suits vgstation13's TABLE_LAYER, except racks and shelves, which are
+    /// open.
+    /// </summary>
+    public static readonly CVarDef<string> View3DTables =
+        CVarDef.Create("opendream.view3d_tables", "4:0.5,!rack,!shelf", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// How tall the 3D view's tables are, in tiles
+    /// </summary>
+    public static readonly CVarDef<float> View3DTableHeight =
+        CVarDef.Create("opendream.view3d_table_height", 0.45f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// How many rows of pixels at the bottom of a table's sprite show its front: its edge and legs. They go on its sides
+    /// in the 3D view.
+    /// </summary>
+    public static readonly CVarDef<int> View3DTableFront =
+        CVarDef.Create("opendream.view3d_table_front", 8, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
     /// Draw the 3D view at the map's on-screen resolution, instead of at one pixel per icon pixel and scaled up. Sharper
     /// and steadier in motion, for more GPU work.
     /// </summary>

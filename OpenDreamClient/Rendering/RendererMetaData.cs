@@ -44,6 +44,16 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public View3DKind Kind3D;
 
     /// <summary>
+    /// Which kind of box this is (3D view, <see cref="View3DKind.Block"/>)
+    /// </summary>
+    public View3DBox Box3D;
+
+    /// <summary>
+    /// The corner at the right angle of the half of its tile this fills (3D view, <see cref="View3DBox.Half"/>)
+    /// </summary>
+    public AtomDirection HalfCorner3D;
+
+    /// <summary>
     /// The bottom-left corner of the tile the map atom this belongs to is on, in map coordinates (3D view)
     /// </summary>
     public Vector2 AtomBase;
@@ -54,6 +64,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public Vector2i AtomTile;
 
     /// <summary>
+    /// The sprite of the map atom this belongs to, which this may be an overlay of (3D view)
+    /// </summary>
+    public RendererMetaData? Atom3D;
+
+    /// <summary>
     /// The point of the map atom's 2D drawing that's at its feet: the middle of its sprite's bottom edge (3D view)
     /// </summary>
     public Vector2 Anchor2D;
@@ -62,6 +77,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// Where the map atom stands on the ground, in map coordinates (3D view)
     /// </summary>
     public Vector2 Ground3D;
+
+    /// <summary>
+    /// How high off the ground this stands, in tiles: on the top of the table it's on (3D view)
+    /// </summary>
+    public float Lift3D;
 
     /// <summary>
     /// Out of the side of the box this hangs on (3D view, <see cref="View3DKind.Mounted"/>)
@@ -108,7 +128,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public Vector2 ModelOrigin;
 
     /// <summary>
-    /// The box's footprint, in tiles: x to the right and y to the back, as seen from in front of it (3D view)
+    /// The box's footprint, in tiles: x to the right and y to the back, as seen from in front of it (3D view, models and
+    /// tables)
     /// </summary>
     public Box2 ModelFootprint;
 
@@ -165,10 +186,14 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Particles = null;
         ShadowMasked = false;
         Kind3D = View3DKind.None;
+        Box3D = View3DBox.Wall;
+        HalfCorner3D = AtomDirection.None;
         AtomBase = Vector2.Zero;
         AtomTile = Vector2i.Zero;
+        Atom3D = null;
         Anchor2D = Vector2.Zero;
         Ground3D = Vector2.Zero;
+        Lift3D = 0;
         MountNormal = Vector2.Zero;
         Depth3D = 0;
         Lateral3D = 0;
