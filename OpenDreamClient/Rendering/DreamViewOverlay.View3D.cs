@@ -254,10 +254,17 @@ internal sealed partial class DreamViewOverlay {
     private readonly HashSet<Vector2i> _view3DWallTurfs = new();
 
     /// <summary>
-    /// The tiles with a window or grating filling them this frame and the last one, which machines face away from. The last frame's
-    /// are complete, whatever order things are collected in.
+    /// The tiles filled by a window, a grating or anything else like a wall this frame and the last one, which machines
+    /// face away from. Not doors, or machines would turn as they open. The last frame's are complete, whatever order
+    /// things are collected in.
     /// </summary>
-    private HashSet<Vector2i> _view3DGlassTiles = new(), _view3DGlassTilesLast = new();
+    private HashSet<Vector2i> _view3DFilledTiles = new(), _view3DFilledTilesLast = new();
+
+    /// <summary>
+    /// The tiles with a model whose dir doesn't say which way it faces, this frame and the last one. Those that have been
+    /// moved aren't in it, or a crate pulled past a machine would turn it.
+    /// </summary>
+    private HashSet<Vector2i> _view3DMachineTiles = new(), _view3DMachineTilesLast = new();
 
     /// <summary>
     /// The way the models whose dir doesn't say face, this frame and the last one, see <see cref="FindModelFacing3D"/>
@@ -381,8 +388,10 @@ internal sealed partial class DreamViewOverlay {
         _view3DLitTiles.Clear();
         _view3DFogTiles.Clear();
         _view3DWallTurfs.Clear();
-        (_view3DGlassTiles, _view3DGlassTilesLast) = (_view3DGlassTilesLast, _view3DGlassTiles);
-        _view3DGlassTiles.Clear();
+        (_view3DFilledTiles, _view3DFilledTilesLast) = (_view3DFilledTilesLast, _view3DFilledTiles);
+        _view3DFilledTiles.Clear();
+        (_view3DMachineTiles, _view3DMachineTilesLast) = (_view3DMachineTilesLast, _view3DMachineTiles);
+        _view3DMachineTiles.Clear();
         (_modelFacings, _modelFacingsLast) = (_modelFacingsLast, _modelFacings);
         _modelFacings.Clear();
         if (_icon3DReloads != _dreamResources.Icon3DReloads) {
@@ -628,10 +637,12 @@ internal sealed partial class DreamViewOverlay {
         var panel = default(Box2);
         (Vector2, float)? glass = null;
         View3DKind kind;
-        if (atom.Plane >= _view3DLightingPlane)
+        if (atom.Plane == _view3DLightingPlane)
             kind = View3DKind.Light;
-        else if ((model = FindIcon3D(atom)) != null)
-            kind = View3DKind.Model;
+        else if ((isTurf || !_view3DWallTurfs.Contains(tile)) && (model = FindIcon3D(atom)) != null) // A wall would hide it
+            kind = View3DKind.Model; // Even above the lighting (vgstation13's solar panels in the sun)
+        else if (atom.Plane > _view3DLightingPlane)
+            kind = View3DKind.Light;
         else if (opaque || (_view3DBoxes.Matches(atom) && !HangsOnWall3D(atom, atomBase, tile)))
             kind = opaque || !FindEdgePanel3D(atom, out panel, out glass) ? View3DKind.Block :
                 IsOpen3D(atom) ? View3DKind.Flat : View3DKind.Panel;
@@ -684,11 +695,11 @@ internal sealed partial class DreamViewOverlay {
             _view3DBoxTiles.Add(tile);
             if (windowHigh && !opaque)
                 _view3DWindowTiles.Add(tile);
-            if (!opaque && box != View3DBox.Door)
-                _view3DGlassTiles.Add(tile);
+            if (box != View3DBox.Door)
+                _view3DFilledTiles.Add(tile);
         } else if (kind == View3DKind.Grating) {
             _view3DGratingTiles.Add(tile);
-            _view3DGlassTiles.Add(tile); // Windows are often panes around a grille
+            _view3DFilledTiles.Add(tile); // Windows are often panes around a grille
         } else if (kind == View3DKind.Light && atom.Plane == _view3DLightingPlane) {
             _view3DLitTiles.Add(tile);
         }
@@ -813,8 +824,11 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private int FindModelFacing3D(EntityUid uid, Vector2i tile) {
         var keep = _modelFacingsLast.TryGetValue(uid, out var last) && (last.Moved || last.Tile != tile) &&
-                   !IsOpaqueTile3D(tile + FacingStep(last.Facing));
+                   !IsWall3D(tile + FacingStep(last.Facing));
         var facing = keep ? last.Facing : FaceAwayFromWalls3D(tile);
+
+        if (!keep)
+            _view3DMachineTiles.Add(tile);
 
         _modelFacings[uid] = (tile, facing, keep);
         return facing;
@@ -822,29 +836,32 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>
     /// The way a model on this tile faces if nothing else says, as <see cref="ModelFacingOf"/>: away from a wall behind it,
-    /// else away from a window, else towards open floor, south first
+    /// else away from a window, else towards open floor, south first. One in a corner faces the room rather than the next
+    /// one along the wall.
     /// </summary>
     private int FaceAwayFromWalls3D(Vector2i tile) {
-        foreach (var facing in FacingPreference) {
-            var ahead = FacingStep(facing);
-            if (!IsWallOrWindow(tile + ahead) && IsOpaqueTile3D(tile - ahead))
-                return facing;
+        for (var pass = 0; pass < 4; pass++) {
+            var nextToMachine = pass >= 2; // Only if there's no other way
+            var fromWindow = pass % 2 == 1;
+
+            foreach (var facing in FacingPreference) {
+                var ahead = FacingStep(facing);
+                if (IsWallOrWindow(tile + ahead) || (!nextToMachine && _view3DMachineTilesLast.Contains(tile + ahead)))
+                    continue;
+
+                if (fromWindow ? IsWallOrWindow(tile - ahead) : IsWall3D(tile - ahead))
+                    return facing;
+            }
         }
 
         foreach (var facing in FacingPreference) {
-            var ahead = FacingStep(facing);
-            if (!IsWallOrWindow(tile + ahead) && IsWallOrWindow(tile - ahead))
-                return facing;
-        }
-
-        foreach (var facing in FacingPreference) {
-            if (!IsOpaqueTile3D(tile + FacingStep(facing)))
+            if (!IsWall3D(tile + FacingStep(facing)))
                 return facing;
         }
 
         return 0;
 
-        bool IsWallOrWindow(Vector2i other) => IsOpaqueTile3D(other) || _view3DGlassTilesLast.Contains(other);
+        bool IsWallOrWindow(Vector2i other) => IsWall3D(other) || _view3DFilledTilesLast.Contains(other);
     }
 
     private static Vector2i FacingStep(int facing) => facing switch {
@@ -900,6 +917,7 @@ internal sealed partial class DreamViewOverlay {
         foreach (var sprite in _spriteContainer) {
             switch (sprite.Kind3D) {
                 case View3DKind.None:
+                    LightPlayer3D(sprite);
                     continue;
                 case View3DKind.Light:
                     sprite.Kind3D = _view3DBoxTiles.Contains(sprite.AtomTile) ? View3DKind.BlockLight : View3DKind.Flat;
@@ -918,6 +936,8 @@ internal sealed partial class DreamViewOverlay {
 
             sprite.Depth3D = Vector2.Dot(sprite.Ground3D, _camForward);
             sprite.Lateral3D = MathF.Abs(Vector2.Dot(sprite.Ground3D - _camTarget, _camRight));
+            if (sprite.Kind3D == View3DKind.Model)
+                sprite.Depth3D += 0.001f; // Behind someone right on its middle: in a chair, seen from the side
             if (sprite.Kind3D is View3DKind.Upright or View3DKind.Model)
                 StandOnTable3D(sprite);
 
@@ -932,6 +952,35 @@ internal sealed partial class DreamViewOverlay {
                     member.Heading3D = sprite.Heading3D;
             }
         }
+    }
+
+    /// <summary>
+    /// Stands a screen object up where the player does, if it lights them in the dark: it's on the lighting plane, over the
+    /// middle of the view, and doesn't cover all of it. The player isn't drawn in the middle of the view in 3D.
+    /// </summary>
+    private void LightPlayer3D(RendererMetaData sprite) {
+        if (!sprite.IsScreen || sprite.IsPlaneMaster || sprite.Plane != _view3DLightingPlane ||
+            sprite.MainIcon?.DMI is not { } dmi || CoversView(sprite, dmi))
+            return;
+
+        var player = _camWorldAABB.Center;
+        var offset = sprite.Position + dmi.IconSize / (2f * IconSize) - player;
+        if (MathF.Abs(offset.X) > 0.5f || MathF.Abs(offset.Y) > 0.5f)
+            return;
+
+        sprite.Kind3D = View3DKind.Upright;
+        sprite.Anchor2D = player - new Vector2(0, 0.5f);
+        sprite.Ground3D = player;
+    }
+
+    /// <summary>
+    /// Whether a screen object is as big as the view
+    /// </summary>
+    private bool CoversView(RendererMetaData sprite, DMIResource dmi) {
+        var view = _interfaceManager.View;
+
+        return MathF.Abs(sprite.TransformToApply.M11) * dmi.IconSize.X >= view.Width * IconSize &&
+               MathF.Abs(sprite.TransformToApply.M22) * dmi.IconSize.Y >= view.Height * IconSize;
     }
 
     /// <summary>
@@ -1205,14 +1254,25 @@ internal sealed partial class DreamViewOverlay {
     }
 
     private bool IsOpaqueTile3D(Vector2i tile) {
+        return FindTile3D(tile)?.Opaque ?? false;
+    }
+
+    /// <summary>
+    /// Whether a tile's turf is opaque, drawn this frame or not
+    /// </summary>
+    private bool IsWall3D(Vector2i tile) {
+        return FindTile3D(tile)?.OpaqueTurf ?? false;
+    }
+
+    private ViewAlgorithm.Tile? FindTile3D(Vector2i tile) {
         if (_tileInfo == null)
-            return false;
+            return null;
 
         var index = tile - _view3DEyeTile + _tileViewRange.Center + Vector2i.One;
         if (index.X < 0 || index.Y < 0 || index.X >= _tileInfo.GetLength(0) || index.Y >= _tileInfo.GetLength(1))
-            return false;
+            return null;
 
-        return _tileInfo[index.X, index.Y]?.Opaque ?? false;
+        return _tileInfo[index.X, index.Y];
     }
 
     /// <summary>
@@ -2041,7 +2101,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         if (camera.Y > y1) { // Back
-            if ((faces[Icon3DFace.Back] ?? (isOwn ? faces[Icon3DFace.Side] : null)) is { } back) {
+            if (faces[Icon3DFace.Back] is { } back) {
                 var image = new FaceImage(back.GetFrame(time, loop));
                 float bottom = image.Size.Y - z0, top = image.Size.Y - z1, width = image.Size.X;
 
@@ -2050,6 +2110,15 @@ internal sealed partial class DreamViewOverlay {
                 SetModelCorner(2, x0, y1, z1, width - x0, top);
                 SetModelCorner(3, x1, y1, z1, width - x1, top);
                 QueueFace(back, image);
+            } else if (isOwn && faces[Icon3DFace.Side] is { } side) { // The right side, as wide as the back
+                var image = new FaceImage(side.GetFrame(time, loop));
+                float bottom = image.Size.Y - z0, top = image.Size.Y - z1;
+
+                SetModelCorner(0, x1, y1, z0, y0, bottom);
+                SetModelCorner(1, x0, y1, z0, y1, bottom);
+                SetModelCorner(2, x0, y1, z1, y1, top);
+                SetModelCorner(3, x1, y1, z1, y0, top);
+                QueueFace(side, image);
             } else if (fill is { } image) {
                 QueueModelFill(handle, sprite, box, image, x1, y1, x0, y1, x0 + 0.5f, color, shader, renderTargetSize);
             }

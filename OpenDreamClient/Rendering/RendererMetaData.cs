@@ -285,13 +285,13 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
             return val;
         }
 
-        //3D view: what stands up is drawn after what lies flat, from far to near
-        val = Sort3D.CompareTo(other.Sort3D);
+        //3D view: what stands up is drawn after what lies flat, from far to near. Screen objects keep their own order.
+        val = IsScreen ? 0 : Sort3D.CompareTo(other.Sort3D);
         if (val != 0) {
             return val;
         }
 
-        if (Sort3D) {
+        if (Sort3D && !IsScreen) {
             val = other.Depth3D.CompareTo(Depth3D);
             if (val != 0) {
                 return val;

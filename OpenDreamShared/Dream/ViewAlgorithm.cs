@@ -16,6 +16,11 @@ public static class ViewAlgorithm {
         public bool Opaque;
 
         /// <summary>
+        /// The turf itself is opaque (a wall), not only something on it (a closed door)
+        /// </summary>
+        public bool OpaqueTurf;
+
+        /// <summary>
         /// The highest luminosity of the turf and the movables directly on it (not ones inside them)
         /// </summary>
         public int Luminosity;

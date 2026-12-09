@@ -557,12 +557,8 @@ internal sealed partial class DreamViewOverlay {
         float r = 0, g = 0, b = 0;
         if (_view3DLightingPlane != int.MaxValue && Planes.TryGetValue(_view3DLightingPlane, out var lighting)) {
             foreach (var sprite in lighting.Sprites) {
-                if (!sprite.IsScreen || sprite.BlendMode != BlendMode.Add || sprite.MainIcon?.DMI is not { } dmi)
-                    continue;
-
-                var view = _interfaceManager.View;
-                if (MathF.Abs(sprite.TransformToApply.M11) * dmi.IconSize.X < view.Width * IconSize ||
-                    MathF.Abs(sprite.TransformToApply.M22) * dmi.IconSize.Y < view.Height * IconSize)
+                if (!sprite.IsScreen || sprite.BlendMode != BlendMode.Add || sprite.MainIcon?.DMI is not { } dmi ||
+                    !CoversView(sprite, dmi))
                     continue;
 
                 var strength = sprite.AlphaToApply * sprite.ColorToApply.A;

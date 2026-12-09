@@ -57,6 +57,7 @@ internal partial class DreamViewOverlay {
 
             var tile = new ViewAlgorithm.Tile {
                 Opaque = appearance.Opacity,
+                OpaqueTurf = appearance.Opacity,
                 Luminosity = appearance.Luminosity,
                 Lit = (tileRef.Tile.Flags & DreamTileFlags.AreaLit) != 0,
                 DeltaX = delta.X,
