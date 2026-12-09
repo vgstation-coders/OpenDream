@@ -147,7 +147,7 @@ internal sealed partial class DreamViewOverlay {
     private const float View3DGlassAlpha = 0.5f;
 
     private bool _view3DEnabled, _view3DFollow, _view3DFullResolution;
-    private float _view3DTilt, _view3DDistance, _view3DWallHeight, _view3DTableHeight;
+    private float _view3DTilt, _view3DDistance, _view3DWallHeight, _view3DTableHeight, _view3DFraming;
     private int _view3DTableFront;
     private readonly View3DAtomRules _view3DBoxes = new(), _view3DGratings = new(), _view3DDoors = new(), _view3DTables = new();
     private int _view3DUprightPlane, _view3DHeading;
@@ -218,9 +218,20 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private readonly Dictionary<Vector2i, AtomDirection> _view3DHalfTiles = new();
 
+    /// <summary>
+    /// The tiles with lighting of their own this frame
+    /// </summary>
+    private readonly HashSet<Vector2i> _view3DLitTiles = new();
+
+    /// <summary>
+    /// The tiles under fog as high as a wall this frame, which hides the sides of boxes next to it
+    /// </summary>
+    private readonly HashSet<Vector2i> _view3DFogTiles = new();
+
     // This frame's camera, in map coordinates (tiles; x east, y north, z up)
     private Box2 _camWorldAABB;
     private Vector2 _camTarget;
+    private Vector2 _camScreen; // The middle of the view, where the point it looks at shows
     private Vector2 _camForward, _camRight; // On the ground: the way it looks, and its right
     private Vector3 _camPos;
     private float _camSin, _camCos, _camDistance;
@@ -251,6 +262,7 @@ internal sealed partial class DreamViewOverlay {
     private readonly Vector3[] _quadWorld = new Vector3[4];
     private readonly Vector2[] _quadFaceUV = new Vector2[4];
     private readonly Vector2[] _quadProjected = new Vector2[4];
+    private readonly Color[] _quadColors = new Color[4];
 
     // A model face's corners, in the box's own coordinates, and the pixels of its texture there
     private readonly Vector3[] _modelCorners = new Vector3[4];
@@ -305,6 +317,13 @@ internal sealed partial class DreamViewOverlay {
         _configurationManager.OnValueChanged(OpenDreamCVars.View3DTableHeight, value => _view3DTableHeight = value, true);
         _configurationManager.OnValueChanged(OpenDreamCVars.View3DTableFront, value => _view3DTableFront = value, true);
         _configurationManager.OnValueChanged(OpenDreamCVars.View3DFullResolution, value => _view3DFullResolution = value, true);
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3DFraming, value => {
+            _view3DFraming = value;
+            DirtyTileVisibility();
+        }, true);
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3DShadows, value => _view3DShadows = value, true);
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3DFog, value => _view3DFog = value, true);
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3DOpenTurfs, ParseView3DOpenTurfs, true);
     }
 
     /// <summary>
@@ -318,6 +337,8 @@ internal sealed partial class DreamViewOverlay {
         _view3DGratingTiles.Clear();
         _view3DTableTiles.Clear();
         _view3DHalfTiles.Clear();
+        _view3DLitTiles.Clear();
+        _view3DFogTiles.Clear();
         if (!View3DActive) {
             _tileViewRange = _interfaceManager.View;
             _view3DYawSet = false;
@@ -355,11 +376,17 @@ internal sealed partial class DreamViewOverlay {
         _camForward = new Vector2(MathF.Sin(_view3DYaw), MathF.Cos(_view3DYaw));
         _camRight = new Vector2(_camForward.Y, -_camForward.X);
         _camWorldAABB = worldAABB;
-        _camTarget = worldAABB.Center;
+        _camScreen = worldAABB.Center;
+        _camPos = new Vector3(0, 0, _camDistance * _camCos);
+
+        // The player stands ahead of what the camera looks at by however far the ground shown at its height on the screen is
+        var framing = Math.Clamp(_view3DFraming, 0.1f, 0.9f) - 0.5f;
+        var lead = View3DGroundOffset(new Vector2(0, framing * worldAABB.Height))?.Y ?? 0;
+        _camTarget = worldAABB.Center - _camForward * lead;
         var camGround = _camTarget - _camForward * (_camDistance * _camSin);
         _camPos = new Vector3(camGround.X, camGround.Y, _camDistance * _camCos);
         _view3DEyeTile = eyeTile;
-        _tileViewRange = View3DTileRange(worldAABB);
+        _tileViewRange = View3DTileRange(worldAABB, lead);
     }
 
     /// <summary>
@@ -392,7 +419,9 @@ internal sealed partial class DreamViewOverlay {
     /// The tiles the camera can see: far more ahead of it than the 2D view, where the ground recedes. The same whichever
     /// way the camera looks, so turning it doesn't redo the tile visibility every frame.
     /// </summary>
-    private ViewRange View3DTileRange(Box2 worldAABB) {
+    /// <param name="worldAABB">The 2D view</param>
+    /// <param name="lead">How far ahead of what the camera looks at the player stands, in tiles</param>
+    private ViewRange View3DTileRange(Box2 worldAABB, float lead) {
         var view = _interfaceManager.View;
         float reach = Math.Max(view.CenterX, view.CenterY);
         var half = worldAABB.Size / 2;
@@ -405,7 +434,7 @@ internal sealed partial class DreamViewOverlay {
                 break;
             }
 
-            reach = Math.Max(reach, Math.Max(Math.Abs(ground.Value.X), Math.Abs(ground.Value.Y)));
+            reach = Math.Max(reach, Math.Max(Math.Abs(ground.Value.X), Math.Abs(ground.Value.Y - lead)));
         }
 
         // The tops of walls past the far edge still show
@@ -432,7 +461,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         scale = _camDistance / depth;
-        projected = _camTarget + new Vector2(side, ahead * _camCos + d.Z * _camSin) * scale;
+        projected = _camScreen + new Vector2(side, ahead * _camCos + d.Z * _camSin) * scale;
         return true;
     }
 
@@ -461,7 +490,7 @@ internal sealed partial class DreamViewOverlay {
         if (!View3DActive)
             return null;
 
-        var ground = View3DGroundOffset(viewPosition - _camTarget);
+        var ground = View3DGroundOffset(viewPosition - _camScreen);
         return ground == null ? null : _camTarget + _camRight * ground.Value.X + _camForward * ground.Value.Y;
     }
 
@@ -586,6 +615,8 @@ internal sealed partial class DreamViewOverlay {
                 _view3DWindowTiles.Add(tile);
         } else if (kind == View3DKind.Grating) {
             _view3DGratingTiles.Add(tile);
+        } else if (kind == View3DKind.Light && atom.Plane == _view3DLightingPlane) {
+            _view3DLitTiles.Add(tile);
         }
 
         // A card stands half a tile north of its sprite's bottom edge: on its tile's middle, unless its pixel offset
@@ -617,6 +648,8 @@ internal sealed partial class DreamViewOverlay {
 
         if (model != null)
             SetupModel3D(firstSprite, atom, model);
+        else if (kind == View3DKind.Upright)
+            SetupShadow3D(atom, hasOverlays: count - firstSprite > 1 || atom.KeepTogetherGroup != null);
     }
 
     /// <summary>
@@ -925,9 +958,11 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>
     /// Whether the side of a box towards the next tile is hidden by a box there. A wall's isn't by a see-through box, and
-    /// none is by the open half of a half wall.
+    /// none is by the open half of a half wall. Fog as high as a wall hides any.
     /// </summary>
     private bool IsSideHidden3D(Vector2i tile, Vector2i next) {
+        if (_view3DFogTiles.Contains(next))
+            return true;
         if (!_view3DBoxTiles.Contains(next) || (!IsOpaqueTile3D(next) && IsOpaqueTile3D(tile)))
             return false;
 
@@ -1293,7 +1328,7 @@ internal sealed partial class DreamViewOverlay {
         if (_camPos.X < corner.X && !IsSideHidden3D(tile, tile + new Vector2i(-1, 0))) { // West
             if (light) {
                 QueueLightFace(handle, source, shader, color, renderTargetSize, uv, height, edgeAxis: 0, takeMax: false,
-                    p => new Vector3(corner.X, p.Y, 0));
+                    ownLight: FacesSpace3D(tile + new Vector2i(-1, 0)), p => new Vector3(corner.X, p.Y, 0));
             } else {
                 for (var i = 0; i < 4; i++) {
                     var offset = _quadMap[i] - corner;
@@ -1307,7 +1342,7 @@ internal sealed partial class DreamViewOverlay {
         if (_camPos.X > corner.X + 1 && !IsSideHidden3D(tile, tile + new Vector2i(1, 0))) { // East
             if (light) {
                 QueueLightFace(handle, source, shader, color, renderTargetSize, uv, height, edgeAxis: 0, takeMax: true,
-                    p => new Vector3(corner.X + 1, p.Y, 0));
+                    ownLight: FacesSpace3D(tile + new Vector2i(1, 0)), p => new Vector3(corner.X + 1, p.Y, 0));
             } else {
                 for (var i = 0; i < 4; i++) {
                     var offset = _quadMap[i] - corner;
@@ -1321,7 +1356,7 @@ internal sealed partial class DreamViewOverlay {
         if (_camPos.Y < corner.Y && !IsSideHidden3D(tile, tile + new Vector2i(0, -1))) { // South
             if (light) {
                 QueueLightFace(handle, source, shader, color, renderTargetSize, uv, height, edgeAxis: 1, takeMax: false,
-                    p => new Vector3(p.X, corner.Y, 0));
+                    ownLight: FacesSpace3D(tile + new Vector2i(0, -1)), p => new Vector3(p.X, corner.Y, 0));
             } else {
                 for (var i = 0; i < 4; i++) {
                     var offset = _quadMap[i] - corner;
@@ -1335,7 +1370,7 @@ internal sealed partial class DreamViewOverlay {
         if (_camPos.Y > corner.Y + 1 && !IsSideHidden3D(tile, tile + new Vector2i(0, 1))) { // North
             if (light) {
                 QueueLightFace(handle, source, shader, color, renderTargetSize, uv, height, edgeAxis: 1, takeMax: true,
-                    p => new Vector3(p.X, corner.Y + 1, 0));
+                    ownLight: FacesSpace3D(tile + new Vector2i(0, 1)), p => new Vector3(p.X, corner.Y + 1, 0));
             } else {
                 for (var i = 0; i < 4; i++) {
                     var offset = _quadMap[i] - corner;
@@ -1598,12 +1633,19 @@ internal sealed partial class DreamViewOverlay {
         var halfPixel = toCorner * (pixel / 2);
 
         // The sides at the right angle
-        if ((corner.X - _camPos.X) * toCorner.X < 0 && !IsSideHidden3D(tile, tile + new Vector2i((int)toCorner.X, 0)))
-            QueueSide(alongY, corner, UVAt(alongY with { X = alongY.X - halfPixel.X }), UVAt(corner with { X = corner.X - halfPixel.X }),
-                null, null);
-        if ((corner.Y - _camPos.Y) * toCorner.Y < 0 && !IsSideHidden3D(tile, tile + new Vector2i(0, (int)toCorner.Y)))
-            QueueSide(alongX, corner, UVAt(alongX with { Y = alongX.Y - halfPixel.Y }), UVAt(corner with { Y = corner.Y - halfPixel.Y }),
-                null, null);
+        var beside = tile + new Vector2i((int)toCorner.X, 0);
+        if ((corner.X - _camPos.X) * toCorner.X < 0 && !IsSideHidden3D(tile, beside)) {
+            var x = light && FacesSpace3D(beside) ? center.X : corner.X - halfPixel.X;
+
+            QueueSide(alongY, corner, UVAt(alongY with { X = x }), UVAt(corner with { X = x }), null, null);
+        }
+
+        beside = tile + new Vector2i(0, (int)toCorner.Y);
+        if ((corner.Y - _camPos.Y) * toCorner.Y < 0 && !IsSideHidden3D(tile, beside)) {
+            var y = light && FacesSpace3D(beside) ? center.Y : corner.Y - halfPixel.Y;
+
+            QueueSide(alongX, corner, UVAt(alongX with { Y = y }), UVAt(corner with { Y = y }), null, null);
+        }
 
         var seesCut = Vector2.Dot(new Vector2(_camPos.X, _camPos.Y) - center, toCorner) < 0;
         if (seesCut) {
@@ -1859,6 +1901,14 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
+    /// Whether the side of a box facing a tile faces space, which has no lighting, so the box's own lighting is dark along
+    /// that edge. A tile that's only too dark to see has no lighting this frame either, but its side of a wall is dark.
+    /// </summary>
+    private bool FacesSpace3D(Vector2i tile) {
+        return !_view3DLitTiles.Contains(tile) && IsOpenTurf(tile);
+    }
+
+    /// <summary>
     /// Lights one side of a box with the edge of its tile's lighting sprite nearest that side, the same from the
     /// ground to the top
     /// </summary>
@@ -1871,9 +1921,11 @@ internal sealed partial class DreamViewOverlay {
     /// <param name="height">The box's height, in tiles</param>
     /// <param name="edgeAxis">0 for an east or west side, 1 for a north or south side</param>
     /// <param name="takeMax">The side is on the east or north, rather than the west or south</param>
+    /// <param name="ownLight">Light the side with the middle of the box's tile instead, see <see cref="FacesSpace3D"/></param>
     /// <param name="onGround">Where a corner of the sprite's quad meets the side, on the ground</param>
     private void QueueLightFace(DrawingHandleWorld handle, Texture source, ShaderInstance? shader, Color color,
-        Vector2i renderTargetSize, Box2 uv, float height, int edgeAxis, bool takeMax, Func<Vector2, Vector3> onGround) {
+        Vector2i renderTargetSize, Box2 uv, float height, int edgeAxis, bool takeMax, bool ownLight,
+        Func<Vector2, Vector3> onGround) {
         // The two corners on that edge
         int first = -1, second = -1;
         for (var i = 0; i < 4; i++) {
@@ -1885,11 +1937,18 @@ internal sealed partial class DreamViewOverlay {
             }
         }
 
+        var firstCorner = _quadUV[first];
+        var secondCorner = _quadUV[second];
+        if (ownLight) { // Halfway to the opposite edge. Its corners are next to these ones, going round the quad.
+            firstCorner = Vector2.Lerp(firstCorner, _quadUV[(second + 2) % 4], 0.5f);
+            secondCorner = Vector2.Lerp(secondCorner, _quadUV[(first + 2) % 4], 0.5f);
+        }
+
         // Half a texel in from the edge, so it doesn't pick up the next icon in the atlas
         var uvCenter = uv.Center;
         var inset = 1f / Math.Max(1f, MathF.Max(uv.Width * source.Width, uv.Height * source.Height));
-        var firstUV = Vector2.Lerp(_quadUV[first], uvCenter, inset);
-        var secondUV = Vector2.Lerp(_quadUV[second], uvCenter, inset);
+        var firstUV = Vector2.Lerp(firstCorner, uvCenter, inset);
+        var secondUV = Vector2.Lerp(secondCorner, uvCenter, inset);
         var firstGround = onGround(_quadMap[first]);
         var secondGround = onGround(_quadMap[second]);
         var up = new Vector3(0, 0, height);
@@ -1917,6 +1976,12 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private void QueueQuad3D(DrawingHandleWorld handle, Texture source, ShaderInstance? shader, Color color,
         Vector3[] corners, Vector2[] uvs, Vector2i renderTargetSize) {
+        Array.Fill(_quadColors, color);
+        QueueQuad3D(handle, source, shader, _quadColors, corners, uvs, renderTargetSize);
+    }
+
+    private void QueueQuad3D(DrawingHandleWorld handle, Texture source, ShaderInstance? shader, Color[] colors,
+        Vector3[] corners, Vector2[] uvs, Vector2i renderTargetSize) {
         var projected = _quadProjected;
         for (var i = 0; i < 4; i++) {
             if (!Project3D(corners[i], out var point, out _))
@@ -1931,12 +1996,12 @@ internal sealed partial class DreamViewOverlay {
 
         _view3DBatchTexture = source;
         _view3DBatchShader = shader;
-        _view3DVertices.Add(new(projected[0], uvs[0], color));
-        _view3DVertices.Add(new(projected[1], uvs[1], color));
-        _view3DVertices.Add(new(projected[2], uvs[2], color));
-        _view3DVertices.Add(new(projected[0], uvs[0], color));
-        _view3DVertices.Add(new(projected[2], uvs[2], color));
-        _view3DVertices.Add(new(projected[3], uvs[3], color));
+        _view3DVertices.Add(new(projected[0], uvs[0], colors[0]));
+        _view3DVertices.Add(new(projected[1], uvs[1], colors[1]));
+        _view3DVertices.Add(new(projected[2], uvs[2], colors[2]));
+        _view3DVertices.Add(new(projected[0], uvs[0], colors[0]));
+        _view3DVertices.Add(new(projected[2], uvs[2], colors[2]));
+        _view3DVertices.Add(new(projected[3], uvs[3], colors[3]));
     }
 
     /// <summary>

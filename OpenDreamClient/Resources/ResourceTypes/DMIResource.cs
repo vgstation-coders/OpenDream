@@ -10,6 +10,11 @@ using SixLabors.ImageSharp.Processing;
 namespace OpenDreamClient.Resources.ResourceTypes;
 
 public sealed class DMIResource : DreamResource {
+    /// <summary>
+    /// How many rows of pixels, up from the lowest one filled, count as what an icon state stands on
+    /// </summary>
+    private const int FootRows = 12;
+
     public Texture Texture;
     public Vector2i IconSize;
     public DMIParser.ParsedDMIDescription Description;
@@ -225,6 +230,17 @@ public sealed class DMIResource : DreamResource {
         box = left == int.MaxValue ? null : new UIBox2i(left, top, right, bottom);
         _filledBoxes.Add((frame, part), box);
         return box;
+    }
+
+    /// <summary>
+    /// The box around what an icon state's first frame in a direction stands on: the filled pixels near its bottom, in
+    /// pixels from the frame's top-left. Null if it's empty.
+    /// </summary>
+    public UIBox2i? GetFootPixels(string? stateName, AtomDirection direction) {
+        if (GetFilledPixels(stateName, direction, new UIBox2i(Vector2i.Zero, IconSize)) is not { } filled)
+            return null;
+
+        return GetFilledPixels(stateName, direction, new UIBox2i(0, Math.Max(0, filled.Bottom - FootRows), IconSize.X, filled.Bottom));
     }
 
     /// <summary>
