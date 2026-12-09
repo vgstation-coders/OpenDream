@@ -100,6 +100,8 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         if (Master?.MouseOpacity == MouseOpacity.Transparent || !Enabled)
             return;
 
+        overlay.BlockMouseMap3D(handle, renderTargetSize, this);
+
         foreach (var sprite in Sprites) {
             if (sprite.MouseOpacity == MouseOpacity.Transparent || sprite.ShouldPassMouse)
                 continue;

@@ -284,7 +284,10 @@ internal sealed partial class DreamViewOverlay {
         if (IsOpenTurf(eyeTile + offset))
             return View3DCover.Open;
 
-        return (tile.Visibility & ViewAlgorithm.VisibilityFlags.LineOfSight) != 0 ? View3DCover.Dark : View3DCover.Fog;
+        var inSight = _sight3DActive
+            ? _sightLines[offset] != SightLines.Sight.Hidden
+            : (tile.Visibility & ViewAlgorithm.VisibilityFlags.LineOfSight) != 0;
+        return inSight ? View3DCover.Dark : View3DCover.Fog;
     }
 
     /// <summary>
@@ -512,6 +515,7 @@ internal sealed partial class DreamViewOverlay {
             QueueCreased(handle, Texture.White, _quadColors[0].A, _quadColors[1].A, _quadColors[2].A, _quadColors[3].A, renderTargetSize);
         }
 
+        QueueShade3D(handle, renderTargetSize);
         if (!_view3DShadows)
             return;
 
@@ -603,11 +607,19 @@ internal sealed partial class DreamViewOverlay {
 
         void SetCorner(int corner, int cornerRight, int cornerAhead) {
             var position = CornerAt(cornerRight, cornerAhead);
-            var drift = (float)(_gameTiming.RealTime.TotalSeconds * MistDrift % 1);
 
             _quadWorld[corner] = new Vector3(position, 0);
-            _quadFaceUV[corner] = position / MistSize + new Vector2(drift, drift * 0.6f);
+            _quadFaceUV[corner] = MistUV(position);
         }
+    }
+
+    /// <summary>
+    /// The point of the fog's pattern over a point of the map
+    /// </summary>
+    private Vector2 MistUV(Vector2 position) {
+        var drift = (float)(_gameTiming.RealTime.TotalSeconds * MistDrift % 1);
+
+        return position / MistSize + new Vector2(drift, drift * 0.6f);
     }
 
     private void QueuePlain(DrawingHandleWorld handle, Color color, Vector2i renderTargetSize) {

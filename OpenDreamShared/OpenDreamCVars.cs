@@ -25,7 +25,8 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// Not BYOND behaviour: walls cast line-of-sight shadows pixel by pixel, so tiles behind a corner can be partly seen,
-    /// instead of every tile out of sight being hidden whole.
+    /// instead of every tile out of sight being hidden whole. In the 3D view, that's the ground. What stands on it shows
+    /// whole, if there's line of sight to where it stands.
     /// Servers turn it on per client with the ".pixel-shadows on|off" command
     /// (e.g. winset(client, null, "command=\".pixel-shadows on\"")).
     /// Not archived, so one server's choice doesn't carry over to the next server.

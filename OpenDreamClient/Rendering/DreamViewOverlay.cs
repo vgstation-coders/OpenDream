@@ -199,13 +199,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
         RefreshRenderTargets(viewportSize, targetSize);
 
         // Line-of-sight shadows per pixel, which isn't BYOND behaviour (opendream.pixel_shadows)
-        _shadowMaskActive = _pixelShadowsEnabled && !View3DActive && (sight & SightFlags.Blind) == 0;
+        var pixelShadows = _pixelShadowsEnabled && (sight & SightFlags.Blind) == 0;
+        _shadowMaskActive = pixelShadows && !View3DActive;
+        _sight3DActive = pixelShadows && View3DActive;
+        _sight3DSeesTurfs = (sight & SightFlags.SeeTurfs) != 0;
         _shadowIgnoreLight = mobSight == null;
-        if (_shadowMaskActive) {
+        if (pixelShadows) {
             // Turfs are drawn with their bottom-left corner here, see CollectVisibleSprites()
             var eyeTileCorner = _mapSystem.GridTileToWorld(gridUid, grid, eyeTile.GridIndices).Position - Vector2.One;
 
-            DrawShadowMask(worldHandle, viewportSize, args.Viewport.Size, tiles, eyeTileCorner, eyeCoords.Position, worldAABB);
+            if (View3DActive)
+                UpdateSight3D(tiles, eyeTileCorner, eyeCoords.Position);
+            else
+                DrawShadowMask(worldHandle, viewportSize, args.Viewport.Size, tiles, eyeTileCorner, eyeCoords.Position, worldAABB);
         }
 
         CollectVisibleSprites(tiles, gridUid, grid, eye, eyeTile, seeVis, sight, worldAABB, lookupAABB);

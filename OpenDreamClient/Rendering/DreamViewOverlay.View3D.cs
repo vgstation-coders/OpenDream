@@ -590,9 +590,20 @@ internal sealed partial class DreamViewOverlay {
         else
             kind = View3DKind.Upright;
 
+        var isTable = kind == View3DKind.Upright && _view3DTables.Matches(atom);
+        if (_sight3DActive && !isTurf) {
+            var partOfRoom = isTable || kind is View3DKind.Block or View3DKind.Panel or View3DKind.Grating;
+            if (IsCutBySight3D(atom, kind) && !IsOpaqueTile3D(tile) && !IsInSight3D(atomBase, tile, partOfRoom)) {
+                _spriteContainer.RemoveRange(firstSprite, count - firstSprite);
+                return;
+            }
+
+            atom.SeenThroughShade3D = kind == View3DKind.Flat && !atom.ShadowMasked && !_sight3DSeesTurfs;
+        }
+
         var box = View3DBox.Wall;
         var halfCorner = AtomDirection.None;
-        if (kind == View3DKind.Upright && _view3DTables.Matches(atom)) {
+        if (isTable) {
             kind = View3DKind.Block;
             box = View3DBox.Table;
         } else if (kind == View3DKind.Block && _view3DDoors.Matches(atom)) {
@@ -644,6 +655,9 @@ internal sealed partial class DreamViewOverlay {
             sprite.HangsOnWindow = windowHigh;
             sprite.PanelFootprint = panel;
             sprite.PanelGlass = sprite == atom ? glass : null;
+            sprite.SeenThroughShade3D = atom.SeenThroughShade3D;
+            if (atom.SeenThroughShade3D)
+                sprite.Depth3D = float.MaxValue; // Before anything that stands up
         }
 
         if (model != null)
@@ -1152,7 +1166,7 @@ internal sealed partial class DreamViewOverlay {
     /// Whether this sprite goes on the 3D world plane instead of its own
     /// </summary>
     private bool OnWorld3DPlane(RendererMetaData sprite) {
-        return View3DActive && sprite.Sort3D && sprite.Plane < _world3DInsertBefore;
+        return View3DActive && (sprite.Sort3D || sprite.SeenThroughShade3D) && sprite.Plane < _world3DInsertBefore;
     }
 
     private void SortWorld3DPlane() {
