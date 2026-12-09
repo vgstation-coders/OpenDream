@@ -60,6 +60,13 @@ public sealed partial class EntryPoint : GameClient {
         IoCManager.InjectDependencies(this);
 
         _configurationManager.OverrideDefault(CVars.NetPredict, false);
+        // RT holds back a few game states before showing them: one extra to interpolate between, plus net.buffer_size (2).
+        // That's tuned for SS14's 30-60 ticks a second. At BYOND tick rates (10 a second, ~11 for vgstation13) it shows every
+        // server change, like a step or an item moving between slots, about 3 ticks (~300 ms) late.
+        // Interpolation does nothing for us since AtomGlideSystem replaces RT's transform lerping, so like BYOND,
+        // show each state as soon as it arrives.
+        _configurationManager.OverrideDefault(CVars.NetInterp, false);
+        _configurationManager.OverrideDefault(CVars.NetBufferSize, 0);
         _configurationManager.OverrideDefault(CVars.ResAutoScaleEnabled, false); // Fixes weird scaling when sizing windows too small
         // Robust's rich presence advertises SS14, and it logs connection errors whenever Discord's IPC is unresponsive
         _configurationManager.OverrideDefault(CVars.DiscordEnabled, false);
