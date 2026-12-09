@@ -146,59 +146,82 @@ public sealed partial class ControlWindow : InterfaceControl {
     }
 
     public void UpdateAnchors() {
-        var windowSize = Size;
-        if (windowSize.X == 0)
-            windowSize.X = _canvas.PixelWidth;
-        if (windowSize.Y == 0)
-            windowSize.Y = _canvas.PixelHeight;
-
         for (int i = 0; i < ChildControls.Count; i++) {
             InterfaceControl control = ChildControls[i];
+            if (!control.Anchor1.HasValue)
+                continue;
+
             var element = control.UIElement;
-            var elementPos = control.Pos;
-            var elementSize = control.Size;
+            var anchor1 = control.Anchor1.Value.Vector;
+            var anchor2 = control.Anchor2?.Vector;
+            if (anchor2 is { } a2 && (a2.X < anchor1.X || a2.Y < anchor1.Y)) {
+                _sawmill.Warning($"Invalid anchor2 value in DMF for element {control.Id}. Ignoring.");
+                anchor2 = null;
+            }
 
-            if (control.Anchor1.HasValue) {
-                var anchorTo = control.AnchorPosition;
+            // Defaults to anchoring relative to the DMF-defined size
+            var anchorSpace = control.AnchorPosition;
+            if (anchorSpace.X == 0)
+                anchorSpace.X = Size.X;
+            if (anchorSpace.Y == 0)
+                anchorSpace.Y = Size.Y;
 
-                // Defaults to anchoring relative to the DMF-defined size
-                if (anchorTo.X == 0)
-                    anchorTo.X = Size.X;
-                if (anchorTo.Y == 0)
-                    anchorTo.Y = Size.Y;
+            var (position, size) = CalculateAnchoredLayout(control.Pos.Vector, control.Size.Vector,
+                anchor1, anchor2, anchorSpace, _canvas.Size);
 
-                // A size of 0 reaches to the edge of the space the control is anchored in,
-                // e.g. a winset of "pos=0,30;size=0x0" fills everything below y=30
-                if (elementSize.X == 0)
-                    elementSize.X = Math.Max(anchorTo.X - elementPos.X, 0);
-                if (elementSize.Y == 0)
-                    elementSize.Y = Math.Max(anchorTo.Y - elementPos.Y, 0);
-
-                var offset1X = elementPos.X - (anchorTo.X * control.Anchor1.Value.X / 100f);
-                var offset1Y = elementPos.Y - (anchorTo.Y * control.Anchor1.Value.Y / 100f);
-                var left = (_canvas.Width * control.Anchor1.Value.X / 100) + offset1X;
-                var top = (_canvas.Height * control.Anchor1.Value.Y / 100) + offset1Y;
-                LayoutContainer.SetMarginLeft(element, Math.Max(left, 0));
-                LayoutContainer.SetMarginTop(element, Math.Max(top, 0));
-
-                if (control.Anchor2.HasValue) {
-                    if (control.Anchor2.Value.X < control.Anchor1.Value.X ||
-                        control.Anchor2.Value.Y < control.Anchor1.Value.Y) {
-                        _sawmill.Warning($"Invalid anchor2 value in DMF for element {control.Id}. Ignoring.");
-                    } else {
-                        var offset2X = (elementPos.X + elementSize.X) -
-                                       (anchorTo.X * control.Anchor2.Value.X / 100);
-                        var offset2Y = (elementPos.Y + elementSize.Y) -
-                                       (anchorTo.Y * control.Anchor2.Value.Y / 100);
-                        var width = (_canvas.Width * control.Anchor2.Value.X / 100) + offset2X - left;
-                        var height = (_canvas.Height * control.Anchor2.Value.Y / 100) + offset2Y - top;
-                        element.SetWidth = Math.Max(width, 0);
-                        element.SetHeight = Math.Max(height, 0);
-                    }
-                }
+            LayoutContainer.SetMarginLeft(element, position.X);
+            LayoutContainer.SetMarginTop(element, position.Y);
+            if (size is { } newSize) {
+                element.SetWidth = newSize.X;
+                element.SetHeight = newSize.Y;
             }
         }
     }
+
+    /// <summary>
+    /// Where an anchored control goes in its window, the way BYOND lays it out: each corner keeps its distance
+    /// from the point it's anchored to as the window resizes.
+    /// </summary>
+    /// <param name="pos">The control's pos, as the DMF or its last winset gave it</param>
+    /// <param name="size">
+    /// The control's size, as the DMF or its last winset gave it. A 0 reaches to the edge of
+    /// <paramref name="anchorSpace"/>, e.g. a winset of "pos=0,30;size=0x0" fills everything below y=30.
+    /// </param>
+    /// <param name="anchor1">The anchor of the control's top-left corner, in percent of the window</param>
+    /// <param name="anchor2">The anchor of its bottom-right corner, or null if it keeps its size</param>
+    /// <param name="anchorSpace">
+    /// The size of the window that <paramref name="pos"/> and <paramref name="size"/> were given in:
+    /// its DMF size, or its size at the time they were winset
+    /// </param>
+    /// <param name="windowSize">The size of the window now</param>
+    /// <returns>The control's top-left corner, and its new size if it has an <paramref name="anchor2"/></returns>
+    public static (Vector2 Position, Vector2? Size) CalculateAnchoredLayout(Vector2i pos, Vector2i size,
+        Vector2i anchor1, Vector2i? anchor2, Vector2i anchorSpace, Vector2 windowSize) {
+        if (size.X == 0)
+            size.X = Math.Max(anchorSpace.X - pos.X, 0);
+        if (size.Y == 0)
+            size.Y = Math.Max(anchorSpace.Y - pos.Y, 0);
+
+        var offset1X = pos.X - (anchorSpace.X * anchor1.X / 100f);
+        var offset1Y = pos.Y - (anchorSpace.Y * anchor1.Y / 100f);
+        var left = (windowSize.X * anchor1.X / 100f) + offset1X;
+        var top = (windowSize.Y * anchor1.Y / 100f) + offset1Y;
+        var position = new Vector2(Math.Max(left, 0), Math.Max(top, 0));
+        if (anchor2 is not { } a2)
+            return (position, null);
+
+        var offset2X = (pos.X + size.X) - (anchorSpace.X * a2.X / 100f);
+        var offset2Y = (pos.Y + size.Y) - (anchorSpace.Y * a2.Y / 100f);
+        var width = (windowSize.X * a2.X / 100f) + offset2X - left;
+        var height = (windowSize.Y * a2.Y / 100f) + offset2Y - top;
+
+        return (position, new Vector2(Math.Max(width, 0), Math.Max(height, 0)));
+    }
+
+    /// <summary>
+    /// The window's current size, in the same units as the pos and size of its controls
+    /// </summary>
+    private Vector2i CanvasSize => new((int)MathF.Round(_canvas.Width), (int)MathF.Round(_canvas.Height));
 
     /// <summary>
     /// Updates the control's anchoring position to the window's current size.
@@ -206,14 +229,17 @@ public sealed partial class ControlWindow : InterfaceControl {
     /// </summary>
     /// <param name="control">The control triggering the anchor update</param>
     public void UpdateAnchorPosition(InterfaceControl control) {
-        control.AnchorPosition = _canvas.PixelSize;
+        // Not PixelSize: anchoring compares this to the canvas's Size, so at a UI scale other than 1
+        // a control would jump away from the pos it was just winset to
+        var canvasSize = CanvasSize;
+        control.AnchorPosition = canvasSize;
 
         // Also update the anchor position for anything with a size of 0
         foreach (var child in ChildControls) {
             if (child.UIElement.SetWidth == 0)
-                child.AnchorPosition = child.AnchorPosition with {X = _canvas.PixelWidth + child.Size.X};
+                child.AnchorPosition = child.AnchorPosition with {X = canvasSize.X + child.Size.X};
             if (child.UIElement.SetHeight == 0)
-                child.AnchorPosition = child.AnchorPosition with {Y = _canvas.PixelHeight + child.Size.Y};
+                child.AnchorPosition = child.AnchorPosition with {Y = canvasSize.Y + child.Size.Y};
         }
 
         UpdateAnchors();
