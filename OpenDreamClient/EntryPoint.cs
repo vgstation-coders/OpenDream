@@ -27,6 +27,8 @@ public sealed partial class EntryPoint : GameClient {
     [Dependency] private ParticlesManager _particleManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
 
+    private readonly StateApplyTiming _stateApplyTiming = new();
+
     private const string IEUserAgent =
         "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; WOW64; Trident/7.0; .NET4.0C; .NET4.0E; .NET CLR 2.0.50727; .NET CLR 3.0.30729; .NET CLR 3.5.30729)";
 
@@ -58,13 +60,15 @@ public sealed partial class EntryPoint : GameClient {
 
         IoCManager.BuildGraph();
         IoCManager.InjectDependencies(this);
+        IoCManager.InjectDependencies(_stateApplyTiming);
 
         _configurationManager.OverrideDefault(CVars.NetPredict, false);
         // RT's client steers its clock to keep (net.interp ? 2 : 1) + net.buffer_size received game states waiting after each
         // tick, 4 by default, and so shows every server change 4-5 ticks after it arrives. That's tuned for SS14's 30-60 ticks
         // a second. At BYOND tick rates (10 a second, ~11 for vgstation13) a step or an item moving between slots shows up
         // ~400 ms late. Interpolation does nothing for us since AtomGlideSystem replaces RT's transform lerping, so hold back
-        // only the one state RT requires: each change then shows 1-2 ticks after it arrives.
+        // only the one state RT requires: each change then shows 1-2 ticks after it arrives. StateApplyTiming goes further and
+        // applies each state as it arrives, unless opendream.apply_states_on_arrival is off.
         _configurationManager.OverrideDefault(CVars.NetInterp, false);
         _configurationManager.OverrideDefault(CVars.NetBufferSize, 0);
         _configurationManager.OverrideDefault(CVars.ResAutoScaleEnabled, false); // Fixes weird scaling when sizing windows too small
@@ -109,7 +113,11 @@ public sealed partial class EntryPoint : GameClient {
                 _dreamInterface.FrameUpdate(frameEventArgs);
                 _particleManager.FrameUpdate(frameEventArgs); //TODO remove when particles RT PR is merged
                 break;
+            case ModUpdateLevel.InputPostEngine:
+                _stateApplyTiming.FrameInputUpdate();
+                break;
             case ModUpdateLevel.PostEngine:
+                _stateApplyTiming.TickUpdate();
                 break;
         }
     }

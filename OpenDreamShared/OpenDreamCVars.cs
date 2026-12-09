@@ -33,6 +33,14 @@ public abstract class OpenDreamCVars {
     public static readonly CVarDef<bool> PixelShadows =
         CVarDef.Create("opendream.pixel_shadows", false, CVar.CLIENTONLY);
 
+    /// <summary>
+    /// Apply each game state from the server as soon as it arrives, like BYOND, instead of on RT's steady client clock, which
+    /// keeps at least one state waiting and so shows every change 1-2 ticks after it arrives. Turn it off on a connection
+    /// that delivers states unevenly; then net.buffer_size sets how many states are kept waiting to smooth that over.
+    /// </summary>
+    public static readonly CVarDef<bool> ApplyStatesOnArrival =
+        CVarDef.Create("opendream.apply_states_on_arrival", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
     public static readonly CVarDef<string> WorldParams =
         CVarDef.Create("opendream.world_params", string.Empty, CVar.SERVERONLY);
 
