@@ -680,21 +680,14 @@ public sealed class DreamIconOperationDrawBox(Color rgb, Vector2i startPixel, Ve
 
     public void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
         // FIXME: This stuff can definitely be calculated once/ahead of time but we can't guarantee this in OnApply
-        var left = Math.Max(_bottomLeft.X, bounds.Left);
-        var top = Math.Max(bounds.Bottom - (_topRight.Y - bounds.Top), bounds.Top);
-        var right = Math.Min(_topRight.X, bounds.Right);
-        var bottom = Math.Min(bounds.Bottom - (_bottomLeft.Y - bounds.Top), bounds.Bottom);
+        // The box is counted from the frame's bottom left, and bounds is where the frame sits in the whole image
+        var left = Math.Max(bounds.Left + _bottomLeft.X, bounds.Left);
+        var top = Math.Max(bounds.Bottom - _topRight.Y, bounds.Top);
+        var right = Math.Min(bounds.Left + _topRight.X, bounds.Right);
+        var bottom = Math.Min(bounds.Bottom - _bottomLeft.Y, bounds.Bottom);
 
-        if (left > right || top > bottom)
-            return; // The box is entirely outside this frame's bounds; nothing to draw
-
-        var workingBounds = new UIBox2i(left, top, right, bottom);
-
-        var endPosY = Math.Min(bounds.Bottom, workingBounds.Bottom);
-        var endPosX = Math.Min(bounds.Right, workingBounds.Right);
-
-        for (int y = workingBounds.Top; y < endPosY; y++) {
-            for (int x = workingBounds.Left; x < endPosX; x++) {
+        for (int y = top; y < bottom; y++) {
+            for (int x = left; x < right; x++) {
                 int dstPixelPosition = (y * imageSpan) + x;
 
                 pixels[dstPixelPosition].FromRgba32(_color);
@@ -812,17 +805,17 @@ public sealed class DreamIconOperationShift(Vector2i shift, bool wrap) : IDreamI
             }
         }
 
-        // shift step
+        // shift step, relative to the frame's corner since bounds is where the frame sits in the whole image
         int shiftY = wrap ? shift.Y % bounds.Height : Math.Clamp(shift.Y, -bounds.Height, bounds.Height);
         int shiftX = wrap ? shift.X % bounds.Width : Math.Clamp(shift.X, -bounds.Width, bounds.Width);
 
         for (int y = bounds.Top; y < bounds.Bottom; y++) {
             bool wrappingY = false;
             var relativeY = y - bounds.Top + shiftY; // this one is backwards because icons are top to bottom in RT
-            if(relativeY < bounds.Top) {
+            if(relativeY < 0) {
                 relativeY += bounds.Height;
                 wrappingY = true;
-            } else if (relativeY >= bounds.Bottom) {
+            } else if (relativeY >= bounds.Height) {
                 relativeY -= bounds.Height;
                 wrappingY = true;
             }
@@ -830,10 +823,10 @@ public sealed class DreamIconOperationShift(Vector2i shift, bool wrap) : IDreamI
             for (int x = bounds.Left; x < bounds.Right; x++) {
                 bool wrappingX = false;
                 var relativeX = x - bounds.Left - shiftX;
-                if(relativeX < bounds.Left) {
+                if(relativeX < 0) {
                     relativeX += bounds.Width;
                     wrappingX = true;
-                } else if (relativeX >= bounds.Right) {
+                } else if (relativeX >= bounds.Width) {
                     relativeX -= bounds.Width;
                     wrappingX = true;
                 }
@@ -900,27 +893,25 @@ public sealed class DreamIconOperationTurn(float angle) : IDreamIconOperation {
     }
 
     public void ApplyToFrame(Rgba32[] pixels, int imageSpan, int frame, AtomDirection dir, UIBox2i bounds) {
-        // I'm not gonna lie I just looked this up and translated it from JS, far from a math buff
+        // BYOND doesn't turn an icon that isn't square
         int size = bounds.Width;
-        var copy = new Rgba32[size, size];
-        for (int y = bounds.Top; y < bounds.Bottom; y++) {
-            for (int x = bounds.Left; x < bounds.Right; x++) {
-                int dstPixelPosition = (y * imageSpan) + x;
+        if (_degrees is not (90 or 180 or 270) || bounds.Height != size)
+            return;
 
-                copy[y, x] = pixels[dstPixelPosition];
-            }
-        }
+        // bounds is where this frame sits in the whole image, so copy the frame out and work relative to its corner
+        var copy = new Rgba32[size * size];
+        for (int y = 0; y < size; y++)
+            Array.Copy(pixels, ((bounds.Top + y) * imageSpan) + bounds.Left, copy, y * size, size);
 
-        // We assume bounds is a square
-        for (int y = bounds.Top; y < bounds.Bottom; y++) {
-            for (int x = bounds.Left; x < bounds.Right; x++) {
-                int dstPixelPosition = (y * imageSpan) + x;
+        // Each pixel takes the one the clockwise rotation brings to it; rows go top to bottom
+        for (int y = 0; y < size; y++) {
+            int rowStart = ((bounds.Top + y) * imageSpan) + bounds.Left;
 
-                pixels[dstPixelPosition] = _degrees switch {
-                    90 => copy[size - 1 - x, y],
-                    180 => copy[size - 1 - y, size - 1 - x],
-                    270 => copy[x, size - 1 - y],
-                    _ => copy[y, x]
+            for (int x = 0; x < size; x++) {
+                pixels[rowStart + x] = _degrees switch {
+                    90 => copy[((size - 1 - x) * size) + y],
+                    180 => copy[((size - 1 - y) * size) + (size - 1 - x)],
+                    _ => copy[(x * size) + (size - 1 - y)] // 270
                 };
             }
         }
