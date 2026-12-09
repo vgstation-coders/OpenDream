@@ -141,6 +141,11 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private const float View3DCutDepth = 20f;
 
+    /// <summary>
+    /// The most opaque a panel's glass gets. Some icons draw theirs nearly solid, as it's only seen from above in 2D.
+    /// </summary>
+    private const float View3DGlassAlpha = 0.5f;
+
     private bool _view3DEnabled, _view3DFollow, _view3DFullResolution;
     private float _view3DTilt, _view3DDistance, _view3DWallHeight, _view3DTableHeight;
     private int _view3DTableFront;
@@ -540,14 +545,15 @@ internal sealed partial class DreamViewOverlay {
         var atom = _spriteContainer[count - 1];
         Icon3DResource? model = null;
         var panel = default(Box2);
-        Vector2? glass = null;
+        (Vector2, float)? glass = null;
         View3DKind kind;
         if (atom.Plane >= _view3DLightingPlane)
             kind = View3DKind.Light;
         else if ((model = FindIcon3D(atom)) != null)
             kind = View3DKind.Model;
         else if (opaque || _view3DBoxes.Matches(atom))
-            kind = !opaque && FindEdgePanel3D(atom, out panel, out glass) ? View3DKind.Panel : View3DKind.Block;
+            kind = opaque || !FindEdgePanel3D(atom, out panel, out glass) ? View3DKind.Block :
+                IsOpen3D(atom) ? View3DKind.Flat : View3DKind.Panel;
         else if (_view3DGratings.Matches(atom))
             kind = View3DKind.Grating;
         else if (isTurf || LiesFlat3D(atom.Plane, atom.Layer) || IsOnItsSide3D(atom.TransformToApply))
@@ -882,8 +888,8 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     /// <param name="atom">The atom's own sprite</param>
     /// <param name="footprint">The strip, in map coordinates</param>
-    /// <param name="glass">The middle of a pixel with the colour of its glass, in map coordinates, if it's see-through</param>
-    private bool FindEdgePanel3D(RendererMetaData atom, out Box2 footprint, out Vector2? glass) {
+    /// <param name="glass">If it's see-through, see <see cref="RendererMetaData.PanelGlass"/></param>
+    private bool FindEdgePanel3D(RendererMetaData atom, out Box2 footprint, out (Vector2 Point, float Fade)? glass) {
         footprint = default;
         glass = null;
         if (atom.MainIcon is not { DMI: { } dmi } icon)
@@ -902,12 +908,19 @@ internal sealed partial class DreamViewOverlay {
 
         footprint = new Box2(PixelToMap(bounds.Left, bounds.Bottom), PixelToMap(bounds.Right, bounds.Top));
         if (shape.Glass is { } pixel)
-            glass = PixelToMap(pixel.X + 0.5f, pixel.Y + 0.5f);
+            glass = (PixelToMap(pixel.X + 0.5f, pixel.Y + 0.5f), MathF.Min(1, View3DGlassAlpha / shape.GlassAlpha));
 
         return true;
 
         // Pixels count down from the icon's top, and map coordinates go up
         Vector2 PixelToMap(float x, float y) => atom.Position + new Vector2(x, size.Y - y) / IconSize;
+    }
+
+    /// <summary>
+    /// Whether a panel is an open door, going by its icon state. Only its track is left, which lies on the floor.
+    /// </summary>
+    private static bool IsOpen3D(RendererMetaData atom) {
+        return atom.MainIcon?.IconState?.Contains("open", StringComparison.OrdinalIgnoreCase) ?? false;
     }
 
     /// <summary>
@@ -1353,7 +1366,12 @@ internal sealed partial class DreamViewOverlay {
     private void QueuePanel3D(DrawingHandleWorld handle, Texture source, Color color, RendererMetaData sprite,
         Vector2i renderTargetSize, ShaderInstance? shader) {
         var box = sprite.PanelFootprint;
-        var glass = sprite.PanelGlass;
+        var glass = sprite.PanelGlass?.Point;
+
+        // The mouse map's colors say what was clicked, so they can't fade
+        var sideColor = color;
+        if (sprite.PanelGlass is { } pane && shader != BlockColorInstance && shader != _shadowMaskedBlockColorInstance)
+            sideColor = color.WithAlpha(color.A * pane.Fade);
 
         // A glass box on its tile (a full window) already has glass there
         if (glass == null || !_view3DWindowTiles.Contains(sprite.AtomTile)) {
@@ -1398,7 +1416,7 @@ internal sealed partial class DreamViewOverlay {
             SetStandingCorner(1, new Vector3(right, 0), glass ?? right);
             SetStandingCorner(2, new Vector3(right, _view3DWallHeight), glass ?? rightAcross);
             SetStandingCorner(3, new Vector3(left, _view3DWallHeight), glass ?? leftAcross);
-            QueueQuad3D(handle, source, shader, color, _quadWorld, _quadFaceUV, renderTargetSize);
+            QueueQuad3D(handle, source, shader, sideColor, _quadWorld, _quadFaceUV, renderTargetSize);
         }
 
         // Half a pixel in, so it doesn't pick up what's beside the strip

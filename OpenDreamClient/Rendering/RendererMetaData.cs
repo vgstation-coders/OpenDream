@@ -99,10 +99,10 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public Box2 PanelFootprint;
 
     /// <summary>
-    /// The point of this sprite's 2D drawing with the colour of the panel's glass, in map coordinates, if it's the glass
-    /// (3D view, <see cref="View3DKind.Panel"/>)
+    /// The point of this sprite's 2D drawing with the color of the panel's glass, in map coordinates, and what to multiply
+    /// its opacity by, if this is the glass (3D view, <see cref="View3DKind.Panel"/>)
     /// </summary>
-    public Vector2? PanelGlass;
+    public (Vector2 Point, float Fade)? PanelGlass;
 
     /// <summary>
     /// How far ahead of the camera this stands, for drawing far things first (3D view)

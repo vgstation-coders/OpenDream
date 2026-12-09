@@ -126,21 +126,43 @@ public sealed class DMIResource : DreamResource {
         if (Icon3DResource.FindOpaquePixels(image, x, y, size.X, size.Y) is not { } bounds)
             return null;
 
+        // Only panes have glass, and they're thin
+        if (bounds.Width * bounds.Height * 2 > size.X * size.Y)
+            return new FrameShape(bounds, null, 1f);
+
         var pixels = image.GetPixelSpan();
-        var clearest = bounds.TopLeft;
-        byte clearestAlpha = byte.MaxValue;
+        var colors = new Dictionary<Rgba32, (int Count, Vector2i Pixel)>();
+        var filled = 0;
+        var seeThrough = false;
         for (var row = bounds.Top; row < bounds.Bottom; row++) {
             for (var column = bounds.Left; column < bounds.Right; column++) {
-                var alpha = pixels[(y + row) * image.Width + x + column].A;
-                if (alpha == 0 || alpha >= clearestAlpha)
+                var pixel = pixels[(y + row) * image.Width + x + column];
+                if (pixel.A == 0)
                     continue;
 
-                clearest = new Vector2i(column, row);
-                clearestAlpha = alpha;
+                var count = colors.TryGetValue(pixel, out var found) ? found.Count : 0;
+                colors[pixel] = (count + 1, count == 0 ? new Vector2i(column, row) : found.Pixel);
+                filled++;
+                seeThrough |= pixel.A < byte.MaxValue;
             }
         }
 
-        return new FrameShape(bounds, clearestAlpha < byte.MaxValue ? clearest : null);
+        if (!seeThrough)
+            return new FrameShape(bounds, null, 1f);
+
+        // The clearest color there's enough of to be the pane and not a highlight, or else the most common one
+        (int Count, Vector2i Pixel, byte Alpha) glass = default, common = default;
+        foreach (var (color, (count, pixel)) in colors) {
+            if (count > common.Count)
+                common = (count, pixel, color.A);
+            if (count * 8 >= filled && color.A < byte.MaxValue && (glass.Count == 0 || color.A < glass.Alpha))
+                glass = (count, pixel, color.A);
+        }
+
+        if (glass.Count == 0)
+            glass = common;
+
+        return new FrameShape(bounds, glass.Pixel, glass.Alpha / (float)byte.MaxValue);
     }
 
     /// <summary>
@@ -303,8 +325,9 @@ public sealed class DMIResource : DreamResource {
     /// What's drawn in an icon's frame
     /// </summary>
     /// <param name="Bounds">The smallest box around the pixels that aren't fully transparent, from the frame's top-left</param>
-    /// <param name="Glass">The clearest of those pixels, if any is see-through, from the frame's top-left</param>
-    public readonly record struct FrameShape(UIBox2i Bounds, Vector2i? Glass);
+    /// <param name="Glass">A pixel with the color of its glass, from the frame's top-left, if it's a thin see-through pane</param>
+    /// <param name="GlassAlpha">How opaque that pixel is, from 0 to 1</param>
+    public readonly record struct FrameShape(UIBox2i Bounds, Vector2i? Glass, float GlassAlpha);
 
     public struct State {
         public Dictionary<AtomDirection, AtlasTexture[]> Frames;
