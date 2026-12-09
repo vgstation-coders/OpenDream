@@ -151,7 +151,7 @@ public static class DreamStylesheet {
             PaddingTop = 3 // Account for the active button's ContentMarginBottomOverride
         };
 
-        _baseRules = new StyleRule[] {
+        _baseRules = [
             Element<WindowRoot>()
                 .Prop(UIRoot.StylePropBackground, DefaultBackgroundColor),
 
@@ -364,7 +364,7 @@ public static class DreamStylesheet {
                     ContentMarginTopOverride = 2,
                     ContentMarginBottomOverride = 2,
                 }),
-        };
+        ];
 
         return new Stylesheet(_baseRules);
     }
