@@ -2642,7 +2642,11 @@ namespace OpenDreamRuntime.Procs {
                 return ProcStatus.Continue;
 
             IEnumerable<DreamConnection> clients;
-            if (receiver is DreamObjectMob { Connection: {} mobConnection }) {
+            if (receiver is DreamObjectMob mob) {
+                // BYOND silently ignores browse() to a mob with no client attached
+                if (mob.Connection is not { } mobConnection)
+                    return ProcStatus.Continue;
+
                 clients = new[] { mobConnection };
             } else if (receiver is DreamObjectClient receiverClient) {
                 clients = new[] { receiverClient.Connection };

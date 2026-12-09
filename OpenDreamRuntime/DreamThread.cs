@@ -540,6 +540,12 @@ namespace OpenDreamRuntime {
 
             var dreamMan = IoCManager.Resolve<DreamManager>();
 
+            // Procs queued in the same tick can still run after del(world). There's no world.Error() to call anymore.
+            if (dreamMan.WorldInstance is not { Deleted: false }) {
+                Logger.GetSawmill("opendream").Warning($"Ignoring a runtime error after the world was deleted: {exception.Message}");
+                return;
+            }
+
             ErrorMessageBuilder.Clear();
             ErrorMessageBuilder.AppendLine($"Exception occurred: {exception.Message}");
 

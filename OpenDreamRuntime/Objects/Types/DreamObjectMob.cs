@@ -95,11 +95,12 @@ public sealed class DreamObjectMob : DreamObjectMovable {
                     break;
                 }
 
-                // Ensure "canonical" form
-                Key = DreamProcNativeHelpers.Ckey(Key);
+                // BYOND keeps the key as assigned and matches players by ckey.
+                // A matching player's own key replaces it when they connect (see DreamConnection.Mob).
+                var ckey = DreamProcNativeHelpers.Ckey(Key);
 
                 foreach (var connection in DreamManager.Connections) {
-                    if (DreamProcNativeHelpers.Ckey(connection.Key) == Key) {
+                    if (DreamProcNativeHelpers.Ckey(connection.Key) == ckey) {
                         connection.Mob = this;
                         break;
                     }
