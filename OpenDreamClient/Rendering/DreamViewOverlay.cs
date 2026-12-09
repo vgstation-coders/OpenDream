@@ -196,7 +196,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         var tiles = CalculateTileVisibility(gridUid, grid, eyeTile, seeVis, mobSight?.SeeInDark);
 
-        RefreshRenderTargets(args.WorldHandle, viewportSize, targetSize);
+        RefreshRenderTargets(viewportSize, targetSize);
 
         // Line-of-sight shadows per pixel, which isn't BYOND behaviour (opendream.pixel_shadows)
         _shadowMaskActive = _pixelShadowsEnabled && !View3DActive && (sight & SightFlags.Blind) == 0;
@@ -540,6 +540,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return blendAndColor;
     }
 
+    /// <param name="handle">Draws onto the current render target</param>
+    /// <param name="renderTargetSize">The render target's size, in icon pixels</param>
+    /// <param name="iconMetaData">The sprite to draw</param>
+    /// <param name="positionOffset">Added to the sprite's position, in tiles</param>
     /// <param name="project3D">Drawn onto a plane, so through the 3D view's camera if it's on</param>
     public void DrawIcon(DrawingHandleWorld handle, Vector2i renderTargetSize, RendererMetaData iconMetaData, Vector2 positionOffset, bool project3D = false) {
         DreamIcon? icon = iconMetaData.MainIcon;
@@ -604,7 +608,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// </summary>
     /// <param name="size">The view's size, in icon pixels. The mouse map's size.</param>
     /// <param name="targetSize">The base and plane render targets' size, see <see cref="ViewScale"/></param>
-    private void RefreshRenderTargets(DrawingHandleWorld handle, Vector2i size, Vector2i targetSize) {
+    private void RefreshRenderTargets(Vector2i size, Vector2i targetSize) {
         if (_baseRenderTarget == null || _baseRenderTarget.Size != targetSize || _mouseMapRenderTarget!.Size != size) {
             _baseRenderTarget?.Dispose();
             _mouseMapRenderTarget?.Dispose();
@@ -647,7 +651,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return plane;
     }
 
-    /// <param name="viewportSize">The planes' render target size, see <see cref="ViewScale"/></param>
+    /// <summary>
+    /// Puts each sprite on its plane, or draws it onto its render_target. The planes' render targets are
+    /// <paramref name="viewportSize"/>, see <see cref="ViewScale"/>.
+    /// </summary>
     private void ProcessSprites(DrawingHandleWorld handle, Vector2i viewportSize, Box2 worldAABB) {
         using var _ = _prof.Group("process sprites / draw render targets");
 
@@ -769,7 +776,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
     }
 
-    /// <param name="lookupAABB">Where map atoms are drawn from: the view, or further in 3D</param>
+    /// <summary>
+    /// Collects the sprites of what's in view. Map atoms are drawn from <paramref name="lookupAABB"/>: the view, or
+    /// further in 3D.
+    /// </summary>
     private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, EntityUid eye, TileRef eyeTile, sbyte seeVis, SightFlags sight, Box2 worldAABB, Box2 lookupAABB) {
         _spriteContainer.Clear();
         if (View3DActive)
@@ -922,7 +932,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // The group is drawn at one pixel per icon pixel, whatever it's drawn onto afterwards
         var drawScale = _drawScale;
-        _drawScale = 1f;
+        _drawScale = 1;
 
         iconMetaData.TransformToApply = Matrix3x2.Identity;
         iconMetaData.ColorToApply = Color.White;

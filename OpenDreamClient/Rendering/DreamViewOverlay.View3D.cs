@@ -134,7 +134,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>
     /// What's being drawn is scaled up this much, onto a plane at <see cref="ViewScale"/>
     /// </summary>
-    private float _drawScale = 1f;
+    private int _drawScale = 1;
 
     /// <summary>
     /// The tiles whose visibility is worked out this frame, centred on the eye. The view in 2D, bigger in 3D.
@@ -246,9 +246,9 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Sets up this frame's camera, looking at the middle of the view
+    /// Sets up this frame's camera, looking at the middle of the view. The camera turns to follow
+    /// <paramref name="eye"/>, the player's mob, if opendream.view3d_follow is on.
     /// </summary>
-    /// <param name="eye">The player's mob, which the camera turns to follow if opendream.view3d_follow is on</param>
     private void SetupView3D(Box2 worldAABB, Vector2i eyeTile, EntityUid eye) {
         View3DActive = _view3DEnabled;
         _view3DBoxTiles.Clear();
@@ -348,8 +348,10 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Where a point in the 3D world shows up, in the 2D view's map coordinates
+    /// Where a point in the 3D world shows up in the 2D view
     /// </summary>
+    /// <param name="point">The point: its map coordinates, and its height above the ground in tiles</param>
+    /// <param name="projected">Where it shows up, in the 2D view's map coordinates</param>
     /// <param name="scale">How much bigger things are there than in the 2D view</param>
     /// <returns>False if the point is behind the camera</returns>
     private bool Project3D(Vector3 point, out Vector2 projected, out float scale) {
@@ -400,6 +402,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>
     /// The point of a sprite's 2D drawing that shows at a point of the view
     /// </summary>
+    /// <param name="sprite">The sprite, as this frame drew it</param>
     /// <param name="viewPosition">The point, in the 2D view's map coordinates</param>
     public Vector2 View3DUnproject(RendererMetaData sprite, Vector2 viewPosition) {
         if (!View3DActive || sprite.Kind3D == View3DKind.None)
@@ -450,11 +453,14 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Decides how a map atom's sprites are drawn in 3D: the sprites from <paramref name="firstSprite"/> to the end of
-    /// the sprite list, the last being the atom's own.
+    /// Decides how a map atom's sprites are drawn in 3D
     /// </summary>
+    /// <param name="firstSprite">The atom's first sprite in the sprite list. Its sprites run to the end of the list, the
+    /// last being the atom's own.</param>
     /// <param name="atomBase">The bottom-left corner of the atom's tile, in map coordinates</param>
     /// <param name="tile">The atom's grid tile</param>
+    /// <param name="isTurf">The atom is a turf</param>
+    /// <param name="opaque">The atom's opacity is set</param>
     private void Classify3D(int firstSprite, Vector2 atomBase, Vector2i tile, bool isTurf, bool opaque) {
         var count = _spriteContainer.Count;
         if (!View3DActive || firstSprite >= count)
@@ -480,7 +486,7 @@ internal sealed partial class DreamViewOverlay {
         // A card stands half a tile north of its sprite's bottom edge: on its tile's middle, unless its pixel offset
         // moves it. Its overlays stand with it.
         var iconWidth = atom.MainIcon?.DMI?.IconSize.X ?? IconSize;
-        var anchor = new Vector2(atom.Position.X + iconWidth / (2f * IconSize), atom.Position.Y);
+        var anchor = atom.Position with { X = atom.Position.X + iconWidth / (2f * IconSize) };
         var ground = kind == View3DKind.Upright ? anchor + new Vector2(0, 0.5f) : atomBase + new Vector2(0.5f);
 
         for (var i = firstSprite; i < count; i++) {
@@ -861,15 +867,20 @@ internal sealed partial class DreamViewOverlay {
 
     public void EndPlaneDraw(DrawingHandleWorld handle) {
         FlushView3D(handle);
-        _drawScale = 1f;
+        _drawScale = 1;
     }
 
     /// <summary>
     /// Draws a sprite's quad onto the current render target, through the 3D view's camera if the sprite is in it
     /// </summary>
+    /// <param name="handle">Draws onto the current render target</param>
+    /// <param name="texture">The quad's texture</param>
     /// <param name="size">The quad's size, in icon pixels</param>
     /// <param name="drawMatrix">Places the quad in 2D, see <see cref="CalculateDrawingMatrix"/></param>
+    /// <param name="color">Multiplies the texture's colors</param>
+    /// <param name="sprite">The sprite the quad draws</param>
     /// <param name="renderTargetSize">The render target's size, in icon pixels</param>
+    /// <param name="shader">Draws the quad, or null for the default</param>
     /// <param name="project3D">Drawn onto a plane, rather than a render_target or KEEP_TOGETHER group</param>
     public void DrawSpriteQuad(DrawingHandleWorld handle, Texture texture, Vector2 size, Matrix3x2 drawMatrix, Color color,
         RendererMetaData sprite, Vector2i renderTargetSize, ShaderInstance? shader, bool project3D) {
@@ -882,7 +893,7 @@ internal sealed partial class DreamViewOverlay {
         FlushView3D(handle);
         if (project3D)
             drawMatrix *= UprightTransform(sprite, renderTargetSize);
-        if (_drawScale != 1f)
+        if (_drawScale != 1)
             drawMatrix *= Matrix3x2.CreateScale(_drawScale);
 
         handle.UseShader(shader);
@@ -894,7 +905,7 @@ internal sealed partial class DreamViewOverlay {
     /// Scales a matrix that draws in icon pixels to draw onto the current render target
     /// </summary>
     public Matrix3x2 ScaleToTarget(Matrix3x2 matrix) {
-        return _drawScale == 1f ? matrix : matrix * Matrix3x2.CreateScale(_drawScale);
+        return _drawScale == 1 ? matrix : matrix * Matrix3x2.CreateScale(_drawScale);
     }
 
     /// <summary>
@@ -936,9 +947,9 @@ internal sealed partial class DreamViewOverlay {
 
         // Corners in the order Clyde gives a texture rect its texture coordinates
         _quadMap[0] = RenderTargetToMap(Vector2.Transform(Vector2.Zero, drawMatrix), renderTargetSize);
-        _quadMap[1] = RenderTargetToMap(Vector2.Transform(new Vector2(size.X, 0), drawMatrix), renderTargetSize);
+        _quadMap[1] = RenderTargetToMap(Vector2.Transform(size with { Y = 0 }, drawMatrix), renderTargetSize);
         _quadMap[2] = RenderTargetToMap(Vector2.Transform(size, drawMatrix), renderTargetSize);
-        _quadMap[3] = RenderTargetToMap(Vector2.Transform(new Vector2(0, size.Y), drawMatrix), renderTargetSize);
+        _quadMap[3] = RenderTargetToMap(Vector2.Transform(size with { X = 0 }, drawMatrix), renderTargetSize);
         _quadUV[0] = uv.BottomLeft;
         _quadUV[1] = uv.BottomRight;
         _quadUV[2] = uv.TopRight;
@@ -1049,7 +1060,14 @@ internal sealed partial class DreamViewOverlay {
     /// face's texture. Without a front, its 2D sprite goes on the front instead. The box's own sprite fills in the faces
     /// its 3D textures lack with the edges of its front.
     /// </summary>
+    /// <param name="handle">Draws onto the current render target</param>
+    /// <param name="source">The texture the 2D sprite is in, such as an atlas</param>
+    /// <param name="uv">Where the 2D sprite is in <paramref name="source"/></param>
     /// <param name="size">The 2D sprite's size, in icon pixels</param>
+    /// <param name="color">Multiplies the textures' colors</param>
+    /// <param name="sprite">The model's sprite</param>
+    /// <param name="renderTargetSize">The render target's size, in icon pixels</param>
+    /// <param name="shader">Draws the faces, or null for the default</param>
     /// <remarks>
     /// Each texture is as seen from straight in front of its face, upright, at one pixel per pixel of the map's icons.
     /// The box's own coordinates are tiles right and back from its front-left corner, as seen from in front of it.
@@ -1079,7 +1097,7 @@ internal sealed partial class DreamViewOverlay {
                 for (var i = 0; i < 4; i++) {
                     var offset = _quadMap[i] - sprite.ModelOrigin;
 
-                    _quadWorld[i] = new Vector3(ModelToGround(sprite, new Vector2(offset.X, y0)), offset.Y);
+                    _quadWorld[i] = new Vector3(ModelToGround(sprite, offset with { Y = y0 }), offset.Y);
                 }
 
                 QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
@@ -1171,7 +1189,17 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>
     /// Fills a side of a model's box with one column of its front, carried across it
     /// </summary>
+    /// <param name="handle">Draws onto the current render target</param>
+    /// <param name="sprite">The model's sprite</param>
+    /// <param name="image">The box's front</param>
+    /// <param name="leftX">The side's left edge, as seen from outside the box: its X in the box's own coordinates</param>
+    /// <param name="leftY">The side's left edge: its Y in the box's own coordinates</param>
+    /// <param name="rightX">The side's right edge: its X in the box's own coordinates</param>
+    /// <param name="rightY">The side's right edge: its Y in the box's own coordinates</param>
     /// <param name="column">The column of the front, in pixels from its left</param>
+    /// <param name="color">Multiplies the front's colors</param>
+    /// <param name="shader">Draws the side, or null for the default</param>
+    /// <param name="renderTargetSize">The render target's size, in icon pixels</param>
     private void QueueModelFill(DrawingHandleWorld handle, RendererMetaData sprite, FaceImage image, float leftX, float leftY,
         float rightX, float rightY, float column, Color color, ShaderInstance? shader, Vector2i renderTargetSize) {
         var height = sprite.ModelHeight;
@@ -1207,6 +1235,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>
     /// Whether the camera is outside a side of a model's box, so it sees it
     /// </summary>
+    /// <param name="sprite">The model's sprite</param>
     /// <param name="point">A point on the side, in the box's own coordinates</param>
     /// <param name="outward">Out of the side, in the box's own coordinates</param>
     private bool SeesModelSide(RendererMetaData sprite, Vector2 point, Vector2 outward) {
@@ -1220,6 +1249,13 @@ internal sealed partial class DreamViewOverlay {
     /// Lights one side of a box with the edge of its tile's lighting sprite nearest that side, the same from the
     /// ground to the top
     /// </summary>
+    /// <param name="handle">Draws onto the current render target</param>
+    /// <param name="source">The texture the lighting sprite is in, such as an atlas</param>
+    /// <param name="shader">Draws the side, or null for the default</param>
+    /// <param name="color">Multiplies the lighting sprite's colors</param>
+    /// <param name="renderTargetSize">The render target's size, in icon pixels</param>
+    /// <param name="uv">Where the lighting sprite is in <paramref name="source"/></param>
+    /// <param name="height">The box's height, in tiles</param>
     /// <param name="edgeAxis">0 for an east or west side, 1 for a north or south side</param>
     /// <param name="takeMax">The side is on the east or north, rather than the west or south</param>
     /// <param name="onGround">Where a corner of the sprite's quad meets the side, on the ground</param>

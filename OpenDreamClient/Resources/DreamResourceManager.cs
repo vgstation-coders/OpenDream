@@ -31,6 +31,7 @@ public interface IDreamResourceManager {
     /// Finds an icon's 3D textures for the 3D view (opendream.view3d): the ".3d.dmi" file beside its ".dmi", if the
     /// server has one. Asks the server once per icon.
     /// </summary>
+    /// <param name="iconResourceId">The resource ID of the icon's ".dmi"</param>
     /// <param name="onResult">Given the resource ID of the 3D textures, or 0 if there are none</param>
     void LookupIcon3DAsync(int iconResourceId, Action<int> onResult);
 
