@@ -114,7 +114,12 @@ public sealed partial class WindowDescriptor : ControlDescriptor {
         if (!attributes.TryGet("type", out var elementType) || elementType is not ValueDataNode elementTypeValue)
             return null;
 
-        if (elementTypeValue.Value == "MAIN") {
+        // BYOND doesn't care about the case of a type, and a winset() commonly creates controls with "type=browser".
+        // Store it upper-case so it matches the elements a DMF defines (winexists() returns it)
+        var type = elementTypeValue.Value.ToUpperInvariant();
+        attributes["type"] = new ValueDataNode(type);
+
+        if (type == "MAIN") {
             attributes.Remove("id"); // Ignore the ID given to the MAIN element
 
             // Read the attributes into this descriptor
@@ -122,7 +127,7 @@ public sealed partial class WindowDescriptor : ControlDescriptor {
             return this;
         }
 
-        Type? descriptorType = elementTypeValue.Value switch {
+        Type? descriptorType = type switch {
             "MAP" => typeof(ControlDescriptorMap),
             "CHILD" => typeof(ControlDescriptorChild),
             "OUTPUT" => typeof(ControlDescriptorOutput),

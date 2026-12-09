@@ -769,8 +769,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
                 attributes["id"] = controlId;
                 var childDescriptor = parent.ElementDescriptor.CreateChildDescriptor(_serializationManager, attributes);
-                if (childDescriptor == null)
+                if (childDescriptor == null) {
+                    // Otherwise a later browse() to this id quietly opens a popup window instead
+                    _sawmill.Error($"Could not create element \"{controlId}\" in \"{parentId}\": unknown or missing type ({winsetParams})");
                     return;
+                }
 
                 parent.AddChild(childDescriptor);
             } else if (element != null) {
