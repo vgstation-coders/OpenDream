@@ -210,6 +210,34 @@ public sealed class DMIResource : DreamResource {
     /// </summary>
     /// <param name="frame">The frame's top-left pixel in the image</param>
     public Rgba32[] GetPixels(Vector2i frame) {
+        var image = GetImagePixels();
+        var pixels = new Rgba32[IconSize.X * IconSize.Y];
+        for (var row = 0; row < IconSize.Y; row++)
+            Array.Copy(image, (frame.Y + row) * _imageWidth + frame.X, pixels, row * IconSize.X, IconSize.X);
+
+        return pixels;
+    }
+
+    /// <summary>
+    /// A pixel of an icon state's first frame in a direction. Decodes the whole icon the first time, then keeps it.
+    /// </summary>
+    /// <param name="stateName">The icon state</param>
+    /// <param name="direction">The direction</param>
+    /// <param name="pixel">The pixel, from the frame's top-left</param>
+    public Robust.Shared.Maths.Color? GetPixel(string? stateName, AtomDirection direction, Vector2i pixel) {
+        if (GetFrame(stateName, direction) is not { } frame)
+            return null;
+
+        var index = (frame.Y + pixel.Y) * _imageWidth + frame.X + pixel.X;
+        var image = GetImagePixels();
+        if (index >= image.Length) // A frame the image doesn't have room for
+            return null;
+
+        var color = image[index];
+        return new Robust.Shared.Maths.Color(color.R, color.G, color.B, color.A);
+    }
+
+    private Rgba32[] GetImagePixels() {
         if (_pixels == null) {
             using var dmiStream = new MemoryStream(Data);
             using var image = Image.Load<Rgba32>(dmiStream);
@@ -217,11 +245,7 @@ public sealed class DMIResource : DreamResource {
             _pixels = image.GetPixelSpan().ToArray();
         }
 
-        var pixels = new Rgba32[IconSize.X * IconSize.Y];
-        for (var row = 0; row < IconSize.Y; row++)
-            Array.Copy(_pixels, (frame.Y + row) * _imageWidth + frame.X, pixels, row * IconSize.X, IconSize.X);
-
-        return pixels;
+        return _pixels;
     }
 
     /// <summary>

@@ -601,6 +601,8 @@ internal sealed partial class DreamViewOverlay {
 
         if (_groundPass == GroundPass.World)
             _visionLight3D = FindVisionLight3D();
+        else
+            CollectStandingLight3D();
 
         var width = _coverReach * 2 + 1;
         foreach (var patch in _darkFloor) {
@@ -699,8 +701,24 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     public void DrawFogBehind(DrawingHandleWorld handle, Vector2i renderTargetSize, RendererMetaData sprite) {
         // On the lighting plane, the lighting that lies flat comes first
-        if (_groundPass == GroundPass.None || _nextFog >= _fog.Count ||
-            (!sprite.Sort3D && !sprite.IsScreen && sprite.Seen3D == View3DSeen.Normally))
+        if (_groundPass == GroundPass.None || (!sprite.Sort3D && !sprite.IsScreen && sprite.Seen3D == View3DSeen.Normally))
+            return;
+
+        while (_groundPass == GroundPass.Light && _nextStanding < _standing.Count) {
+            var (standing, light) = _standing[_nextStanding];
+            if (!sprite.IsScreen && World3DOrder(standing, sprite) > 0)
+                break;
+
+            DrawFogUpTo(handle, renderTargetSize, standing);
+            DrawStandingLight3D(handle, standing, light, renderTargetSize);
+            _nextStanding++;
+        }
+
+        DrawFogUpTo(handle, renderTargetSize, sprite);
+    }
+
+    private void DrawFogUpTo(DrawingHandleWorld handle, Vector2i renderTargetSize, RendererMetaData sprite) {
+        if (_nextFog >= _fog.Count)
             return;
 
         FlushRelief3D(handle);
@@ -720,6 +738,13 @@ internal sealed partial class DreamViewOverlay {
     /// Draws the rest of the fog on a plane or its mouse map, after its sprites
     /// </summary>
     public void EndGround3D(DrawingHandleWorld handle, Vector2i renderTargetSize) {
+        while (_groundPass == GroundPass.Light && _nextStanding < _standing.Count) {
+            var (standing, light) = _standing[_nextStanding++];
+
+            DrawFogUpTo(handle, renderTargetSize, standing);
+            DrawStandingLight3D(handle, standing, light, renderTargetSize);
+        }
+
         FlushRelief3D(handle);
         FlushHeld3D(handle);
         if (_groundPass == GroundPass.None)
