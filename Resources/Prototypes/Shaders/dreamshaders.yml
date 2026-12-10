@@ -38,6 +38,12 @@
   kind: source
   path: "/Shaders/blockcolor.swsl"
 
+# The 3D view's lighting on what stands up
+- type: shader
+  id: silhouette
+  kind: source
+  path: "/Shaders/silhouette.swsl"
+
 - type: shader
   id: blend_overlay
   kind: source
@@ -62,6 +68,12 @@
   id: blend_inset_overlay
   kind: source
   path: "/Shaders/blendinsetoverlay.swsl"
+
+# KEEP_TOGETHER groups
+- type: shader
+  id: keep_together
+  kind: source
+  path: "/Shaders/keep_together.swsl"
 
 # opendream.pixel_shadows
 - type: shader

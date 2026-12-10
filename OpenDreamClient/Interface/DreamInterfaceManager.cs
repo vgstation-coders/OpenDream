@@ -18,6 +18,7 @@ using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Configuration;
+using Robust.Shared.Input.Binding;
 using Robust.Shared.ContentPack;
 using Robust.Shared.Network;
 using Robust.Shared.Random;
@@ -115,15 +116,125 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     private void SetupBaseDreamBinds() {
         // Set up the middle-mouse button keybind
-        _inputManager.Contexts.GetContext("common").AddFunction(OpenDreamKeyFunctions.MouseMiddle);
+        var common = _inputManager.Contexts.GetContext("common");
+        common.AddFunction(OpenDreamKeyFunctions.MouseMiddle);
         _inputManager.RegisterBinding(new KeyBindingRegistration() {
             Function = OpenDreamKeyFunctions.MouseMiddle,
             BaseKey = Keyboard.Key.MouseMiddle
         });
+
+        // [ and ] turn the 3D view's camera (opendream.view3d), which isn't BYOND behaviour
+        common.AddFunction(OpenDreamKeyFunctions.View3DTurnCounterClockwise);
+        common.AddFunction(OpenDreamKeyFunctions.View3DTurnClockwise);
+        _inputManager.RegisterBinding(new KeyBindingRegistration() {
+            Function = OpenDreamKeyFunctions.View3DTurnCounterClockwise,
+            BaseKey = Keyboard.Key.LBracket
+        });
+        _inputManager.RegisterBinding(new KeyBindingRegistration() {
+            Function = OpenDreamKeyFunctions.View3DTurnClockwise,
+            BaseKey = Keyboard.Key.RBracket
+        });
+    }
+
+    // Movement the 3D view turned along with its camera: each held key's turned dir, by verb and the dir it was given,
+    // and each repeating command's turned command. Released as they were pressed, even if the camera has turned since.
+    private readonly Dictionary<(string Verb, int Dir), int> _view3DHeldDirs = new();
+    private readonly Dictionary<string, string> _view3DRepeatingCommands = new();
+    private readonly HashSet<string> _view3DTurnVerbs = new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly (string Name, AtomDirection Direction)[] DirectionNames = [
+        // Longest first, so "northeast" isn't taken for "north"
+        ("northeast", AtomDirection.Northeast), ("northwest", AtomDirection.Northwest),
+        ("southeast", AtomDirection.Southeast), ("southwest", AtomDirection.Southwest),
+        ("north", AtomDirection.North), ("south", AtomDirection.South),
+        ("east", AtomDirection.East), ("west", AtomDirection.West)
+    ];
+
+    /// <summary>
+    /// With the 3D view's camera turned, a key moves the player the way it points on screen: up moves the way the camera
+    /// looks. Turns a movement command to the dir that is on the map. See opendream.view3d_turn_verbs.
+    /// </summary>
+    private string TurnMovementForView3D(string fullCommand, bool repeating) {
+        var heading = _configurationManager.GetCVar(OpenDreamCVars.View3D)
+            ? (_configurationManager.GetCVar(OpenDreamCVars.View3DHeading) % 4 + 4) % 4
+            : 0;
+        var parts = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (parts.Length == 0)
+            return fullCommand;
+
+        var verb = parts[0];
+        if (parts.Length >= 2 && _view3DTurnVerbs.Contains(verb) &&
+            int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var dir)) {
+            var key = (verb.ToLowerInvariant(), dir);
+            int turnedDir;
+
+            if (parts.Length >= 3 && float.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var pressed)) {
+                if (pressed != 0) {
+                    turnedDir = View3DTurn.TurnMask(dir, heading);
+                    _view3DHeldDirs[key] = turnedDir;
+                } else { // Released: the way it went when pressed
+                    turnedDir = _view3DHeldDirs.Remove(key, out var held) ? held : dir;
+                }
+            } else {
+                turnedDir = View3DTurn.TurnMask(dir, heading);
+            }
+
+            if (turnedDir == dir)
+                return fullCommand;
+
+            parts[1] = turnedDir.ToString(CultureInfo.InvariantCulture);
+            return string.Join(' ', parts);
+        }
+
+        if (repeating)
+            _view3DRepeatingCommands.Remove(fullCommand);
+        if (heading == 0 || parts.Length != 1)
+            return fullCommand;
+
+        // Verbs named for a direction: .north, .southeast, northface
+        var prefix = verb.StartsWith('.') ? 1 : 0;
+        foreach (var (name, direction) in DirectionNames) {
+            if (verb.Length < prefix + name.Length ||
+                string.Compare(verb, prefix, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) != 0)
+                continue;
+
+            var turnedDirection = View3DTurn.TurnDirection(direction, heading);
+            var turnedName = DirectionNames.First(entry => entry.Direction == turnedDirection).Name;
+            var turned = verb[..prefix] + turnedName + verb[(prefix + name.Length)..];
+            if (!_entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem) ||
+                verbSystem.FindVerbWithCommandName(turned.ToLowerInvariant()) == null)
+                return fullCommand;
+
+            if (repeating)
+                _view3DRepeatingCommands[fullCommand] = turned;
+            return turned;
+        }
+
+        return fullCommand;
+    }
+
+    /// <summary>
+    /// Turns the 3D view's camera a quarter turn, if the 3D view is on and the player isn't typing
+    /// </summary>
+    private void TurnView3D(int quarterTurns) {
+        if (!_configurationManager.GetCVar(OpenDreamCVars.View3D))
+            return;
+        if (_uiManager.KeyboardFocused is LineEdit or TextEdit)
+            return;
+
+        View3DControls.Turn(_configurationManager, quarterTurns);
     }
 
     public void Initialize() {
         SetupBaseDreamBinds();
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3DTurnVerbs, verbs => {
+            _view3DTurnVerbs.Clear();
+            _view3DTurnVerbs.UnionWith(verbs.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        }, true);
+        _inputManager.SetInputCommand(OpenDreamKeyFunctions.View3DTurnClockwise,
+            InputCmdHandler.FromDelegate(_ => TurnView3D(1), handle: false));
+        _inputManager.SetInputCommand(OpenDreamKeyFunctions.View3DTurnCounterClockwise,
+            InputCmdHandler.FromDelegate(_ => TurnView3D(-1), handle: false));
 
         Cursors = new(_clyde);
 
@@ -516,6 +627,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 _configurationManager.SetCVar(OpenDreamCVars.PixelShadows, enable);
                 break;
 
+            case not null when fullCommand.StartsWith(".view3d"):
+                // Not a BYOND command: draws the map through OpenDream's tilted 3D camera, or turns it
+                string[] view3DArgs = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                View3DControls.Run(_configurationManager, view3DArgs[1..]);
+                break;
+
             case not null when fullCommand.StartsWith(".configure"):
                 _sawmill.Warning(".configure command is not implemented");
                 break;
@@ -542,7 +659,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             }
 
             default: {
-                string[] argsRaw = fullCommand!.Split(' ', 2, StringSplitOptions.TrimEntries);
+                fullCommand = TurnMovementForView3D(fullCommand!, repeating);
+
+                string[] argsRaw = fullCommand.Split(' ', 2, StringSplitOptions.TrimEntries);
                 string command = argsRaw[0].ToLowerInvariant(); // Case-insensitive
 
                 if (!_entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem))
@@ -650,6 +769,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     public void StopRepeatingCommand(string command) {
+        if (_view3DRepeatingCommands.Remove(command, out var turned)) // Started as the 3D view turned it
+            command = turned;
+
         string[] argsRaw = command.Split(' ', 2, StringSplitOptions.TrimEntries);
         string parsedCommand = argsRaw[0].ToLowerInvariant(); // Case-insensitive
 

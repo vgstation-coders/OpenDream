@@ -129,14 +129,25 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         if (underMouse == null)
             return null;
 
+        // In the 3D view (opendream.view3d) the point under the mouse isn't where it is on the 2D map
+        var pointOnSprite = _dreamViewOverlay.View3DUnproject(underMouse, mapCoords.Position);
+
         if (underMouse.ClickUid == EntityUid.Invalid) { // A turf
-            var turf = GetTurfUnderMouse(mapCoords, out _);
+            var turfCoords = mapCoords;
+            if (_dreamViewOverlay.View3DActive && underMouse.Kind3D != View3DKind.None) {
+                // The turf the sprite belongs to, at the point under the mouse if that's on it
+                var tileCorner = underMouse.AtomBase;
+                var inTile = Vector2.Clamp(pointOnSprite - tileCorner, Vector2.Zero, new Vector2(0.99f));
+                turfCoords = new MapCoordinates(tileCorner + inTile, mapCoords.MapId);
+            }
+
+            var turf = GetTurfUnderMouse(turfCoords, out _);
             if (turf == null)
                 return null;
 
             return (turf.Value.Atom, turf.Value.IconPosition, false);
         } else {
-            var iconPosition = (Vector2i) ((mapCoords.Position - underMouse.Position) * _dreamInterfaceManager.IconSize);
+            var iconPosition = (Vector2i) ((pointOnSprite - underMouse.Position) * _dreamInterfaceManager.IconSize);
             var reference = new ClientObjectReference(_entityManager.GetNetEntity(underMouse.ClickUid));
 
             return (reference, iconPosition, underMouse.IsScreen);

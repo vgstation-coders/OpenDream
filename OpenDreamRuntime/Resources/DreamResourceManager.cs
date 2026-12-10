@@ -44,6 +44,8 @@ public sealed partial class DreamResourceManager {
         _netManager.RegisterNetMessage<MsgRequestResource>(RxRequestResource);
         _netManager.RegisterNetMessage<MsgResource>();
         _netManager.RegisterNetMessage<MsgNotifyResourceUpdate>();
+        _netManager.RegisterNetMessage<MsgLookupIcon3D>(RxLookupIcon3D);
+        _netManager.RegisterNetMessage<MsgLookupIcon3DResponse>();
     }
 
     public void Initialize(string rootPath, string[] resources, string? interfaceFile) {
@@ -253,6 +255,34 @@ public sealed partial class DreamResourceManager {
                 $"User {pRequestResource.MsgChannel} requested resource with id '{pRequestResource.ResourceId}', which doesn't exist");
         }
     }
+
+    /// <summary>
+    /// Finds an icon's 3D textures for the client's 3D view (opendream.view3d, not BYOND behaviour): a file beside the
+    /// icon with ".3d.dmi" in place of ".dmi". No code references it, so BYOND never loads it.
+    /// </summary>
+    private void RxLookupIcon3D(MsgLookupIcon3D message) {
+        var response = new MsgLookupIcon3DResponse { ResourceId = message.ResourceId };
+
+        if (TryLoadResource(message.ResourceId, out var resource) && resource is IconResource &&
+            resource.ResourcePath is { } path && path.EndsWith(".dmi", StringComparison.OrdinalIgnoreCase) &&
+            !path.EndsWith(Icon3DExtension, StringComparison.OrdinalIgnoreCase)) {
+            var path3D = path[..^4] + Icon3DExtension;
+
+            if (DoesFileExist(path3D)) {
+                var icon3D = LoadResource(path3D);
+
+                icon3D.ReloadFromDisk(); // It may have been edited since, see the client's ".view3d reload"
+                response.Icon3DId = icon3D.Id;
+            }
+        }
+
+        message.MsgChannel.SendMessage(response);
+    }
+
+    /// <summary>
+    /// What a file of 3D textures ends in, see <see cref="RxLookupIcon3D"/>
+    /// </summary>
+    public const string Icon3DExtension = ".3d.dmi";
 
     public bool DeleteFile(string filePath) {
         try {

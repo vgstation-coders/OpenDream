@@ -1,0 +1,6 @@
+light_mode unshaded;
+
+// The shape of a texture, filled with the color it's drawn in
+void fragment() {
+    COLOR = vec4(1.0, 1.0, 1.0, zTexture(UV).a);
+}

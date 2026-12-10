@@ -27,6 +27,24 @@ public interface IDreamResourceManager {
 
     void LookupResourceAsync(string resourcePath, Action<int> onSuccess, Action onFailure);
 
+    /// <summary>
+    /// Finds an icon's 3D textures for the 3D view (opendream.view3d): the ".3d.dmi" file beside its ".dmi", if the
+    /// server has one. Asks the server once per icon.
+    /// </summary>
+    /// <param name="iconResourceId">The resource ID of the icon's ".dmi"</param>
+    /// <param name="onResult">Given the resource ID of the 3D textures, or 0 if there are none</param>
+    void LookupIcon3DAsync(int iconResourceId, Action<int> onResult);
+
+    /// <summary>
+    /// Forgets every icon's 3D textures, so they're asked for again and changes to their files show
+    /// </summary>
+    void ReloadIcon3Ds();
+
+    /// <summary>
+    /// How many times <see cref="ReloadIcon3Ds"/> was called
+    /// </summary>
+    int Icon3DReloads { get; }
+
     ResPath GetCacheFilePath(string filename);
     public bool EnsureCacheFile(string filename, int timeoutSeconds = 5);
 }
@@ -36,6 +54,9 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     private readonly Dictionary<int, DreamResource> _resourceCache = new();
     private readonly Dictionary<string, PendingResourceLookup> _pendingResourceLookups = new();
     private readonly Dictionary<string, int> _resourcePathToIdCache = new(); //note this can contain both \ref[]s and paths
+
+    private readonly Dictionary<int, int> _icon3DIds = new();
+    private readonly Dictionary<int, List<Action<int>>> _pendingIcon3DLookups = new();
 
     [Dependency] private IResourceManager _resourceManager = default!;
     [Dependency] private IClientNetManager _netManager = default!;
@@ -61,6 +82,44 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         _netManager.RegisterNetMessage<MsgLookupResourceResponse>(RxLookupResourceResponse);
         _netManager.RegisterNetMessage<MsgResource>(RxResource);
         _netManager.RegisterNetMessage<MsgNotifyResourceUpdate>(RxResourceUpdateNotification);
+        _netManager.RegisterNetMessage<MsgLookupIcon3D>();
+        _netManager.RegisterNetMessage<MsgLookupIcon3DResponse>(RxLookupIcon3DResponse);
+    }
+
+    public void LookupIcon3DAsync(int iconResourceId, Action<int> onResult) {
+        if (_icon3DIds.TryGetValue(iconResourceId, out var icon3DId)) {
+            onResult(icon3DId);
+            return;
+        }
+
+        if (_pendingIcon3DLookups.TryGetValue(iconResourceId, out var pending)) {
+            pending.Add(onResult);
+            return;
+        }
+
+        _pendingIcon3DLookups.Add(iconResourceId, new List<Action<int>> { onResult });
+        _netManager.ClientSendMessage(new MsgLookupIcon3D { ResourceId = iconResourceId });
+    }
+
+    public int Icon3DReloads { get; private set; }
+
+    public void ReloadIcon3Ds() {
+        foreach (var icon3DId in _icon3DIds.Values) {
+            if (icon3DId != 0)
+                _resourceCache.Remove(icon3DId);
+        }
+
+        _icon3DIds.Clear();
+        Icon3DReloads++;
+    }
+
+    private void RxLookupIcon3DResponse(MsgLookupIcon3DResponse message) {
+        _icon3DIds[message.ResourceId] = message.Icon3DId;
+        if (!_pendingIcon3DLookups.Remove(message.ResourceId, out var callbacks))
+            return;
+
+        foreach (var callback in callbacks)
+            callback(message.Icon3DId);
     }
 
     private void EnsureCacheDirectory() {

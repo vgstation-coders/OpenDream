@@ -19,7 +19,7 @@ internal partial class DreamViewOverlay {
     private ViewAlgorithm.Tile?[,] CalculateTileVisibility(EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, int seeVis, int? seeInDark) {
         using var _ = _prof.Group("visible turfs");
 
-        var viewRange = _interfaceManager.View;
+        var viewRange = _tileViewRange; // The view, or what the 3D camera sees
         if (_tileInfo == null || _tileInfo.GetLength(0) != viewRange.Width + 2 ||
             _tileInfo.GetLength(1) != viewRange.Height + 2) {
             // _tileInfo hasn't been created yet or view range has changed, so create a new array.
@@ -57,6 +57,7 @@ internal partial class DreamViewOverlay {
 
             var tile = new ViewAlgorithm.Tile {
                 Opaque = appearance.Opacity,
+                OpaqueTurf = appearance.Opacity,
                 Luminosity = appearance.Luminosity,
                 Lit = (tileRef.Tile.Flags & DreamTileFlags.AreaLit) != 0,
                 DeltaX = delta.X,

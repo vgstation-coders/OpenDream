@@ -3,6 +3,7 @@ blend_mode none;
 
 uniform lowp mat4 colorMatrix;
 uniform lowp vec4 offsetVector; // The final row of the 4x5 matrix it kinda is
+uniform sampler2D behind; // What's drawn so far, the size of the render target
 
 void fragment() {
     highp vec4 oldColor = zToSrgb(zTexture(UV)); // TODO: It'd be easier and more precise if we avoided this color-space conversion.
@@ -26,6 +27,14 @@ void fragment() {
                 oldColor[2] * colorMatrix[3][2] + 
                 oldColor[3] * colorMatrix[3][3];
     COLOR = zFromSrgb(COLOR + offsetVector);
+    COLOR.rgb *= COLOR.a;
+
+    // Blended like blendoverlay.swsl, but only where there's something behind it. Nothing's left for the engine to blend
+    // or color.
+    highp vec4 front = COLOR * MODULATE;
+    highp vec4 back = zTextureSpec(behind, FRAGCOORD.xy / vec2(textureSize(behind, 0)));
+    MODULATE = vec4(1.0);
+    COLOR = vec4(front.rgb * front.a * back.a + back.rgb * (1.0 - front.a), back.a);
 }
 
     

@@ -48,6 +48,17 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private AtomDirection _direction;
     private string? _iconState;
 
+    public AtomDirection Direction => _direction;
+    public string? IconState => _iconState;
+
+    // The 3D view turns sprites to face its camera (RendererMetaData.Heading3D): what the cached texture was drawn as,
+    // and the last junction icon state worked out for a turn
+    private AtomDirection _drawnDirection;
+    private string? _drawnIconState;
+    private DMIResource? _turnDMI;
+    private string? _turnFromState, _turnToState;
+    private int _turnHeading;
+
     // TODO: We could cache these per-appearance instead of per-atom
     public IRenderTexture? CachedTexture {
         get;
@@ -89,19 +100,36 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
             var dmi = flick?.Icon ?? DMI;
             var iconState = flick?.IconState ?? _iconState;
-            var animationFrame = flick?.GetAnimationFrame(gameTiming) ?? GetAnimationFrame();
-            if (animationFrame == -1) // A flick returns -1 for a finished animation
-                animationFrame = GetAnimationFrame();
-            if (CachedTexture != null && !_textureDirty && flick == null)
-                return CachedTexture.Texture;
+            var direction = iconMetaData.InheritedDir ?? _direction;
+            var heading = iconMetaData.Heading3D;
+            if (heading != 0) {
+                // Seen from another side in the 3D view: show the dir and smoothing junction that side would show
+                direction = View3DTurn.TurnDirection(direction, -heading);
+                iconState = TurnJunction(dmi, iconState, heading);
+            }
 
-            _textureDirty = false;
-            frame = dmi.GetState(iconState)?.GetFrames(_direction)[animationFrame];
+            if (direction != _drawnDirection || iconState != _drawnIconState) {
+                _drawnDirection = direction;
+                _drawnIconState = iconState;
+                _textureDirty = true;
+            }
+
+            var animationFrame = flick?.GetAnimationFrame(gameTiming) ?? GetAnimationFrame(iconState, direction);
+            if (animationFrame == -1) // A flick returns -1 for a finished animation
+                animationFrame = GetAnimationFrame(iconState, direction);
+            if (!iconMetaData.WithoutFilters) { // The cached texture has them
+                if (CachedTexture != null && !_textureDirty && flick == null)
+                    return CachedTexture.Texture;
+
+                _textureDirty = false;
+            }
+
+            frame = dmi.GetState(iconState)?.GetFrames(direction).ElementAtOrDefault(animationFrame);
         } else {
             frame = textureOverride;
         }
 
-        var canSkipFullRender = Appearance?.Filters.Length is 0 or null &&
+        var canSkipFullRender = (iconMetaData.WithoutFilters || Appearance?.Filters.Length is 0 or null) &&
                                     iconMetaData.ColorMatrixToApply.Equals(ColorMatrix.Identity) &&
                                     iconMetaData.AlphaToApply.Equals(1.0f);
 
@@ -122,6 +150,20 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
 
         return CachedTexture?.Texture;
+    }
+
+    /// <summary>
+    /// The smoothing junction icon state to show when seen from another side in the 3D view, remembering the last
+    /// </summary>
+    private string? TurnJunction(DMIResource dmi, string? iconState, int heading) {
+        if (dmi != _turnDMI || iconState != _turnFromState || heading != _turnHeading) {
+            _turnDMI = dmi;
+            _turnFromState = iconState;
+            _turnHeading = heading;
+            _turnToState = View3DTurn.TurnJunction(dmi, iconState, -heading);
+        }
+
+        return _turnToState;
     }
 
     public void SetAppearance(uint? appearanceId, AtomDirection? parentDir = null, string? parentIconState = null) {

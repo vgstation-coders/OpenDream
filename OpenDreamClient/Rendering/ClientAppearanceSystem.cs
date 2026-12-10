@@ -20,6 +20,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     public sealed class Flick {
         public readonly DMIResource Icon;
         public readonly string? IconState;
+        public readonly TimeSpan StartTime;
 
         private int _animationFrame;
         private long _nextFrame;
@@ -29,6 +30,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         public Flick(DMIResource icon, string? iconState, long startTick) {
             Icon = icon;
             IconState = iconState;
+            StartTime = new TimeSpan(startTick);
 
             var frames = Frames;
             if (frames.Length > 0)

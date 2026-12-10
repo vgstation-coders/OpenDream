@@ -40,6 +40,7 @@ public sealed class MapTextTextures(MapTextRenderer renderer, RenderTargetPool r
 
     private readonly ShaderInstance _shader = prototypeManager.Index<ShaderPrototype>("maptext").InstanceUnique();
     private readonly Dictionary<Key, Entry> _textures = new();
+    private readonly Dictionary<Key, (Vector2i Size, int LastUsedFrame)> _lineSizes = new();
     private readonly List<Key> _expired = new();
     private int _frame;
 
@@ -60,8 +61,26 @@ public sealed class MapTextTextures(MapTextRenderer renderer, RenderTargetPool r
         return entry.Texture.Texture;
     }
 
+    /// <summary>The size of the lines of text the maptext makes in a box of the given size</summary>
+    public Vector2i GetLineSize(string maptext, Vector2i size, MapTextDefaults defaults) {
+        var key = new Key(maptext, size, defaults);
+        var lines = _lineSizes.TryGetValue(key, out var known) ? known.Size : renderer.MeasureLines(maptext, size.X, defaults);
+
+        _lineSizes[key] = (lines, _frame);
+        return lines;
+    }
+
     /// <summary>Frees the textures of maptext that has been off the screen for a while</summary>
     public void EndFrame() {
+        foreach (var (key, lines) in _lineSizes) {
+            if (_frame - lines.LastUsedFrame > UnusedFramesKept)
+                _expired.Add(key);
+        }
+
+        foreach (var key in _expired)
+            _lineSizes.Remove(key);
+
+        _expired.Clear();
         foreach (var (key, entry) in _textures) {
             if (_frame - entry.LastUsedFrame > UnusedFramesKept)
                 _expired.Add(key);
