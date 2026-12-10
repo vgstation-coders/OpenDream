@@ -534,6 +534,29 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
+    /// Whether fog on the next tile is as high as a wall all along the edge between the two, so it covers the whole side of
+    /// a box there, even if it comes down further out
+    /// </summary>
+    private bool IsFogAgainst3D(Vector2i tile, Vector2i next) {
+        if (_fog.Count == 0)
+            return false;
+
+        var width = _coverReach * 2 + 1;
+        var offset = next - _view3DEyeTile;
+        var right = offset.X * _gridRight.X + offset.Y * _gridRight.Y + _coverReach;
+        var ahead = offset.X * _gridForward.X + offset.Y * _gridForward.Y + _coverReach;
+        if (right < 0 || ahead < 0 || right >= width || ahead >= width || _cover[ahead * width + right] != View3DCover.Fog)
+            return false;
+
+        var step = tile - next;
+        var stepRight = step.X * _gridRight.X + step.Y * _gridRight.Y;
+        var stepAhead = step.X * _gridForward.X + step.Y * _gridForward.Y;
+        var first = (ahead + Math.Max(stepAhead, 0)) * (width + 1) + right + Math.Max(stepRight, 0);
+
+        return _fogHigh[first] && _fogHigh[first + (stepRight == 0 ? 1 : width + 1)];
+    }
+
+    /// <summary>
     /// Whether fog comes down to a corner of what the player sees, rather than meeting it behind a wall
     /// </summary>
     private bool EdgeOf(int right, int ahead, int width) {

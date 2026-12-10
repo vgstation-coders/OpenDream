@@ -1557,7 +1557,7 @@ internal sealed partial class DreamViewOverlay {
     /// none is by the open half of a half wall. Fog as high as a wall hides any.
     /// </summary>
     private bool IsSideHidden3D(Vector2i tile, Vector2i next) {
-        if (_view3DFogTiles.Contains(next))
+        if (_view3DFogTiles.Contains(next) || IsFogAgainst3D(tile, next))
             return true;
         if (!_view3DBoxTiles.Contains(next) || (!IsOpaqueTile3D(next) && IsOpaqueTile3D(tile)))
             return false;
@@ -2099,6 +2099,12 @@ internal sealed partial class DreamViewOverlay {
             var ground = sprite.Ground3D;
             if (Vector2.Dot(new Vector2(_camPos.X, _camPos.Y) - ground, normal) <= 0)
                 return; // The camera's behind the side it hangs on
+
+            // Fog doesn't cover what glows, as that's drawn after the lighting
+            var outward = new Vector2i((int)MathF.Round(normal.X), (int)MathF.Round(normal.Y));
+            var front = sprite.AtomTile + (ground + normal * 0.5f - sprite.AtomBase).Floored();
+            if (IsFogAgainst3D(front - outward, front))
+                return;
 
             var along = new Vector2(-normal.Y, normal.X);
             for (var i = 0; i < 4; i++) {
