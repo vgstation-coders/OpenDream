@@ -122,7 +122,7 @@ public abstract class OpenDreamCVars {
     /// opendream.view3d_boxes. The default suits vgstation13.
     /// </summary>
     public static readonly CVarDef<string> View3DFlat =
-        CVarDef.Create("opendream.view3d_flat", "telepad", CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.view3d_flat", "telepad,paint light", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Which turfs the 3D view draws as walls though they're see-through, in the same form as opendream.view3d_boxes. The

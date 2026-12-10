@@ -759,6 +759,7 @@ internal sealed partial class DreamViewOverlay {
         var movingDoor = IsMovingDoor3D(atom);
         var isCurtain = !isTurf && _view3DCurtains.Matches(atom);
         var isWall = isTurf && (opaque || _view3DClearWalls.Matches(atom));
+        var onWall = false;
         if (atom.Plane == _view3DLightingPlane)
             kind = View3DKind.Light;
         else if ((isTurf || !_view3DWallTurfs.Contains(tile)) && (model = FindIcon3D(atom)) != null) // A wall would hide it
@@ -775,7 +776,11 @@ internal sealed partial class DreamViewOverlay {
                 IsOpen3D(atom) ? View3DKind.Flat : View3DKind.Panel;
         else if (_view3DGratings.Matches(atom))
             kind = View3DKind.Grating;
-        else if (isTurf || LiesFlat3D(atom.Plane, atom.Layer) || IsOnItsSide3D(atom.TransformToApply) || _view3DLyingFlat.Matches(atom))
+        else if (isTurf)
+            kind = View3DKind.Flat;
+        else if (LiesFlat3D(atom.Plane, atom.Layer) || _view3DLyingFlat.Matches(atom))
+            kind = (onWall = IsOnWall3D(atom, atomBase, tile)) ? View3DKind.Block : View3DKind.Flat;
+        else if (IsOnItsSide3D(atom.TransformToApply))
             kind = View3DKind.Flat;
         else
             kind = View3DKind.Upright;
@@ -815,6 +820,8 @@ internal sealed partial class DreamViewOverlay {
             box = atom.MainIcon?.IconState?.Contains("door", StringComparison.Ordinal) == true ? View3DBox.Flap : View3DBox.Table;
         } else if (kind == View3DKind.Block && (movingDoor || _view3DDoors.Matches(atom))) {
             box = View3DBox.Door;
+        } else if (onWall && _view3DHalfTiles.TryGetValue(tile, out halfCorner)) {
+            box = View3DBox.Half;
         } else if (kind == View3DKind.Block && atom.MainIcon is { DMI: { } dmi } icon &&
                    dmi.GetHalfCorner(icon.IconState, icon.Direction) is { } corner) {
             box = View3DBox.Half;
@@ -1855,13 +1862,23 @@ internal sealed partial class DreamViewOverlay {
     /// for what hangs on the wall next to it
     /// </summary>
     private bool HangsOnWall3D(RendererMetaData atom, Vector2 atomBase, Vector2i tile) {
-        if (_view3DWallTurfs.Contains(tile))
-            return true;
+        return _view3DWallTurfs.Contains(tile) || IsOffItsTile3D(atom, atomBase);
+    }
 
+    private bool IsOffItsTile3D(RendererMetaData atom, Vector2 atomBase) {
         var offset = atom.Position - atomBase;
         offset.X += ((atom.MainIcon?.DMI?.IconSize.X ?? IconSize) - IconSize) / (2f * IconSize); // Wide icons are centred
 
         return MathF.Abs(offset.X) > 0.5f || MathF.Abs(offset.Y) > 0.5f;
+    }
+
+    /// <summary>
+    /// Whether what lies flat is on top of a wall's sprite, such as blood or a painted sign, so it's on the wall's sides and
+    /// top rather than on the ground in the wall
+    /// </summary>
+    private bool IsOnWall3D(RendererMetaData atom, Vector2 atomBase, Vector2i tile) {
+        return _view3DWallTurfs.Contains(tile) && _view3DTurfPlanes.TryGetValue(tile, out var plane) && atom.Plane >= plane &&
+               atom.MainIcon?.DMI?.IconSize == new Vector2i(IconSize, IconSize) && !IsOffItsTile3D(atom, atomBase);
     }
 
     private bool IsOpaqueTile3D(Vector2i tile) {
