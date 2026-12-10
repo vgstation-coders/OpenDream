@@ -77,15 +77,15 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// Which see-through atoms the 3D view draws as boxes, like walls, separated by commas. "plane:layer" matches an
-    /// atom's plane and layer, "plane:lowest-highest" its plane and a range of layers, either with ":state" after it only
-    /// those with that in their icon state, "!name" leaves out atoms with that in their name, and anything else is looked
-    /// for in their name. One whose sprite only fills a strip along an edge of its
-    /// tile is a thin panel on that edge instead. One on a wall's tile, or moved off its own by its pixel offset, hangs on
-    /// the wall. The default suits vgstation13: open doors and vending machines (4:1), side windows (4:5), full windows
-    /// (4:6), closed doors (4:11), closed firedoors (10:5) and girders.
+    /// atom's plane and layer, "plane:lowest-highest" its plane and a range of layers, "!name" leaves out atoms with that in
+    /// their name, and anything else is looked for in their name. With ":state" after it, only those with that in their
+    /// icon state, and with ":!state" those without it. One whose sprite only fills a strip along an edge of its tile is a
+    /// thin panel on that edge instead. One on a wall's tile, or moved off its own by its pixel offset, hangs on the wall.
+    /// The default suits vgstation13: open doors and vending machines (4:1), side windows (4:5), full windows (4:6), closed
+    /// doors (4:11), closed firedoors (10:5), girders and inflatable walls.
     /// </summary>
     public static readonly CVarDef<string> View3DBoxes =
-        CVarDef.Create("opendream.view3d_boxes", "4:1,4:5,4:6,4:11,10:5:door,girder,!crate weigher", CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.view3d_boxes", "4:1,4:5,4:6,4:11,10:5:door,girder,inflatable:!folded,!crate weigher", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Which see-through atoms the 3D view stands up as a thin grating across the middle of their tile, towards the boxes
@@ -95,12 +95,12 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.view3d_gratings", "grille,airshield", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
-    /// Which atoms the 3D view hangs across their tile as curtains, in the same form as opendream.view3d_boxes. They run
+    /// Which atoms the 3D view hangs across their tile like curtains, in the same form as opendream.view3d_boxes. They run
     /// the way the curtains beside them do, else between the walls and windows beside them, whatever way they face. The
     /// default suits vgstation13.
     /// </summary>
     public static readonly CVarDef<string> View3DCurtains =
-        CVarDef.Create("opendream.view3d_curtains", "curtain", CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.view3d_curtains", "curtain,plastic flaps", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Which atoms the 3D view stands along the edge of their tile that their dir is towards, as high as they're drawn, in
@@ -143,10 +143,10 @@ public abstract class OpenDreamCVars {
     /// Which of the 3D view's boxes are doors, in the same form as opendream.view3d_boxes. A door only shows its sprite on
     /// the two sides people go through. Its top and the other two sides show the edges of its sprite, carried across them,
     /// which would look like more doors otherwise. The default suits vgstation13: closed doors (4:11), closed blast doors
-    /// and shutters (4:12), closed firedoors (10:5) and open doors (4:1, with vending machines).
+    /// and shutters (4:12), closed firedoors (10:5), open doors (4:1, with vending machines) and unfinished airlocks.
     /// </summary>
     public static readonly CVarDef<string> View3DDoors =
-        CVarDef.Create("opendream.view3d_doors", "4:11,4:12,10:5:door,4:1:door,!barricade", CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.view3d_doors", "4:11,4:12,10:5:door,4:1:door,airlock assembly,!barricade", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Which standing atoms the 3D view draws as tables, in the same form as opendream.view3d_boxes: low boxes with the

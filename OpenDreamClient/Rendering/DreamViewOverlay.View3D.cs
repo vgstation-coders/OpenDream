@@ -826,10 +826,15 @@ internal sealed partial class DreamViewOverlay {
             _view3DBoxTiles.Add(tile);
             if (windowHigh && !opaque)
                 _view3DWindowTiles.Add(tile);
-            if (box == View3DBox.Door)
+            if (box == View3DBox.Door) {
                 _view3DDoorTiles[tile] = atom;
-            else
+
+                var doorSize = atom.MainIcon?.DMI?.IconSize ?? new Vector2i(IconSize, IconSize);
+                for (var i = 1; i < doorSize.X / IconSize; i++)
+                    _view3DBoxTiles.Add(tile + (IsWideEastWest3D(atom, doorSize.Y) ? new Vector2i(i, 0) : new Vector2i(0, i)));
+            } else {
                 _view3DFilledTiles.Add(tile);
+            }
         } else if (isCurtain) {
             _view3DCurtainTiles.Add(tile);
         } else if (kind == View3DKind.Grating) {
@@ -930,11 +935,14 @@ internal sealed partial class DreamViewOverlay {
 
         // An icon state drawn in one direction doesn't say which way it faces (vgstation13's machines are all left
         // facing south, whichever wall they stand against), so it faces away from the wall behind it
+        var icon3D = _icon3D.GetValueOrDefault(atom.MainIcon.DMI.Id);
         int facing;
         if (_view3DCurtains.Matches(atom))
             facing = CurtainRunsNorthSouth3D(atom.AtomTile) ? 1 : 0;
         else if (atom.MainIcon.DMI.Description.GetStateOrDefault(atom.MainIcon.IconState)?.Directions.Count > 1)
             facing = ModelFacingOf(atom.MainIcon.Direction);
+        else if (icon3D?.IsFixed(atom.MainIcon.IconState) == true)
+            facing = 0;
         else
             facing = FindModelFacing3D(atom.ClickUid, atom.AtomTile);
 
@@ -942,7 +950,7 @@ internal sealed partial class DreamViewOverlay {
         var origin = atom.Position;
         var center = ModelToGround(origin, pivot, facing, footprint.Center / IconSize);
 
-        if (_icon3D.TryGetValue(atom.MainIcon.DMI.Id, out var icon3D) && icon3D?.GetRest(atom.MainIcon.IconState) is { } rest) {
+        if (icon3D?.GetRest(atom.MainIcon.IconState) is { } rest) {
             atom.ModelRest = rest;
             _view3DBedTiles[atom.AtomTile] = atom;
         }
@@ -1491,6 +1499,14 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
+    /// Whether a door several tiles wide goes from west to east. It does unless its icon has room for one going north and
+    /// that's its dir.
+    /// </summary>
+    private bool IsWideEastWest3D(RendererMetaData? door, float iconHeight) {
+        return iconHeight <= IconSize || door?.MainIcon?.Direction is not (AtomDirection.North or AtomDirection.South);
+    }
+
+    /// <summary>
     /// Whether the side of a box towards the next tile is hidden by a box there. A wall's isn't by a see-through box, and
     /// none is by the open half of a half wall. Fog as high as a wall hides any.
     /// </summary>
@@ -1515,12 +1531,13 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>
     /// The map atoms a cvar picks, separated by commas: "plane:layer" matches an atom's plane and layer, or
-    /// "plane:lowest-highest" a range of layers, with ":state" after it only those with that in their icon state, "!name"
-    /// leaves out atoms with that in their name, and anything else is looked for in their name
+    /// "plane:lowest-highest" a range of layers, "!name" leaves out atoms with that in their name, and anything else is
+    /// looked for in their name. With ":state" after it, only those with that in their icon state, and with ":!state" those
+    /// without it.
     /// </summary>
     private sealed class View3DAtomRules {
         private readonly List<(int Plane, float Lowest, float Highest, string? IconState)> _layers = new();
-        private readonly List<string> _names = new(), _leftOut = new();
+        private readonly List<(string Name, string? IconState)> _names = new(), _leftOut = new();
 
         public void Parse(string rules) {
             _layers.Clear();
@@ -1536,9 +1553,9 @@ internal sealed partial class DreamViewOverlay {
                     float.TryParse(layers[(dash + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var highest))
                     _layers.Add((plane, lowest, highest, parts.Length == 3 ? parts[2] : null));
                 else if (rule.Length > 1 && rule[0] == '!')
-                    _leftOut.Add(rule[1..]);
+                    _leftOut.Add((parts[0][1..], parts.Length > 1 ? parts[1] : null));
                 else
-                    _names.Add(rule);
+                    _names.Add((parts[0], parts.Length > 1 ? parts[1] : null));
             }
         }
 
@@ -1546,26 +1563,34 @@ internal sealed partial class DreamViewOverlay {
             var picked = false;
             foreach (var (plane, lowest, highest, iconState) in _layers) {
                 picked |= atom.Plane == plane && atom.Layer > lowest - 0.0001f && atom.Layer < highest + 0.0001f &&
-                          (iconState == null || (atom.MainIcon?.IconState?.Contains(iconState, StringComparison.OrdinalIgnoreCase) ?? false));
+                          HasIconState(atom, iconState);
             }
 
             if (!picked && _names.Count == 0)
                 return false;
 
-            var name = atom.MainIcon?.Appearance?.Name;
-            return (picked || HasPart(name, _names)) && !HasPart(name, _leftOut);
+            return (picked || IsNamed(atom, _names)) && !IsNamed(atom, _leftOut);
         }
 
-        private static bool HasPart(string? name, List<string> parts) {
-            if (name == null)
+        private static bool IsNamed(RendererMetaData atom, List<(string Name, string? IconState)> rules) {
+            if (atom.MainIcon?.Appearance?.Name is not { } name)
                 return false;
 
-            foreach (var part in parts) {
-                if (name.Contains(part, StringComparison.OrdinalIgnoreCase))
+            foreach (var (part, iconState) in rules) {
+                if (name.Contains(part, StringComparison.OrdinalIgnoreCase) && HasIconState(atom, iconState))
                     return true;
             }
 
             return false;
+        }
+
+        private static bool HasIconState(RendererMetaData atom, string? rule) {
+            if (rule == null)
+                return true;
+
+            var without = rule.StartsWith('!');
+            var has = atom.MainIcon?.IconState?.Contains(without ? rule[1..] : rule, StringComparison.OrdinalIgnoreCase) ?? false;
+            return has != without;
         }
     }
 
@@ -2169,11 +2194,7 @@ internal sealed partial class DreamViewOverlay {
         var height = _view3DWallHeight;
         var camera = new Vector2(_camPos.X, _camPos.Y);
         var width = Math.Max(1, (int)MathF.Round(size.X / IconSize));
-
-        // Wide doors go from east to west, unless their icon has room for one going north and that's their dir
-        var passesNorthSouth = width > 1
-            ? size.Y <= IconSize || sprite.Atom3D?.MainIcon?.Direction is not (AtomDirection.North or AtomDirection.South)
-            : PassesNorthSouth3D(tile);
+        var passesNorthSouth = width > 1 ? IsWideEastWest3D(sprite.Atom3D, size.Y) : PassesNorthSouth3D(tile);
         var outward = passesNorthSouth
             ? new Vector2i(0, camera.Y > corner.Y + 0.5f ? 1 : -1)
             : new Vector2i(camera.X > corner.X + 0.5f ? 1 : -1, 0);

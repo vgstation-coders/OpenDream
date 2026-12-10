@@ -85,7 +85,7 @@ internal sealed partial class DreamViewOverlay {
     private static readonly Color FogTint = new(0.94f, 0.96f, 1.12f);
 
     /// <summary>
-    /// The color of what's out of sight on the ground: as the fog looks where it's fully lit, and darker where it isn't
+    /// The color of what's out of sight on the ground: as the fog looks where it meets what's seen
     /// </summary>
     private static readonly Color LitFog = new(FogTint.R * FogBrightness[0], FogTint.G * FogBrightness[0], FogTint.B * FogBrightness[0]);
 
@@ -125,7 +125,7 @@ internal sealed partial class DreamViewOverlay {
     private View3DCover[] _cover = [];
     private bool[] _fogHigh = [], _fogEnds = [];
     private byte[] _fogDepth = [];
-    private float[] _lowFogLight = []; // How light it is where what hides each tile is
+    private Color[] _lowFogLight = []; // The light where what hides each tile is
     private Vector2 _coverOrigin; // The near left corner, in map coordinates
     private Vector2i _gridForward, _gridRight;
 
@@ -143,7 +143,8 @@ internal sealed partial class DreamViewOverlay {
     private GroundPass _groundPass;
 
     /// <summary>
-    /// How much the lighting is brightened all over the view, as night vision does, see <see cref="FindVisionLight3D"/>
+    /// How much the lighting is brightened all over the view, as night vision does, in linear color, see
+    /// <see cref="FindVisionLight3D"/>
     /// </summary>
     private Color _visionLight3D;
     private int _nextFog;
@@ -186,7 +187,7 @@ internal sealed partial class DreamViewOverlay {
         if (_coverReach != reach) {
             _coverReach = reach;
             _cover = new View3DCover[width * width];
-            _lowFogLight = new float[width * width];
+            _lowFogLight = new Color[width * width];
             _fogHigh = new bool[(width + 1) * (width + 1)];
             _fogEnds = new bool[(width + 1) * (width + 1)];
             _fogDepth = new byte[(width + 1) * (width + 1)];
@@ -215,7 +216,7 @@ internal sealed partial class DreamViewOverlay {
                 var length = 0;
                 while (right + length < width && _cover[ahead * width + right + length] == cover &&
                        (cover != View3DCover.Fog || IsFogLevel(right + length, ahead, width, darkest: true)) &&
-                       (cover != View3DCover.LowFog || _lowFogLight[ahead * width + right + length] == _lowFogLight[ahead * width + right]) &&
+                       (cover != View3DCover.LowFog || length == 0) &&
                        IsOnScreen(right + length, ahead)) {
                     if (cover == View3DCover.Fog)
                         _view3DFogTiles.Add(eyeTile.GridIndices + TileOffset(right + length, ahead));
@@ -383,6 +384,20 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
+    /// What covers the tile this far from the eye's, if there's any fog
+    /// </summary>
+    private View3DCover CoverAt(Vector2i offset) {
+        if (_fog.Count == 0 && _darkFloor.Count == 0)
+            return View3DCover.Seen;
+
+        var right = offset.X * _gridRight.X + offset.Y * _gridRight.Y + _coverReach;
+        var ahead = offset.X * _gridForward.X + offset.Y * _gridForward.Y + _coverReach;
+        var width = _coverReach * 2 + 1;
+
+        return right >= 0 && ahead >= 0 && right < width && ahead < width ? _cover[ahead * width + right] : View3DCover.Seen;
+    }
+
+    /// <summary>
     /// Lays the fog on the ground where what's first in the way from the eye isn't a box, but a mech or smoke
     /// </summary>
     private void LowerFog(ViewAlgorithm.Tile?[,] tiles, Vector2i eyeTile) {
@@ -408,7 +423,7 @@ internal sealed partial class DreamViewOverlay {
 
                 if (HidesFromBehind(eyeTile + between)) {
                     _cover[index] = View3DCover.LowFog;
-                    _lowFogLight[index] = LightAt(eyeTile + between);
+                    _lowFogLight[index] = LightAt(eyeTile + between) ?? Gray(FogLight);
                 }
 
                 break;
@@ -423,20 +438,26 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// About how light a tile is, from its lighting sprite. Games light tiles smoothly with a color matrix whose rows are the
-    /// light at their corners.
+    /// About what light is on a tile, from its lighting sprite if it has one. Games light tiles smoothly with a color
+    /// matrix whose rows are the light at their corners.
     /// </summary>
-    private float LightAt(Vector2i tile) {
+    private Color? LightAt(Vector2i tile) {
         if (!_view3DLitTiles.TryGetValue(tile, out var sprite))
-            return FogLight;
+            return null;
 
         var matrix = sprite.ColorMatrixToApply;
         var light = matrix.Equals(ColorMatrix.Identity)
-            ? (sprite.ColorToApply.R + sprite.ColorToApply.G + sprite.ColorToApply.B) / 3
-            : (matrix.c11 + matrix.c12 + matrix.c13 + matrix.c21 + matrix.c22 + matrix.c23 + matrix.c31 + matrix.c32 + matrix.c33 +
-               matrix.c41 + matrix.c42 + matrix.c43) / 12;
+            ? sprite.ColorToApply
+            : new Color(
+                (matrix.c11 + matrix.c21 + matrix.c31 + matrix.c41) / 4,
+                (matrix.c12 + matrix.c22 + matrix.c32 + matrix.c42) / 4,
+                (matrix.c13 + matrix.c23 + matrix.c33 + matrix.c43) / 4);
 
-        return Math.Clamp(light, DarkLight, 1);
+        return new Color(Math.Clamp(light.R, DarkLight, 1), Math.Clamp(light.G, DarkLight, 1), Math.Clamp(light.B, DarkLight, 1));
+    }
+
+    private static Color Gray(float brightness) {
+        return new Color(brightness, brightness, brightness);
     }
 
     /// <summary>
@@ -582,9 +603,8 @@ internal sealed partial class DreamViewOverlay {
         var width = _coverReach * 2 + 1;
         foreach (var patch in _darkFloor) {
             SetGroundQuad(patch.Right, patch.Ahead, patch.Length);
-            QueuePlain(handle, _groundPass == GroundPass.Light ? new Color(DarkLight, DarkLight, DarkLight) : Unlit(DarkFloor, DarkLight), renderTargetSize);
+            QueuePlain(handle, _groundPass == GroundPass.Light ? Gray(DarkLight) : Unlit(DarkFloor, Gray(DarkLight)), renderTargetSize);
         }
-
 
         // Where fog slopes down away from the camera, the ground under it shows beyond it
         foreach (var patch in _fog) {
@@ -596,12 +616,18 @@ internal sealed partial class DreamViewOverlay {
         _mistTexture ??= CreateMistTexture();
         foreach (var patch in _lowFog) {
             SetGroundQuad(patch.Right, patch.Ahead, patch.Length);
+            var light = _lowFogLight[patch.Ahead * width + patch.Right];
             if (_groundPass == GroundPass.Light) {
-                var light = _lowFogLight[patch.Ahead * width + patch.Right];
-                QueuePlain(handle, new Color(light, light, light), renderTargetSize);
-            } else {
-                QueueQuad3D(handle, _mistTexture, null, LitFog, _quadWorld, _quadFaceUV, renderTargetSize);
+                QueuePlain(handle, light, renderTargetSize);
+                continue;
             }
+
+            var nearLeft = patch.Ahead * (width + 1) + patch.Right;
+            _quadColors[0] = FogColor(nearLeft, light);
+            _quadColors[1] = FogColor(nearLeft + 1, light);
+            _quadColors[2] = FogColor(nearLeft + width + 2, light);
+            _quadColors[3] = FogColor(nearLeft + width + 1, light);
+            QueueQuad3D(handle, _mistTexture, null, _quadColors, _quadWorld, _quadFaceUV, renderTargetSize);
         }
 
         if (_groundPass != GroundPass.World)
@@ -644,8 +670,8 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// The light added by screen objects covering the whole view on the lighting plane. The fog isn't any easier to see
-    /// through with night vision, so it has to look the same.
+    /// The light added by screen objects covering the whole view on the lighting plane, in linear color. The fog isn't any
+    /// easier to see through with night vision, so it has to look the same.
     /// </summary>
     private Color FindVisionLight3D() {
         float r = 0, g = 0, b = 0;
@@ -656,9 +682,10 @@ internal sealed partial class DreamViewOverlay {
                     continue;
 
                 var strength = sprite.AlphaToApply * sprite.ColorToApply.A;
-                r += sprite.ColorToApply.R * strength;
-                g += sprite.ColorToApply.G * strength;
-                b += sprite.ColorToApply.B * strength;
+                var color = Color.FromSrgb(sprite.ColorToApply);
+                r += color.R * strength;
+                g += color.G * strength;
+                b += color.B * strength;
             }
         }
 
@@ -714,36 +741,53 @@ internal sealed partial class DreamViewOverlay {
         SetFogCorner(2, farLeft + patch.Length, height);
         SetFogCorner(3, farLeft, height);
 
+        // All of them split the same way, or a part of it would only be in one of them
+        Texture texture;
+        ShaderInstance? shader = null;
         if (_groundPass == GroundPass.Light) {
-            QueuePlain(handle, new Color(FogLight, FogLight, FogLight), renderTargetSize);
-            return;
+            texture = Texture.White;
+            Array.Fill(_quadColors, Gray(FogLight));
+        } else if (_groundPass == GroundPass.MouseMap) {
+            texture = Texture.White;
+            shader = BlockColorInstance;
+            Array.Fill(_quadColors, Color.Black);
+        } else {
+            texture = _mistTexture ??= CreateMistTexture();
         }
 
-        if (_groundPass == GroundPass.MouseMap) {
-            QueuePlain(handle, Color.Black, renderTargetSize, BlockColorInstance);
-            return;
-        }
-
-        _mistTexture ??= CreateMistTexture();
-        QueueCreased(handle, _mistTexture, _quadWorld[0].Z, _quadWorld[1].Z, _quadWorld[2].Z, _quadWorld[3].Z, renderTargetSize);
+        QueueCreased(handle, texture, _quadWorld[0].Z, _quadWorld[1].Z, _quadWorld[2].Z, _quadWorld[3].Z, renderTargetSize, shader);
     }
 
     private void SetFogCorner(int corner, int index, float height) {
-        var brightness = _fogEnds[index] ? 0 : FogBrightness[Math.Min(_fogDepth[index], FogBrightness.Length - 1)];
-
         if (_fogHigh[index])
             _quadWorld[corner].Z = height;
-        _quadColors[corner] = Unlit(new Color(FogTint.R * brightness, FogTint.G * brightness, FogTint.B * brightness), FogLight);
+        _quadColors[corner] = FogColor(index, Gray(FogLight));
+    }
+
+    /// <summary>
+    /// The color to draw fog in at a corner of the tiles, in some light
+    /// </summary>
+    private Color FogColor(int index, Color light) {
+        var brightness = _fogEnds[index] ? 0 : FogBrightness[Math.Min(_fogDepth[index], FogBrightness.Length - 1)];
+
+        return Unlit(new Color(FogTint.R * brightness, FogTint.G * brightness, FogTint.B * brightness), light);
     }
 
     /// <summary>
     /// The color to draw something in for it to look like this once it's lit
     /// </summary>
-    private Color Unlit(Color shown, float light) {
+    private Color Unlit(Color shown, Color light) {
+        // Planes are blended in linear color, where a little light goes a long way
+        var linear = Color.FromSrgb(light);
+        var lit = Color.ToSrgb(new Color(
+            Math.Min(1, linear.R + _visionLight3D.R),
+            Math.Min(1, linear.G + _visionLight3D.G),
+            Math.Min(1, linear.B + _visionLight3D.B)));
+
         return new Color(
-            shown.R / MathF.Min(1, light + _visionLight3D.R),
-            shown.G / MathF.Min(1, light + _visionLight3D.G),
-            shown.B / MathF.Min(1, light + _visionLight3D.B));
+            Math.Min(1, shown.R / Math.Max(DarkLight, lit.R)),
+            Math.Min(1, shown.G / Math.Max(DarkLight, lit.G)),
+            Math.Min(1, shown.B / Math.Max(DarkLight, lit.B)));
     }
 
     /// <summary>
@@ -786,7 +830,7 @@ internal sealed partial class DreamViewOverlay {
     /// others has a triangle to itself
     /// </summary>
     private void QueueCreased(DrawingHandleWorld handle, Texture texture, float value0, float value1, float value2,
-        float value3, Vector2i renderTargetSize) {
+        float value3, Vector2i renderTargetSize, ShaderInstance? shader = null) {
         var source = texture;
         if (texture != _mistTexture) {
             source = GetSourceTexture(texture, out var uv);
@@ -800,7 +844,7 @@ internal sealed partial class DreamViewOverlay {
             (_quadColors[0], _quadColors[1], _quadColors[2], _quadColors[3]) = (_quadColors[1], _quadColors[2], _quadColors[3], _quadColors[0]);
         }
 
-        QueueQuad3D(handle, source, null, _quadColors, _quadWorld, _quadFaceUV, renderTargetSize);
+        QueueQuad3D(handle, source, shader, _quadColors, _quadWorld, _quadFaceUV, renderTargetSize);
     }
 
     private void QueueShadow(DrawingHandleWorld handle, RendererMetaData sprite, Vector2i renderTargetSize) {

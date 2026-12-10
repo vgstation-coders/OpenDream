@@ -32,7 +32,8 @@ public enum Icon3DFace : byte {
 /// Without a top, the front's width and a side's depth make the footprint. "side" stands in for a missing left (mirrored)
 /// or right. A number after the face is another box of the same model: "computer front2", "computer top2".
 /// "bed rest" isn't a face: seen from in front, its lowest opaque row is how high up what's on a bed rests, and its opaque
-/// columns are where along the bed.
+/// columns are where along the bed. "shield fixed" isn't either: it keeps a model without directions from being turned away
+/// from the wall it's against, for those that join the ones next to them.
 /// </remarks>
 public sealed class Icon3DResource : DreamResource {
     /// <summary>
@@ -218,6 +219,7 @@ public sealed class Icon3DResource : DreamResource {
 
     private readonly Dictionary<string, List<Part>> _parts = new();
     private readonly Dictionary<string, Rest> _rests = new();
+    private readonly HashSet<string> _fixed = new();
 
     public Icon3DResource(int id, byte[] data) : base(id, data) {
         Load();
@@ -242,9 +244,17 @@ public sealed class Icon3DResource : DreamResource {
         return _rests.TryGetValue(iconState ?? string.Empty, out var rest) ? rest : null;
     }
 
+    /// <summary>
+    /// Whether an icon state always faces south, rather than away from the wall it's against
+    /// </summary>
+    public bool IsFixed(string? iconState) {
+        return _fixed.Contains(iconState ?? string.Empty);
+    }
+
     private void Load() {
         _parts.Clear();
         _rests.Clear();
+        _fixed.Clear();
 
         using var stream = new MemoryStream(Data);
         var description = DMIParser.ParseDMI(stream);
@@ -268,6 +278,11 @@ public sealed class Icon3DResource : DreamResource {
                 if (FindOpaquePixels(image, parsedFrames[0].X, parsedFrames[0].Y, width, height) is { } rest)
                     _rests[iconState] = new Rest(height - rest.Bottom, rest.Left, rest.Right);
 
+                continue;
+            }
+
+            if (faceName.Equals("fixed", StringComparison.OrdinalIgnoreCase)) {
+                _fixed.Add(iconState);
                 continue;
             }
 

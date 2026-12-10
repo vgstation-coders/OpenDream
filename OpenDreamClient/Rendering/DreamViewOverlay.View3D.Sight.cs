@@ -44,6 +44,11 @@ internal sealed partial class DreamViewOverlay {
     private Vector2 _sight3DOrigin;
 
     /// <summary>
+    /// How light it is at the corners of the tile being shaded: bottom left, bottom right, top left and top right
+    /// </summary>
+    private readonly Color[] _shadeLight = new Color[4];
+
+    /// <summary>
     /// Whether map atoms in the middle of these tiles are seen, for those asked about this frame
     /// </summary>
     private readonly Dictionary<Vector2i, bool> _sight3DSeen = new();
@@ -113,16 +118,42 @@ internal sealed partial class DreamViewOverlay {
         if (!_sight3DActive || _sight3DSeesTurfs)
             return;
 
-
         _mistTexture ??= CreateMistTexture();
         foreach (var shade in _sightLines.Shades) {
             if (!IsShadeNeeded(shade))
                 continue;
 
-            var color = _view3DFog && !IsOpenTurf(_view3DEyeTile + shade.Tile) ? LitFog : Color.Black;
+            var tile = _view3DEyeTile + shade.Tile;
+            var isFog = _view3DFog && !IsOpenTurf(tile);
+            if (isFog) {
+                var isDark = CoverAt(shade.Tile) == View3DCover.Dark;
+                var isLit = LightAt(tile) != null; // Otherwise there's only what the player can see in the dark
+                for (var i = 0; i < 4; i++)
+                    _shadeLight[i] = isDark ? Gray(DarkLight) : isLit ? LightAtCorner(tile + new Vector2i(i & 1, i >> 1)) : Color.Black;
+            }
 
-            QueueOutline(handle, _mistTexture, null, shade, color, renderTargetSize);
+            QueueOutline(handle, _mistTexture, null, shade, isFog ? LitFog : Color.Black, renderTargetSize, isFog);
         }
+    }
+
+    /// <summary>
+    /// About what light is on the bottom-left corner of a tile, from the tiles around it with lighting
+    /// </summary>
+    private Color LightAtCorner(Vector2i tile) {
+        float r = 0, g = 0, b = 0;
+        var tiles = 0;
+
+        for (var i = 0; i < 4; i++) {
+            if (LightAt(tile - new Vector2i(i & 1, i >> 1)) is not { } tileLight)
+                continue;
+
+            r += tileLight.R;
+            g += tileLight.G;
+            b += tileLight.B;
+            tiles++;
+        }
+
+        return tiles == 0 ? Color.Black : new Color(r / tiles, g / tiles, b / tiles);
     }
 
     /// <summary>
@@ -139,16 +170,23 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Whether there's anything to cover. Nothing is drawn on dark tiles, and covering them would show as streaks.
+    /// Whether there's anything to cover. Nothing is drawn on dark tiles, unless they're filled in among the fog.
     /// </summary>
     private bool IsShadeNeeded(SightLines.Shade shade) {
         var index = shade.Tile + _tileViewRange.Center + Vector2i.One;
 
-        return _tileInfo?[index.X, index.Y] is { } tile && IsTileLit(tile);
+        return _tileInfo?[index.X, index.Y] is { } tile && (IsTileLit(tile) || CoverAt(shade.Tile) == View3DCover.Dark);
     }
 
+    /// <param name="handle">Draws onto the plane's render target</param>
+    /// <param name="texture">What fills it</param>
+    /// <param name="shader">The shader to draw it with, if any</param>
+    /// <param name="shade">The part of a tile to cover</param>
+    /// <param name="color">What color to draw it in</param>
+    /// <param name="renderTargetSize">The render target's size, in icon pixels</param>
+    /// <param name="unlit">Whether to make up for the tile's lighting, <see cref="_shadeLight"/>, to look that color</param>
     private void QueueOutline(DrawingHandleWorld handle, Texture texture, ShaderInstance? shader, SightLines.Shade shade,
-        Color color, Vector2i renderTargetSize) {
+        Color color, Vector2i renderTargetSize, bool unlit = false) {
         var outline = _sightLines.Outline(shade);
         var source = texture;
         Vector2? plain = null;
@@ -173,7 +211,13 @@ internal sealed partial class DreamViewOverlay {
 
             _quadWorld[corner] = new Vector3(position, 0);
             _quadFaceUV[corner] = plain ?? MistUV(position);
-            _quadColors[corner] = color.WithAlpha(point.Alpha);
+            _quadColors[corner] = (unlit ? Unlit(color, LightAtPoint(point.Position - shade.Tile)) : color).WithAlpha(point.Alpha);
+        }
+
+        Color LightAtPoint(Vector2 within) {
+            return Color.InterpolateBetween(
+                Color.InterpolateBetween(_shadeLight[0], _shadeLight[1], within.X),
+                Color.InterpolateBetween(_shadeLight[2], _shadeLight[3], within.X), within.Y);
         }
     }
 }
