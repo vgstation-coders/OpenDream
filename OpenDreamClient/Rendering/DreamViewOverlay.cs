@@ -896,7 +896,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 // unless the eye's sight flags let it see that kind of thing anywhere
                 var seenEverywhere = SightSeesEverywhere(entity, eye, sight);
                 var tilePos = entityTile - eyeTile.GridIndices + _tileViewRange.Center + 1;
-                var tileDrawn = tilePos.X >= 0 && tilePos.Y >= 0 && tilePos.X < tiles.GetLength(0) && tilePos.Y < tiles.GetLength(1) &&
+                var tileDrawn = tilePos is { X: >= 0, Y: >= 0 } && tilePos.X < tiles.GetLength(0) && tilePos.Y < tiles.GetLength(1) &&
                                 tiles[tilePos.X, tilePos.Y] is { } tile && IsTileDrawn(tile);
                 if (!tileDrawn && !seenEverywhere)
                     continue;

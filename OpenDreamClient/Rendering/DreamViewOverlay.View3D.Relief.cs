@@ -268,7 +268,7 @@ internal sealed partial class DreamViewOverlay {
         var corner = new Vector2i(_reliefPageLayers % across, _reliefPageLayers / across) * padded;
 
         _reliefPageLayers++;
-        page.SetSubImage<Rgba32>(corner, new Vector2i(padded, padded), paddedPixels);
+        page.SetSubImage(corner, new Vector2i(padded, padded), paddedPixels);
 
         var region = new UIBox2(corner.X + 1, corner.Y + 1, corner.X + 1 + IconSize, corner.Y + 1 + IconSize);
         return (GetSourceTexture(new AtlasTexture(page, region), out var uv), uv);

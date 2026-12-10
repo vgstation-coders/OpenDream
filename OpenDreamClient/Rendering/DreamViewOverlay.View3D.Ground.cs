@@ -140,6 +140,7 @@ internal sealed partial class DreamViewOverlay {
     /// Indices in <see cref="_cover"/> of floor next to fog
     /// </summary>
     private readonly List<int> _fogEdges = new();
+
     private readonly Stack<int> _openTiles = new();
 
     private GroundPass _groundPass;
@@ -149,6 +150,7 @@ internal sealed partial class DreamViewOverlay {
     /// <see cref="FindVisionLight3D"/>
     /// </summary>
     private Color _visionLight3D;
+
     private int _nextFog;
     private Texture? _shadowTexture, _mistTexture;
 
@@ -676,7 +678,7 @@ internal sealed partial class DreamViewOverlay {
 
         foreach (var sprite in plane.Sprites) {
             // What hangs on a box, or is on a box's tile or on a table, doesn't stand on the ground
-            if (sprite.ShadowWidth3D > 0 && sprite.Kind3D == View3DKind.Upright && sprite.Lift3D == 0 &&
+            if (sprite is { ShadowWidth3D: > 0, Kind3D: View3DKind.Upright, Lift3D: 0 } &&
                 !_view3DBoxTiles.Contains(sprite.AtomTile))
                 QueueShadow(handle, sprite, renderTargetSize);
         }
@@ -724,7 +726,7 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     public void DrawFogBehind(DrawingHandleWorld handle, Vector2i renderTargetSize, RendererMetaData sprite) {
         // On the lighting plane, the lighting that lies flat comes first
-        if (_groundPass == GroundPass.None || (!sprite.Sort3D && !sprite.IsScreen && sprite.Seen3D == View3DSeen.Normally))
+        if (_groundPass == GroundPass.None || sprite is { Sort3D: false, IsScreen: false, Seen3D: View3DSeen.Normally })
             return;
 
         while (_groundPass == GroundPass.Light && _nextStanding < _standing.Count) {

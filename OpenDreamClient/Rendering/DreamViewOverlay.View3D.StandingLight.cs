@@ -10,8 +10,9 @@ internal sealed partial class DreamViewOverlay {
     /// What stands up, with the light on it. In the order it's drawn.
     /// </summary>
     private readonly List<(RendererMetaData Sprite, Color Light)> _standing = new();
+
     private int _nextStanding;
-    private ShaderInstance _silhouetteInstance = default!;
+    private readonly ShaderInstance _silhouetteInstance;
 
     /// <summary>
     /// Finds the light on what stands up, once the 3D world plane is sorted

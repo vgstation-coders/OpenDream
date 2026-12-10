@@ -150,7 +150,7 @@ public sealed class SightLines {
         get {
             var index = _eyeIndex + offset;
 
-            return index.X >= 0 && index.Y >= 0 && index.X < _sight.GetLength(0) && index.Y < _sight.GetLength(1)
+            return index is { X: >= 0, Y: >= 0 } && index.X < _sight.GetLength(0) && index.Y < _sight.GetLength(1)
                 ? _sight[index.X, index.Y]
                 : Sight.Hidden;
         }

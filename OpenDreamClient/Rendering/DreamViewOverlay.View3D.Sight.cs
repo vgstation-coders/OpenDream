@@ -1,6 +1,5 @@
 using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
-using Robust.Shared.Graphics;
 
 namespace OpenDreamClient.Rendering;
 

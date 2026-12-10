@@ -180,7 +180,6 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private const float View3DTurnRate = 12f;
 
-
     /// <summary>
     /// How high curtains are, as their sprite is, and how thick their lighting takes them to be, in tiles
     /// </summary>
@@ -219,9 +218,11 @@ internal sealed partial class DreamViewOverlay {
     private bool _view3DEnabled, _view3DFollow, _view3DFullResolution;
     private float _view3DTilt, _view3DDistance, _view3DWallHeight, _view3DTableHeight, _view3DFraming;
     private int _view3DTableFront;
+
     private readonly View3DAtomRules _view3DBoxes = new(), _view3DGratings = new(), _view3DCurtains = new(),
         _view3DDoors = new(), _view3DTables = new(), _view3DFences = new(), _view3DCards = new(), _view3DLyingFlat = new(),
         _view3DClearWalls = new();
+
     private int _view3DUprightPlane, _view3DHeading;
     private float _view3DUprightLayer, _view3DWindowLayer;
 
@@ -317,6 +318,7 @@ internal sealed partial class DreamViewOverlay {
     /// so far
     /// </summary>
     private readonly List<RendererMetaData> _view3DTexts = new();
+
     private readonly List<(RendererMetaData Atom, Box2 Lines)> _view3DPlacedTexts = new();
 
     private static readonly Comparison<RendererMetaData> NearTextFirst = (a, b) => {
@@ -778,9 +780,10 @@ internal sealed partial class DreamViewOverlay {
             kind = View3DKind.Grating;
         else if (isTurf)
             kind = View3DKind.Flat;
-        else if (LiesFlat3D(atom.Plane, atom.Layer) || _view3DLyingFlat.Matches(atom))
-            kind = (onWall = IsOnWall3D(atom, atomBase, tile)) ? View3DKind.Block : View3DKind.Flat;
-        else if (IsOnItsSide3D(atom.TransformToApply))
+        else if (LiesFlat3D(atom.Plane, atom.Layer) || _view3DLyingFlat.Matches(atom)) {
+            onWall = IsOnWall3D(atom, atomBase, tile);
+            kind = onWall ? View3DKind.Block : View3DKind.Flat;
+        } else if (IsOnItsSide3D(atom.TransformToApply))
             kind = View3DKind.Flat;
         else
             kind = View3DKind.Upright;
@@ -1467,12 +1470,12 @@ internal sealed partial class DreamViewOverlay {
 
         UIBox2i OnlyFullRows(UIBox2i strip) {
             if (strip.Width >= strip.Height) {
-                while (strip.Height > 1 && strip.Top > 0 && !IsFull(strip with { Bottom = strip.Top + 1 }))
+                while (strip is { Height: > 1, Top: > 0 } && !IsFull(strip with { Bottom = strip.Top + 1 }))
                     strip.Top++;
                 while (strip.Height > 1 && strip.Bottom < size.Y && !IsFull(strip with { Top = strip.Bottom - 1 }))
                     strip.Bottom--;
             } else {
-                while (strip.Width > 1 && strip.Left > 0 && !IsFull(strip with { Right = strip.Left + 1 }))
+                while (strip is { Width: > 1, Left: > 0 } && !IsFull(strip with { Right = strip.Left + 1 }))
                     strip.Left++;
                 while (strip.Width > 1 && strip.Right < size.X && !IsFull(strip with { Left = strip.Right - 1 }))
                     strip.Right--;
@@ -2278,7 +2281,7 @@ internal sealed partial class DreamViewOverlay {
         var toRight = new Vector2i(-outward.Y, outward.X); // Of someone facing it
         var right = (Vector2)toRight;
         var through = -(Vector2)outward;
-        var left = corner + new Vector2(0.5f) + ((Vector2)outward - right) / 2;
+        var left = corner + new Vector2(0.5f) + (outward - right) / 2;
         var leftTile = tile - toRight;
         var rightTile = tile + toRight;
         if (toRight.X + toRight.Y < 0) {
@@ -2549,7 +2552,7 @@ internal sealed partial class DreamViewOverlay {
         // What's moved to the north end of one going north is drawn that far up
         var moved = sprite.Position - atom.Position;
         if (outward.X != 0 && MathF.Abs(moved.Y) > 0.5f)
-            shift += new Vector2(-MathF.Sign(moved.Y) * outward.X * View3DFenceEnd, moved.Y);
+            shift += moved with { X = -MathF.Sign(moved.Y) * outward.X * View3DFenceEnd };
 
         var shape = texture is AtlasTexture frame && sprite.MainIcon?.DMI is { } dmi && dmi.Texture == source
             ? dmi.GetFrameShape(frame)?.Bounds
@@ -2789,7 +2792,7 @@ internal sealed partial class DreamViewOverlay {
         // The front of a table joined to the ones beside this side, from left to right to someone facing it
         bool QueueJoined(float fromX, float fromY, float toX, float toY, Vector2i toRight) {
             if (!hasSides || tableDMI!.GetTableSide(iconState, IsTable3D(tile - toRight), IsTable3D(tile + toRight)) is not { } side ||
-                tableDMI.GetState(side.IconState)?.GetFrames(side.Direction) is not { Length: > 0 } frames)
+                tableDMI.GetState(side.IconState)?.GetFrames(side.Direction) is not { Length: > 0 } sideFrames)
                 return false;
 
             var iconSize = tableDMI.IconSize;
@@ -2797,7 +2800,7 @@ internal sealed partial class DreamViewOverlay {
             if (tableDMI.GetFilledPixels(side.IconState, side.Direction, new UIBox2i(0, 0, iconSize.X, rows)) is not { } top)
                 return false;
 
-            sideSource = GetSourceTexture(frames[0], out var sideUV);
+            sideSource = GetSourceTexture(sideFrames[0], out var sideUV);
             sideBottom = sideUV.Bottom;
             sideTop = sideUV.Top - sideUV.Height * rows / iconSize.Y;
             QueueSide(fromX, fromY, sideUV.Left + sideUV.Width * top.Left / iconSize.X, toX, toY,
@@ -2868,8 +2871,8 @@ internal sealed partial class DreamViewOverlay {
                     UVAt(alongY + new Vector2(-halfPixel.X, 3 * halfPixel.Y)), null, null);
             } else {
                 // From the pixels along the diagonal at the top, into the wall
-                var topX = alongX + new Vector2(halfPixel.X, -halfPixel.Y);
-                var topY = alongY + new Vector2(-halfPixel.X, halfPixel.Y);
+                var topX = alongX + halfPixel with { Y = -halfPixel.Y };
+                var topY = alongY + halfPixel with { X = -halfPixel.X };
                 var into = View3DCutDepth * pixel;
 
                 QueueSide(alongX, alongY, UVAt(topX with { X = topX.X + toCorner.X * into }),

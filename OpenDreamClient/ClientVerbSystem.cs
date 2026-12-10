@@ -133,7 +133,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     public bool IsInLobby() {
         if (!_spriteQuery.TryGetComponent(_playerManager.LocalEntity, out var sprite) || sprite.Icon.Appearance is not { } appearance)
             return false;
-        if (appearance == _lobbyAppearance && _verbs.Count == _lobbyVerbCount)
+        if (ReferenceEquals(appearance, _lobbyAppearance) && _verbs.Count == _lobbyVerbCount)
             return _inLobby;
 
         _lobbyAppearance = appearance;
