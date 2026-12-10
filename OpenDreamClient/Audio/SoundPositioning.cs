@@ -9,6 +9,7 @@ public static class SoundPositioning {
     /// <summary>
     /// Where a sound is, in BYOND's 3D coordinates: x to the right of the player, y above their head, z ahead of them
     /// </summary>
+    /// <param name="sound">The sound's x, y, z, atom and transform</param>
     /// <param name="atomOffset">Where the sound's atom is from the center of the player's view, in tiles, if it has one</param>
     public static Vector3 GetPosition(in SoundPosition sound, Vector2? atomOffset) {
         var position = sound.Offset;

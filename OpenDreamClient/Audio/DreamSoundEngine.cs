@@ -117,6 +117,7 @@ public sealed partial class DreamSoundEngine : IDreamSoundEngine {
     /// <summary>
     /// How loud a 3D sound is, and where its audio source goes relative to the listener
     /// </summary>
+    /// <param name="position">The sound's x, y, z, falloff, atom and transform</param>
     /// <param name="volume">The sound's volume, from 0 to 1</param>
     private (float Gain, Vector2 SourcePosition) Locate(SoundPosition position, float volume) {
         Vector2? atomOffset = null;
