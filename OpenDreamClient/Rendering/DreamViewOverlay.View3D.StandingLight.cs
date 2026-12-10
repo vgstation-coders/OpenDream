@@ -22,20 +22,41 @@ internal sealed partial class DreamViewOverlay {
 
         _standing.Clear();
         _nextStanding = 0;
+        var unlit = FindUnlit3D();
         foreach (var sprite in _world3DPlane!.Sprites) {
-            // What hangs on a box or is in one has the box's light
-            if (sprite.Kind3D is not (View3DKind.Upright or View3DKind.Model or View3DKind.Fence) || sprite.Atom3D is not { } atom ||
-                sprite.BlendMode is not (BlendMode.Default or BlendMode.Overlay) || _view3DBoxTiles.Contains(sprite.AtomTile))
+            if (sprite.Atom3D is not { } atom || sprite.BlendMode is not (BlendMode.Default or BlendMode.Overlay))
                 continue;
+
+            // Boxes have their tile's lighting sprite on them, so they only need this if there's none. What hangs on a box or
+            // is in one has the box's light.
+            if (sprite.Kind3D == View3DKind.Block) {
+                if (unlit == null || _view3DLitTiles.ContainsKey(sprite.AtomTile))
+                    continue;
+            } else if (sprite.Kind3D is not (View3DKind.Upright or View3DKind.Model or View3DKind.Fence) ||
+                       _view3DBoxTiles.Contains(sprite.AtomTile)) {
+                continue;
+            }
 
             if (atom != lastAtom) {
                 lastAtom = atom;
-                light = FindLight3D(atom);
+                light = _view3DLitTiles.ContainsKey(atom.AtomTile) ? FindLight3D(atom) : unlit;
             }
 
             if (light != null)
                 _standing.Add((sprite, light.Value));
         }
+    }
+
+    /// <summary>
+    /// The light on a tile without a lighting sprite, if the game lights those through its plane master: a color matrix that
+    /// makes the plane opaque where nothing's drawn on it
+    /// </summary>
+    private Color? FindUnlit3D() {
+        if (!Planes.TryGetValue(_view3DLightingPlane, out var lighting) || lighting.Master is not { } master ||
+            master.ColorMatrixToApply.c54 < 1)
+            return null;
+
+        return Color.Black; // The matrix adds the color to everything on the plane
     }
 
     /// <summary>
