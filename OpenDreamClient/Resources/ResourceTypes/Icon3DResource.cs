@@ -32,8 +32,9 @@ public enum Icon3DFace : byte {
 /// Without a top, the front's width and a side's depth make the footprint. "side" stands in for a missing left (mirrored)
 /// or right. A number after the face is another box of the same model: "computer front2", "computer top2".
 /// "bed rest" isn't a face: seen from in front, its lowest opaque row is how high up what's on a bed rests, and its opaque
-/// columns are where along the bed. "shield fixed" isn't either: it keeps a model without directions from being turned away
-/// from the wall it's against, for those that join the ones next to them.
+/// columns are where along the bed. With more rows it's shelves: what's in its vis_contents and has 3D textures too goes on
+/// the one at its pixel offset, with the icon's height split evenly between them. "shield fixed" isn't a face either: it keeps
+/// a model without directions from being turned away from the wall it's against, for those that join the ones next to them.
 /// </remarks>
 public sealed class Icon3DResource : DreamResource {
     /// <summary>
@@ -176,9 +177,15 @@ public sealed class Icon3DResource : DreamResource {
 
         /// <inheritdoc cref="CanCover(Part,Vector3)"/>
         public bool CanCover(Box2 footprint, float bottom, float top, Vector3 camera) {
-            return !IsPast(Footprint.Left, Footprint.Right, footprint.Left, footprint.Right, camera.X) &&
-                   !IsPast(Footprint.Bottom, Footprint.Top, footprint.Bottom, footprint.Top, camera.Y) &&
-                   !IsPast(Bottom, Top, bottom, top, camera.Z);
+            return CanCover(Footprint, Bottom, Top, footprint, bottom, top, camera);
+        }
+
+        /// <inheritdoc cref="CanCover(Part,Vector3)"/>
+        public static bool CanCover(Box2 footprint, float bottom, float top, Box2 other, float otherBottom, float otherTop,
+            Vector3 camera) {
+            return !IsPast(footprint.Left, footprint.Right, other.Left, other.Right, camera.X) &&
+                   !IsPast(footprint.Bottom, footprint.Top, other.Bottom, other.Top, camera.Y) &&
+                   !IsPast(bottom, top, otherBottom, otherTop, camera.Z);
 
             static bool IsPast(float low, float high, float otherLow, float otherHigh, float camera) {
                 return (otherLow >= high && camera >= high) || (otherHigh <= low && camera <= low);
@@ -208,9 +215,12 @@ public sealed class Icon3DResource : DreamResource {
     }
 
     /// <summary>
-    /// Where what's on a model rests, in pixels: how high up, and from where to where along its front
+    /// Where what's on a model rests, in pixels: how high up each of its levels is, lowest first, and from where to where
+    /// along its front
     /// </summary>
-    public readonly record struct Rest(float Height, float Left, float Right);
+    public readonly record struct Rest(float[] Levels, float Left, float Right) {
+        public float Height => Levels[0];
+    }
 
     /// <summary>
     /// The size of each texture, in pixels
@@ -275,8 +285,18 @@ public sealed class Icon3DResource : DreamResource {
                 continue;
 
             if (faceName.Equals("rest", StringComparison.OrdinalIgnoreCase)) {
-                if (FindOpaquePixels(image, parsedFrames[0].X, parsedFrames[0].Y, width, height) is { } rest)
-                    _rests[iconState] = new Rest(height - rest.Bottom, rest.Left, rest.Right);
+                var (x, y) = (parsedFrames[0].X, parsedFrames[0].Y);
+                if (FindOpaquePixels(image, x, y, width, height) is { } rest) {
+                    var levels = new List<float>();
+                    for (var row = rest.Bottom - 1; row >= rest.Top; row--) {
+                        if (IsOpaque(row) && (row + 1 == rest.Bottom || !IsOpaque(row + 1)))
+                            levels.Add(height - row - 1);
+                    }
+
+                    _rests[iconState] = new Rest(levels.ToArray(), rest.Left, rest.Right);
+
+                    bool IsOpaque(int row) => FindOpaquePixels(image, x, y + row, width, 1) != null;
+                }
 
                 continue;
             }

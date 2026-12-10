@@ -702,6 +702,7 @@ internal sealed partial class DreamViewOverlay {
             return;
 
         FlushRelief3D(handle);
+        FlushHeld3D(handle, sprite);
         while (_nextFog < _fog.Count) {
             var patch = _fog[_nextFog];
             if (!sprite.IsScreen && (patch.Depth < sprite.Depth3D - 0.01f ||
@@ -718,6 +719,7 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     public void EndGround3D(DrawingHandleWorld handle, Vector2i renderTargetSize) {
         FlushRelief3D(handle);
+        FlushHeld3D(handle);
         if (_groundPass == GroundPass.None)
             return;
 

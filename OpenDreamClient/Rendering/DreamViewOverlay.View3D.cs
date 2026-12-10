@@ -970,6 +970,8 @@ internal sealed partial class DreamViewOverlay {
             // Its 2D sprites are seen from in front, whichever way the box faces
             sprite.Heading3D = facing;
         }
+
+        SetupHeld3D(firstSprite, atom);
     }
 
     /// <summary>
@@ -1994,6 +1996,8 @@ internal sealed partial class DreamViewOverlay {
         Color color, RendererMetaData sprite, Vector2i renderTargetSize, ShaderInstance? shader) {
         var source = GetSourceTexture(texture, out var uv);
 
+        FlushHeld3D(handle, sprite);
+
         // Corners in the order Clyde gives a texture rect its texture coordinates
         _quadMap[0] = RenderTargetToMap(Vector2.Transform(Vector2.Zero, drawMatrix), renderTargetSize);
         _quadMap[1] = RenderTargetToMap(Vector2.Transform(size with { Y = 0 }, drawMatrix), renderTargetSize);
@@ -2860,6 +2864,14 @@ internal sealed partial class DreamViewOverlay {
     /// <param name="shader">Draws the faces, or null for the default</param>
     private void QueueModel3D(DrawingHandleWorld handle, Texture source, Box2 uv, Vector2 size, Color color,
         RendererMetaData sprite, Vector2i renderTargetSize, ShaderInstance? shader) {
+        for (var i = 0; i < 4; i++)
+            _quadMap[i].Y -= sprite.ModelRise;
+
+        if (sprite.Atom3D is { ModelHolds: true }) {
+            QueueHeld3D(source, uv, size, color, sprite, renderTargetSize, shader);
+            return;
+        }
+
         var boxes = sprite.ModelParts!;
         var camera = CameraInModel(sprite);
 
@@ -3314,6 +3326,7 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     public void FlushView3D(DrawingHandleWorld handle) {
         FlushRelief3D(handle);
+        FlushHeld3D(handle);
         if (_view3DVertices.Count == 0)
             return;
 

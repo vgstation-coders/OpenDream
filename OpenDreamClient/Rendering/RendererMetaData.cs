@@ -182,6 +182,21 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public Icon3DResource.Rest? ModelRest;
 
     /// <summary>
+    /// There's something in this model's vis_contents with boxes of its own, such as a crate on a shelf (3D view)
+    /// </summary>
+    public bool ModelHolds;
+
+    /// <summary>
+    /// How much higher than the model that holds it this is drawn in 2D, in tiles (3D view)
+    /// </summary>
+    public float ModelRise;
+
+    /// <summary>
+    /// How high up the shelf above this is, in pixels (3D view)
+    /// </summary>
+    public float ModelCeiling;
+
+    /// <summary>
     /// Draws only the boxes of a bed that are in front of who's lying on it, such as its headboard (3D view)
     /// </summary>
     public bool ModelRails;
@@ -271,6 +286,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         ModelPivot = Vector2.Zero;
         ModelFacing = 0;
         ModelRest = null;
+        ModelHolds = false;
+        ModelRise = 0;
+        ModelCeiling = float.MaxValue;
         ModelRails = false;
         LyingShift = Vector2.Zero;
         Relief3D = null;
