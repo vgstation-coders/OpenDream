@@ -211,6 +211,11 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private const float View3DGlassAlpha = 0.5f;
 
+    /// <summary>
+    /// What's in the middle of a box's sprite is glass if it's less opaque than this
+    /// </summary>
+    private const float View3DWindowAlpha = 0.75f;
+
     private bool _view3DEnabled, _view3DFollow, _view3DFullResolution;
     private float _view3DTilt, _view3DDistance, _view3DWallHeight, _view3DTableHeight, _view3DFraming;
     private int _view3DTableFront;
@@ -2136,8 +2141,15 @@ internal sealed partial class DreamViewOverlay {
 
         // What each side of a wall shows depends on what's beside it
         DMIResource.WallSides? sides = null;
-        if (!light && sprite == sprite.Atom3D && sprite.MainIcon is { DMI: { } dmi } icon && dmi.Texture == source)
-            sides = dmi.GetWallSides(sprite.Flick?.IconState ?? icon.IconState);
+        var turns = false;
+        if (!light && sprite == sprite.Atom3D && sprite.MainIcon is { DMI: { } dmi } icon && dmi.Texture == source) {
+            var iconState = sprite.Flick?.IconState ?? icon.IconState;
+
+            // A framed window that doesn't say what it joins up with has its sprite turned on each side, with the edge the
+            // side is on at the bottom. Its frame then goes on into the next window's from every side.
+            sides = dmi.GetWallSides(iconState);
+            turns = sides == null && dmi.GetPixel(iconState, icon.Direction, dmi.IconSize / 2) is { A: > 0 and < View3DWindowAlpha };
+        }
 
         // The sides the camera sees, unless another box covers them. Each side's sprite reads left to right to someone
         // facing it.
@@ -2189,6 +2201,11 @@ internal sealed partial class DreamViewOverlay {
             var left = corner + new Vector2(0.5f) + (Vector2)(outward - toRight) / 2;
             for (var i = 0; i < 4; i++) {
                 var offset = _quadMap[i] - corner;
+                if (turns) {
+                    var middle = offset - new Vector2(0.5f);
+                    offset = new Vector2(0.5f + Vector2.Dot(middle, toRight), 0.5f - Vector2.Dot(middle, outward));
+                }
+
                 _quadWorld[i] = new Vector3(left + (Vector2)toRight * offset.X, offset.Y * height);
             }
 

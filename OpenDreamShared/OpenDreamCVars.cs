@@ -82,10 +82,10 @@ public abstract class OpenDreamCVars {
     /// icon state, and with ":!state" those without it. One whose sprite only fills a strip along an edge of its tile is a
     /// thin panel on that edge instead. One on a wall's tile, or moved off its own by its pixel offset, hangs on the wall.
     /// The default suits vgstation13: open doors and vending machines (4:1), side windows (4:5), full windows (4:6), closed
-    /// doors (4:11), closed firedoors (10:5), girders and inflatable walls.
+    /// doors (4:11), closed firedoors (10:5), girders, inflatable walls and shuttle windows.
     /// </summary>
     public static readonly CVarDef<string> View3DBoxes =
-        CVarDef.Create("opendream.view3d_boxes", "4:1,4:5,4:6,4:11,10:5:door,girder,inflatable:!folded,!crate weigher", CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.view3d_boxes", "4:1,4:5,4:6,4:11,10:5:door,girder,inflatable:!folded,shuttle window,!crate weigher", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Which see-through atoms the 3D view stands up as a thin grating across the middle of their tile, towards the boxes
