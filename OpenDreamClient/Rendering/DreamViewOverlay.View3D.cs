@@ -398,7 +398,7 @@ internal sealed partial class DreamViewOverlay {
     // A quad's corners, reused
     private readonly Vector2[] _quadMap = new Vector2[4];
     private readonly Vector2[] _quadUV = new Vector2[4];
-    private readonly Vector3[] _quadWorld = new Vector3[4];
+    private readonly Vector3[] _quadWorld = new Vector3[4], _quadFace = new Vector3[4];
     private readonly Vector2[] _quadFaceUV = new Vector2[4];
     private readonly Vector2[] _quadProjected = new Vector2[4];
     private readonly Color[] _quadColors = new Color[4];
@@ -2238,7 +2238,13 @@ internal sealed partial class DreamViewOverlay {
                 _quadWorld[i] = new Vector3(left + right * offset.X, offset.Y * height);
             }
 
-            QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+            if (isDoor && width > 1 && IsOpen3D(sprite) && !IsMovingDoor3D(sprite)) {
+                // The edge of a middle panel that's slid up would hang in the air
+                QueueJamb(0, 0.25f);
+                QueueJamb(0.75f, 1);
+            } else {
+                QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+            }
         }
 
         if (!isDoor)
@@ -2258,6 +2264,19 @@ internal sealed partial class DreamViewOverlay {
         _quadFaceUV[3] = leftUV;
         QueueQuad3D(handle, source, shader, color, _quadWorld, _quadFaceUV, renderTargetSize);
         return;
+
+        // The part of the front from one fraction of the way along it to another
+        void QueueJamb(float from, float to) {
+            _quadFace[0] = Vector3.Lerp(_quadWorld[0], _quadWorld[1], from);
+            _quadFace[1] = Vector3.Lerp(_quadWorld[0], _quadWorld[1], to);
+            _quadFace[2] = Vector3.Lerp(_quadWorld[3], _quadWorld[2], to);
+            _quadFace[3] = Vector3.Lerp(_quadWorld[3], _quadWorld[2], from);
+            _quadFaceUV[0] = Vector2.Lerp(_quadUV[0], _quadUV[1], from);
+            _quadFaceUV[1] = Vector2.Lerp(_quadUV[0], _quadUV[1], to);
+            _quadFaceUV[2] = Vector2.Lerp(_quadUV[3], _quadUV[2], to);
+            _quadFaceUV[3] = Vector2.Lerp(_quadUV[3], _quadUV[2], from);
+            QueueQuad3D(handle, source, shader, color, _quadFace, _quadFaceUV, renderTargetSize);
+        }
 
         // A side from the front to the back this far along the door, which shows one column of the sprite all the way
         void QueueAcross(float along, float column) {
