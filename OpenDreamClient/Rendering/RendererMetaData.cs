@@ -36,6 +36,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public ClientAppearanceSystem.Flick? Flick;
 
     /// <summary>
+    /// Drawn without its filters, as they're for the whole KEEP_TOGETHER group it's being drawn into
+    /// </summary>
+    public bool WithoutFilters;
+
+    /// <summary>
     /// Drawn on the map through the line-of-sight shadow mask (opendream.pixel_shadows)
     /// </summary>
     public bool ShadowMasked;
@@ -261,6 +266,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Maptext = null;
         MaptextSize = null;
         Particles = null;
+        WithoutFilters = false;
         ShadowMasked = false;
         Kind3D = View3DKind.None;
         Box3D = View3DBox.Wall;

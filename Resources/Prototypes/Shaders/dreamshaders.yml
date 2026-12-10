@@ -69,6 +69,12 @@
   kind: source
   path: "/Shaders/blendinsetoverlay.swsl"
 
+# KEEP_TOGETHER groups
+- type: shader
+  id: keep_together
+  kind: source
+  path: "/Shaders/keep_together.swsl"
+
 # opendream.pixel_shadows
 - type: shader
   id: shadow_composite

@@ -117,16 +117,19 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             var animationFrame = flick?.GetAnimationFrame(gameTiming) ?? GetAnimationFrame(iconState, direction);
             if (animationFrame == -1) // A flick returns -1 for a finished animation
                 animationFrame = GetAnimationFrame(iconState, direction);
-            if (CachedTexture != null && !_textureDirty && flick == null)
-                return CachedTexture.Texture;
+            if (!iconMetaData.WithoutFilters) { // The cached texture has them
+                if (CachedTexture != null && !_textureDirty && flick == null)
+                    return CachedTexture.Texture;
 
-            _textureDirty = false;
+                _textureDirty = false;
+            }
+
             frame = dmi.GetState(iconState)?.GetFrames(direction).ElementAtOrDefault(animationFrame);
         } else {
             frame = textureOverride;
         }
 
-        var canSkipFullRender = Appearance?.Filters.Length is 0 or null &&
+        var canSkipFullRender = (iconMetaData.WithoutFilters || Appearance?.Filters.Length is 0 or null) &&
                                     iconMetaData.ColorMatrixToApply.Equals(ColorMatrix.Identity) &&
                                     iconMetaData.AlphaToApply.Equals(1.0f);
 

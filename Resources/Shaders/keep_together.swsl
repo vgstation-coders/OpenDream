@@ -1,0 +1,13 @@
+light_mode unshaded;
+blend_mode none;
+
+uniform bool finish;
+
+void fragment() {
+    COLOR = zTexture(UV);
+
+    // Drawing a sprite darkens it where it is see-through, see blendoverlay.swsl. The sprites of a finished group have been
+    // darkened, and the group will be drawn like a sprite, so this takes that back.
+    if (finish && COLOR.a > 0.0)
+        COLOR.rgb = min(COLOR.rgb / (COLOR.a * COLOR.a), vec3(1.0));
+}
