@@ -104,6 +104,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public bool HangsOnWindow;
 
     /// <summary>
+    /// How far from its 2D place this shows, in map coordinates (3D view, <see cref="View3DKind.Text"/>)
+    /// </summary>
+    public Vector2 TextShift3D;
+
+    /// <summary>
     /// Where the panel stands on the ground, in map coordinates (3D view, <see cref="View3DKind.Panel"/>)
     /// </summary>
     public Box2 PanelFootprint;
@@ -249,6 +254,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Lift3D = 0;
         ShadowWidth3D = 0;
         ShadowFoot3D = Vector2.Zero;
+        TextShift3D = Vector2.Zero;
         MountNormal = Vector2.Zero;
         HangsOnWindow = false;
         PanelFootprint = default;

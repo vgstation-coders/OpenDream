@@ -38,7 +38,8 @@ public abstract class OpenDreamCVars {
     /// Not BYOND behaviour: draw the map through a tilted perspective camera. Opaque atoms (walls, closed doors) become
     /// boxes, objects and mobs stand up as cards facing the camera, and everything else lies on the ground.
     /// Toggled with the "view3d" console command or the ".view3d on|off" client command, which also turns the camera
-    /// (".view3d cw|ccw|follow").
+    /// (".view3d cw|ccw|follow"), or with the verbs in opendream.view3d_verb_category. A lobby still shows in 2D
+    /// (opendream.view3d_lobby_verbs).
     /// </summary>
     public static readonly CVarDef<bool> View3D =
         CVarDef.Create("opendream.view3d", false, CVar.CLIENTONLY);
@@ -76,8 +77,9 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// Which see-through atoms the 3D view draws as boxes, like walls, separated by commas. "plane:layer" matches an
-    /// atom's plane and layer, "plane:lowest-highest" its plane and a range of layers, "!name" leaves out atoms with that in
-    /// their name, and anything else is looked for in their name. One whose sprite only fills a strip along an edge of its
+    /// atom's plane and layer, "plane:lowest-highest" its plane and a range of layers, either with ":state" after it only
+    /// those with that in their icon state, "!name" leaves out atoms with that in their name, and anything else is looked
+    /// for in their name. One whose sprite only fills a strip along an edge of its
     /// tile is a thin panel on that edge instead. One on a wall's tile, or moved off its own by its pixel offset, hangs on
     /// the wall. The default suits vgstation13: open doors and vending machines (4:1), side windows (4:5), full windows
     /// (4:6), closed doors (4:11), closed firedoors (10:5) and girders.
@@ -93,6 +95,14 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.view3d_gratings", "grille", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
+    /// Which atoms the 3D view hangs across their tile as curtains, in the same form as opendream.view3d_boxes. They run
+    /// the way the curtains beside them do, else between the walls and windows beside them, whatever way they face. The
+    /// default suits vgstation13.
+    /// </summary>
+    public static readonly CVarDef<string> View3DCurtains =
+        CVarDef.Create("opendream.view3d_curtains", "curtain", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
     /// The lowest layer of windows on the 3D view's upright plane. Things on that plane from this layer up hang on the
     /// window whose tile they're on, like on a wall. 5 is vgstation13's SIDE_WINDOW_LAYER: signs and status displays are
     /// above it, but items and open doors are below it, and mobs are on other planes.
@@ -101,13 +111,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.view3d_window_layer", 5f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
-    /// Which of the 3D view's boxes are doors, in the same form as opendream.view3d_boxes. A door's top shows the top
-    /// edge of its sprite, carried across it, instead of the whole sprite, which would look like a second door lying on
-    /// top of the first. The default suits vgstation13: closed doors (4:11), closed blast doors and shutters (4:12) and
-    /// closed firedoors (10:5).
+    /// Which of the 3D view's boxes are doors, in the same form as opendream.view3d_boxes. A door only shows its sprite on
+    /// the two sides people go through. Its top and the other two sides show the edges of its sprite, carried across them,
+    /// which would look like more doors otherwise. The default suits vgstation13: closed doors (4:11), closed blast doors
+    /// and shutters (4:12), closed firedoors (10:5) and open doors (4:1, with vending machines).
     /// </summary>
     public static readonly CVarDef<string> View3DDoors =
-        CVarDef.Create("opendream.view3d_doors", "4:11,4:12,10:5", CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.view3d_doors", "4:11,4:12,10:5,4:1:door", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Which standing atoms the 3D view draws as tables, in the same form as opendream.view3d_boxes: low boxes with the
@@ -195,6 +205,20 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<float> View3DUprightLayer =
         CVarDef.Create("opendream.view3d_upright_layer", 0.5f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// The category the 3D view's own verbs are listed in: to turn it on and off, turn its camera and have the camera follow
+    /// the way the player faces. Empty to leave them out.
+    /// </summary>
+    public static readonly CVarDef<string> View3DVerbCategory =
+        CVarDef.Create("opendream.view3d_verb_category", "OOC", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Verbs that only the mob of a player in the lobby has, as they're typed, separated by commas. A lobby is shown in 2D
+    /// even if the 3D view is on, as its title screen is a picture and not a place. The default suits vgstation13.
+    /// </summary>
+    public static readonly CVarDef<string> View3DLobbyVerbs =
+        CVarDef.Create("opendream.view3d_lobby_verbs", "new-player-panel", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Verbs the 3D view turns with its camera, so a key moves the player the way it points on screen, separated by

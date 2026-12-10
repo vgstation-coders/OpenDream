@@ -1,4 +1,5 @@
 ﻿using System.IO;
+using OpenDreamClient.Rendering;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Resources;
 using Robust.Client.Graphics;
@@ -47,6 +48,13 @@ public sealed class DMIResource : DreamResource {
     /// </summary>
     private readonly Dictionary<(Vector2i Frame, UIBox2i Part), UIBox2i?> _filledBoxes = new();
 
+    // What the methods of these names found so far
+    private readonly Dictionary<string, WallSides?> _wallSides = new();
+    private readonly Dictionary<(string State, bool Left, bool Right), (string, AtomDirection)?> _tableSides = new();
+    private readonly Dictionary<string, int> _edgesFaced = new();
+    private readonly Dictionary<Vector2i, (int, int)?> _gaps = new();
+    private readonly Dictionary<Vector2i, int> _doorTopRows = new();
+
     public DMIResource(int id, byte[] data) : base(id, data) {
         _states = new Dictionary<string, State>();
         ProcessDMIData();
@@ -80,6 +88,11 @@ public sealed class DMIResource : DreamResource {
 
         FindFilledPixels(image);
         _filledBoxes.Clear();
+        _wallSides.Clear();
+        _tableSides.Clear();
+        _edgesFaced.Clear();
+        _gaps.Clear();
+        _doorTopRows.Clear();
         _halfFrames.Clear();
         foreach (DMIParser.ParsedDMIState parsedState in description.States.Values) {
             foreach (DMIParser.ParsedDMIFrame[] parsedFrames in parsedState.Directions.Values) {
@@ -266,6 +279,124 @@ public sealed class DMIResource : DreamResource {
     }
 
     /// <summary>
+    /// The sides of a wall, if this icon state shows what the wall joins up with (<see cref="SpriteJoins"/>)
+    /// </summary>
+    public WallSides? GetWallSides(string? stateName) {
+        if (stateName == null)
+            return null;
+        if (_wallSides.TryGetValue(stateName, out var sides))
+            return sides;
+
+        if (SpriteJoins.TrySplitJunction(stateName, HasState, out var prefix, out var junction)) {
+            sides = new WallSides((AtomDirection)junction, new AtlasTexture?[4]);
+
+            for (var i = 0; i < 4; i++) {
+                var side = SpriteJoins.WallSide(prefix, left: (i & 1) != 0, right: (i & 2) != 0);
+
+                if (HasState(side) && GetState(side)?.GetFrames(AtomDirection.South) is { Length: > 0 } frames)
+                    sides.Frames[i] = frames[0];
+            }
+        }
+
+        _wallSides.Add(stateName, sides);
+        return sides;
+    }
+
+    /// <summary>
+    /// The icon state and direction whose front goes on a side of a table, see <see cref="SpriteJoins.TableSide"/>.
+    /// Null if this icon doesn't have it.
+    /// </summary>
+    public (string IconState, AtomDirection Direction)? GetTableSide(string? stateName, bool left, bool right) {
+        if (stateName == null)
+            return null;
+
+        if (!_tableSides.TryGetValue((stateName, left, right), out var side)) {
+            var found = SpriteJoins.TableSide(stateName, left, right);
+
+            side = HasState(found.IconState) ? found : null;
+            _tableSides.Add((stateName, left, right), side);
+        }
+
+        return side;
+    }
+
+    /// <summary>
+    /// Whether an icon state only fills a strip along the edge of its icon in its direction (1) or along the opposite edge
+    /// (-1), as what's fixed to the wall on that side of its tile does. 0 if it does neither, or doesn't have all four
+    /// directions.
+    /// </summary>
+    public int GetEdgeFaced(string? stateName) {
+        stateName ??= string.Empty;
+        if (_edgesFaced.TryGetValue(stateName, out var faced))
+            return faced;
+
+        var frame = new UIBox2i(Vector2i.Zero, IconSize);
+        if (GetState(stateName) is { Frames.Count: >= 4 } && GetFilledPixels(stateName, AtomDirection.East, frame) is { } east &&
+            GetFilledPixels(stateName, AtomDirection.West, frame) is { } west) {
+            if (east.Left * 3 >= IconSize.X * 2 && west.Right * 3 <= IconSize.X)
+                faced = 1;
+            else if (west.Left * 3 >= IconSize.X * 2 && east.Right * 3 <= IconSize.X)
+                faced = -1;
+        }
+
+        _edgesFaced.Add(stateName, faced);
+        return faced;
+    }
+
+    /// <summary>
+    /// The columns around the middle of one of this icon's frames that nothing's drawn in, at about half its height: the
+    /// way through an open door. Null if something's drawn in the middle.
+    /// </summary>
+    /// <returns>The first empty column, and the first one after it that isn't</returns>
+    public (int Left, int Right)? GetGap(AtlasTexture frame) {
+        var corner = new Vector2i((int)frame.SubRegion.Left, (int)frame.SubRegion.Top);
+        if (_gaps.TryGetValue(corner, out var gap))
+            return gap;
+
+        int left = 0, right = IconSize.X, middle = IconSize.X / 2;
+        for (var row = IconSize.Y / 4; row < IconSize.Y * 3 / 4; row++) {
+            for (var column = 0; column < IconSize.X; column++) {
+                if (!IsFilled(corner.X + column, corner.Y + row))
+                    continue;
+
+                if (column < middle)
+                    left = Math.Max(left, column + 1);
+                else
+                    right = Math.Min(right, column);
+            }
+        }
+
+        gap = left < middle && right > middle ? (left, right) : null;
+        _gaps.Add(corner, gap);
+        return gap;
+    }
+
+    /// <summary>
+    /// The row of one of this icon's frames to carry across the top of the door it shows: one near its bottom edge, as
+    /// airlocks have lamps that glow at their top edge while they move, or the same near its top edge if the bottom one is
+    /// emptier (a shutter rolling up), busier (the stripes of a firelock) or much darker
+    /// </summary>
+    /// <returns>The row, counted from the top of the frame</returns>
+    public int GetDoorTopRow(AtlasTexture frame) {
+        var corner = new Vector2i((int)frame.SubRegion.Left, (int)frame.SubRegion.Top);
+        if (_doorTopRows.TryGetValue(corner, out var row))
+            return row;
+
+        int top = Math.Min(2, IconSize.Y - 1), bottom = Math.Max(0, IconSize.Y - 3); // In from the outline and the highlight
+        var pixels = GetPixels(corner);
+        var atTop = SpriteJoins.MeasureRow(pixels.AsSpan(top * IconSize.X, IconSize.X));
+        var atBottom = SpriteJoins.MeasureRow(pixels.AsSpan(bottom * IconSize.X, IconSize.X));
+
+        var useBottom = atBottom.Filled == atTop.Filled
+            ? atBottom.Changes < atTop.Changes * 1.5f && atBottom.Light * 2 > atTop.Light
+            : atBottom.Filled > atTop.Filled;
+
+        row = useBottom ? bottom : top;
+        _doorTopRows.Add(corner, row);
+        return row;
+    }
+
+    /// <summary>
     /// The top-left pixel, in the image, of the first frame drawn for an icon state in a direction
     /// </summary>
     private Vector2i? GetFrame(string? stateName, AtomDirection direction) {
@@ -366,6 +497,14 @@ public sealed class DMIResource : DreamResource {
     /// <param name="Glass">A pixel with the color of its glass, from the frame's top-left, if it's a thin see-through pane</param>
     /// <param name="GlassAlpha">How opaque that pixel is, from 0 to 1</param>
     public readonly record struct FrameShape(UIBox2i Bounds, Vector2i? Glass, float GlassAlpha);
+
+    /// <summary>
+    /// The sides of a wall whose icon state shows what it joins up with
+    /// </summary>
+    /// <param name="Joins">The directions it joins up with something in</param>
+    /// <param name="Frames">What a side shows: joined to nothing beside it, to the left, to the right, and to both. Null if
+    /// the icon doesn't have that one.</param>
+    public sealed record WallSides(AtomDirection Joins, AtlasTexture?[] Frames);
 
     public struct State {
         public Dictionary<AtomDirection, AtlasTexture[]> Frames;

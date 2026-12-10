@@ -1,22 +1,36 @@
 using System.Threading.Tasks;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Rendering;
+using OpenDreamShared;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
 using Robust.Client.Player;
 using Robust.Shared.Asynchronous;
+using Robust.Shared.Configuration;
 using Robust.Shared.Timing;
 
 namespace OpenDreamClient;
 
 public sealed partial class ClientVerbSystem : VerbSystem {
+    /// <summary>
+    /// The 3D view's verbs, which the client runs itself, and the arguments each gives <see cref="View3DControls.Run"/>.
+    /// Their IDs count down from -1.
+    /// </summary>
+    private static readonly (string Name, string[] Arguments)[] View3DVerbs = [
+        ("3D View: On/Off", []),
+        ("3D View: Follow Facing", ["follow"]),
+        ("3D View: Turn Left", ["ccw"]),
+        ("3D View: Turn Right", ["cw"])
+    ];
+
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private ITaskManager _taskManager = default!;
     [Dependency] private IOverlayManager _overlayManager = default!;
+    [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private TransformSystem _transformSystem = default!;
 
     private EntityQuery<TransformComponent> _xformQuery;
@@ -25,6 +39,13 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
     private readonly Dictionary<int, VerbInfo> _verbs = new();
     private List<int>? _clientVerbs;
+    private string _view3DCategory = string.Empty;
+    private readonly HashSet<string> _lobbyVerbs = new(StringComparer.OrdinalIgnoreCase);
+
+    // What IsInLobby() was last worked out from, and what it was
+    private ImmutableAppearance? _lobbyAppearance;
+    private int _lobbyVerbCount;
+    private bool _inLobby;
 
     public override void Initialize() {
         _spriteQuery = _entityManager.GetEntityQuery<DMISpriteComponent>();
@@ -34,6 +55,17 @@ public sealed partial class ClientVerbSystem : VerbSystem {
         SubscribeNetworkEvent<AllVerbsEvent>(OnAllVerbsEvent);
         SubscribeNetworkEvent<RegisterVerbEvent>(OnRegisterVerbEvent);
         SubscribeNetworkEvent<UpdateClientVerbsEvent>(OnUpdateClientVerbsEvent);
+
+        Subs.CVar(_configurationManager, OpenDreamCVars.View3DVerbCategory, category => {
+            _view3DCategory = category;
+            if (_clientVerbs != null)
+                RefreshVerbs();
+        }, true);
+        Subs.CVar(_configurationManager, OpenDreamCVars.View3DLobbyVerbs, verbs => {
+            _lobbyVerbs.Clear();
+            _lobbyVerbs.UnionWith(verbs.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            _lobbyAppearance = null;
+        }, true);
     }
 
     public override void Shutdown() {
@@ -47,6 +79,9 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// <param name="src">The target of the verb</param>
     /// <param name="verbId">ID of the verb to execute</param>
     public async void ExecuteVerb(ClientObjectReference src, int verbId) {
+        if (TryRunView3DVerb(verbId))
+            return;
+
         var verbInfo = _verbs[verbId];
 
         RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, await PromptVerbArguments(verbInfo)));
@@ -60,15 +95,56 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// <param name="arguments">Arguments to the verb</param>
     /// <remarks>The server will not execute the verb if the arguments are invalid</remarks> // TODO: I think the server actually just errors, fix that
     public void ExecuteVerb(ClientObjectReference src, int verbId, object?[] arguments) {
+        if (TryRunView3DVerb(verbId))
+            return;
+
         RaiseNetworkEvent(new ExecuteVerbEvent(src, verbId, arguments));
     }
 
     public void StartRepeatingVerb(ClientObjectReference src, int verbId) {
+        if (TryRunView3DVerb(verbId)) // Once is enough
+            return;
+
         RaiseNetworkEvent(new RegisterRepeatVerbEvent(src, verbId));
     }
 
     public void StopRepeatingVerb(ClientObjectReference src, int verbId) {
+        if (verbId < 0)
+            return;
+
         RaiseNetworkEvent(new UnregisterRepeatVerbEvent(src, verbId));
+    }
+
+    /// <summary>
+    /// Runs a verb if it's one of the 3D view's, and tells the player what it did if the game has a default output
+    /// </summary>
+    private bool TryRunView3DVerb(int verbId) {
+        if (verbId >= 0)
+            return false;
+
+        var result = View3DControls.Run(_configurationManager, View3DVerbs[-1 - verbId].Arguments);
+        _interfaceManager.DefaultOutput?.Output(result, null);
+        return true;
+    }
+
+    /// <summary>
+    /// Whether the player is in the lobby: their mob has one of the verbs in opendream.view3d_lobby_verbs
+    /// </summary>
+    public bool IsInLobby() {
+        if (!_spriteQuery.TryGetComponent(_playerManager.LocalEntity, out var sprite) || sprite.Icon.Appearance is not { } appearance)
+            return false;
+        if (appearance == _lobbyAppearance && _verbs.Count == _lobbyVerbCount)
+            return _inLobby;
+
+        _lobbyAppearance = appearance;
+        _lobbyVerbCount = _verbs.Count;
+        _inLobby = false;
+        foreach (var verbId in appearance.Verbs) {
+            // BYOND shows the underscores in a verb's name as spaces, unless it's given another
+            _inLobby |= _verbs.TryGetValue(verbId, out var verb) && _lobbyVerbs.Contains(verb.GetCommandName().Replace('_', '-'));
+        }
+
+        return _inLobby;
     }
 
     public IEnumerable<VerbInfo> GetAllVerbs() {
@@ -97,6 +173,17 @@ public sealed partial class ClientVerbSystem : VerbSystem {
                     continue; // TODO: How do invisible client verbs work when you don't have a mob?
 
                 yield return (verbId, ClientObjectReference.Client, verb);
+            }
+
+            if (!string.IsNullOrWhiteSpace(_view3DCategory)) {
+                for (var i = 0; i < View3DVerbs.Length; i++) {
+                    yield return (-1 - i, ClientObjectReference.Client, new VerbInfo {
+                        Name = View3DVerbs[i].Name,
+                        Category = _view3DCategory,
+                        Accessibility = VerbAccessibility.Usr,
+                        Arguments = []
+                    });
+                }
             }
         }
 

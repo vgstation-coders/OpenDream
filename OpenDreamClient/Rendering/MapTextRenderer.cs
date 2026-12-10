@@ -97,6 +97,15 @@ public sealed class MapTextRenderer {
     }
 
     /// <summary>
+    /// The size of the lines of text that maptext makes when it's drawn in a box this wide
+    /// </summary>
+    public Vector2i MeasureLines(string maptext, int boxWidth, MapTextDefaults defaults) {
+        var extent = LayOut(maptext, boxWidth, defaults);
+
+        return new Vector2i(extent.Width, extent.Height);
+    }
+
+    /// <summary>
     /// Lays maptext out to be drawn in a box of the given size, for <see cref="DrawGlyphs"/>
     /// </summary>
     /// <returns>The widest outline any of the text has, or 0 if none of it is outlined</returns>

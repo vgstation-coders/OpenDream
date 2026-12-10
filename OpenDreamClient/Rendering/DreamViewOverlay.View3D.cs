@@ -50,6 +50,12 @@ internal enum View3DKind : byte {
     /// </summary>
     Model,
 
+    /// <summary>
+    /// Text too wide for its atom's tile, which floats over the atom: what it says. It's as big and as sharp as in 2D,
+    /// however far away the atom is.
+    /// </summary>
+    Text,
+
     /// <summary>Lighting, until it's known whether there's a box on its tile (see <see cref="DreamViewOverlay.Resolve3D"/>)</summary>
     Light,
 
@@ -61,12 +67,15 @@ internal enum View3DKind : byte {
 /// What a box (<see cref="View3DKind.Block"/>) is like in the 3D view
 /// </summary>
 internal enum View3DBox : byte {
-    /// <summary>Its whole sprite on the top and on each side: walls, windows, girders</summary>
+    /// <summary>
+    /// Its whole sprite on the top and on each side: walls, windows, girders. A side only joins up with what's beside it,
+    /// whatever the sprite joins up with from above.
+    /// </summary>
     Wall,
 
     /// <summary>
-    /// As a wall, but with the top edge of its sprite carried across the top, so it doesn't look like a second door
-    /// lying on the first (opendream.view3d_doors)
+    /// Its whole sprite on the two sides people go through, and the edges of its sprite carried across the top and the
+    /// other two sides, which would look like more doors otherwise (opendream.view3d_doors)
     /// </summary>
     Door,
 
@@ -76,8 +85,17 @@ internal enum View3DBox : byte {
     /// </summary>
     Table,
 
+    /// <summary>
+    /// A flap in a counter, picked with the tables but with "door" in its icon state: a board as high as the counter, or
+    /// standing on its side if it's open
+    /// </summary>
+    Flap,
+
     /// <summary>A wall cut in half along a diagonal, whose sprite fills only that half: corner walls</summary>
-    Half
+    Half,
+
+    /// <summary>The lighting of a tile with a closed curtain across it: on the ground and on the curtain</summary>
+    Curtain
 }
 
 /// <summary>
@@ -108,7 +126,8 @@ internal enum View3DSeen : byte {
 /// <item>Opaque atoms (walls, closed doors), and the see-through ones opendream.view3d_boxes names (windows, open doors,
 /// girders), are boxes. Their sprite is drawn on the top and on each side the camera can see. A see-through one whose
 /// sprite only fills a strip along an edge of its tile (side windows) is a thin panel on that edge.</item>
-/// <item>Gratings (opendream.view3d_gratings: grilles) are a single sheet across their tile, to be seen through.</item>
+/// <item>Gratings (opendream.view3d_gratings: grilles) are a single sheet across their tile, to be seen through. So are
+/// curtains without 3D textures (opendream.view3d_curtains).</item>
 /// <item>An atom whose icon has 3D textures for its icon state is a box made from them (see <see cref="Icon3DResource"/>).</item>
 /// <item>Pipes and cables with no floor over them stand out of the ground, rounded (see <see cref="SpriteRelief"/>).</item>
 /// <item>What's on a table or a bed is lifted onto it. Whoever lies on a bed turns with it.</item>
@@ -156,11 +175,21 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private const float View3DTurnRate = 12f;
 
+
     /// <summary>
-    /// The row of a door's sprite that's carried across its top, in pixels from the sprite's top: in from its outline
-    /// and the highlight below it
+    /// How high curtains are, as their sprite is, and how thick their lighting takes them to be, in tiles
     /// </summary>
-    private const float View3DDoorTopRow = 2.5f;
+    private const float View3DCurtainHeight = 1f, View3DCurtainThickness = 4f / 32;
+
+    /// <summary>
+    /// The column of a door's sprite that's carried across the sides people don't go through, in pixels from its left
+    /// </summary>
+    private const float View3DDoorSideColumn = 0.5f;
+
+    /// <summary>
+    /// How thick the flap of a counter is, and how high it stands when it's open, in tiles
+    /// </summary>
+    private const float View3DFlapThickness = 0.1f, View3DFlapLength = 0.7f;
 
     /// <summary>
     /// How far into a half wall's sprite its cut side shows, from the diagonal, in pixels along its other sides
@@ -175,7 +204,8 @@ internal sealed partial class DreamViewOverlay {
     private bool _view3DEnabled, _view3DFollow, _view3DFullResolution;
     private float _view3DTilt, _view3DDistance, _view3DWallHeight, _view3DTableHeight, _view3DFraming;
     private int _view3DTableFront;
-    private readonly View3DAtomRules _view3DBoxes = new(), _view3DGratings = new(), _view3DDoors = new(), _view3DTables = new();
+    private readonly View3DAtomRules _view3DBoxes = new(), _view3DGratings = new(), _view3DCurtains = new(),
+        _view3DDoors = new(), _view3DTables = new();
     private int _view3DUprightPlane, _view3DHeading;
     private float _view3DUprightLayer, _view3DWindowLayer;
 
@@ -252,6 +282,18 @@ internal sealed partial class DreamViewOverlay {
     private readonly HashSet<RendererMetaData> _view3DUsedBeds = new();
 
     /// <summary>
+    /// The text floating over atoms this frame, and where its lines show in the 2D view's map coordinates, of those placed
+    /// so far
+    /// </summary>
+    private readonly List<RendererMetaData> _view3DTexts = new();
+    private readonly List<(RendererMetaData Atom, Box2 Lines)> _view3DPlacedTexts = new();
+
+    private static readonly Comparison<RendererMetaData> NearTextFirst = (a, b) => {
+        var byDepth = a.Depth3D.CompareTo(b.Depth3D);
+        return byDepth != 0 ? byDepth : a.Position.X.CompareTo(b.Position.X);
+    };
+
+    /// <summary>
     /// The tiles with a wall cut in half along a diagonal this frame, and the corner at its right angle
     /// </summary>
     private readonly Dictionary<Vector2i, AtomDirection> _view3DHalfTiles = new();
@@ -283,6 +325,11 @@ internal sealed partial class DreamViewOverlay {
     /// moved aren't in it, or a crate pulled past a machine would turn it.
     /// </summary>
     private HashSet<Vector2i> _view3DMachineTiles = new(), _view3DMachineTilesLast = new();
+
+    /// <summary>
+    /// The tiles with a curtain on them this frame and the last one
+    /// </summary>
+    private HashSet<Vector2i> _view3DCurtainTiles = new(), _view3DCurtainTilesLast = new();
 
     /// <summary>
     /// The way the models whose dir doesn't say face, this frame and the last one, see <see cref="FindModelFacing3D"/>
@@ -376,6 +423,7 @@ internal sealed partial class DreamViewOverlay {
         _configurationManager.OnValueChanged(OpenDreamCVars.View3DFollow, value => _view3DFollow = value, true);
         _configurationManager.OnValueChanged(OpenDreamCVars.View3DBoxes, _view3DBoxes.Parse, true);
         _configurationManager.OnValueChanged(OpenDreamCVars.View3DGratings, _view3DGratings.Parse, true);
+        _configurationManager.OnValueChanged(OpenDreamCVars.View3DCurtains, _view3DCurtains.Parse, true);
         _configurationManager.OnValueChanged(OpenDreamCVars.View3DUprightLayer, value => _view3DUprightLayer = value, true);
         _configurationManager.OnValueChanged(OpenDreamCVars.View3DWindowLayer, value => _view3DWindowLayer = value, true);
         _configurationManager.OnValueChanged(OpenDreamCVars.View3DDoors, _view3DDoors.Parse, true);
@@ -398,7 +446,8 @@ internal sealed partial class DreamViewOverlay {
     /// <paramref name="eye"/>, the player's mob, if opendream.view3d_follow is on.
     /// </summary>
     private void SetupView3D(Box2 worldAABB, Vector2i eyeTile, EntityUid eye) {
-        View3DActive = _view3DEnabled;
+        View3DActive = _view3DEnabled && !_entityManager.System<ClientVerbSystem>().IsInLobby();
+        _view3DTexts.Clear();
         _view3DBoxTiles.Clear();
         _view3DWindowTiles.Clear();
         _view3DGratingTiles.Clear();
@@ -414,6 +463,8 @@ internal sealed partial class DreamViewOverlay {
         _view3DFilledTiles.Clear();
         (_view3DMachineTiles, _view3DMachineTilesLast) = (_view3DMachineTilesLast, _view3DMachineTiles);
         _view3DMachineTiles.Clear();
+        (_view3DCurtainTiles, _view3DCurtainTilesLast) = (_view3DCurtainTilesLast, _view3DCurtainTiles);
+        _view3DCurtainTiles.Clear();
         (_modelFacings, _modelFacingsLast) = (_modelFacingsLast, _modelFacings);
         _modelFacings.Clear();
         if (_icon3DReloads != _dreamResources.Icon3DReloads) {
@@ -667,13 +718,17 @@ internal sealed partial class DreamViewOverlay {
         var panel = default(Box2);
         (Vector2, float)? glass = null;
         View3DKind kind;
+        var movingDoor = IsMovingDoor3D(atom);
+        var isCurtain = !isTurf && _view3DCurtains.Matches(atom);
         if (atom.Plane == _view3DLightingPlane)
             kind = View3DKind.Light;
         else if ((isTurf || !_view3DWallTurfs.Contains(tile)) && (model = FindIcon3D(atom)) != null) // A wall would hide it
             kind = View3DKind.Model; // Even above the lighting (vgstation13's solar panels in the sun)
         else if (atom.Plane > _view3DLightingPlane)
             kind = View3DKind.Light;
-        else if (opaque || (_view3DBoxes.Matches(atom) && !HangsOnWall3D(atom, atomBase, tile)))
+        else if (isCurtain)
+            kind = View3DKind.Grating; // Even if it's opaque
+        else if (opaque || ((movingDoor || _view3DBoxes.Matches(atom)) && !HangsOnWall3D(atom, atomBase, tile)))
             kind = opaque || !FindEdgePanel3D(atom, out panel, out glass) ? View3DKind.Block :
                 IsOpen3D(atom) ? View3DKind.Flat : View3DKind.Panel;
         else if (_view3DGratings.Matches(atom))
@@ -713,8 +768,8 @@ internal sealed partial class DreamViewOverlay {
         var halfCorner = AtomDirection.None;
         if (isTable) {
             kind = View3DKind.Block;
-            box = View3DBox.Table;
-        } else if (kind == View3DKind.Block && _view3DDoors.Matches(atom)) {
+            box = atom.MainIcon?.IconState?.Contains("door", StringComparison.Ordinal) == true ? View3DBox.Flap : View3DBox.Table;
+        } else if (kind == View3DKind.Block && (movingDoor || _view3DDoors.Matches(atom))) {
             box = View3DBox.Door;
         } else if (kind == View3DKind.Block && atom.MainIcon is { DMI: { } dmi } icon &&
                    dmi.GetHalfCorner(icon.IconState, icon.Direction) is { } corner) {
@@ -725,8 +780,8 @@ internal sealed partial class DreamViewOverlay {
 
         var windowHigh = atom.Plane == _view3DUprightPlane && atom.Layer >= _view3DWindowLayer;
         var footprint = default(Box2);
-        if (box == View3DBox.Table) {
-            footprint = TableFootprint3D(atom);
+        if (isTable) {
+            footprint = box == View3DBox.Flap ? FlapFootprint3D(atom) : TableFootprint3D(atom);
             _view3DTableTiles[tile] = atom;
         } else if (kind == View3DKind.Block) {
             _view3DBoxTiles.Add(tile);
@@ -734,6 +789,8 @@ internal sealed partial class DreamViewOverlay {
                 _view3DWindowTiles.Add(tile);
             if (box != View3DBox.Door)
                 _view3DFilledTiles.Add(tile);
+        } else if (isCurtain) {
+            _view3DCurtainTiles.Add(tile);
         } else if (kind == View3DKind.Grating) {
             _view3DGratingTiles.Add(tile);
             _view3DFilledTiles.Add(tile); // Windows are often panes around a grille
@@ -754,7 +811,7 @@ internal sealed partial class DreamViewOverlay {
         for (var i = firstSprite; i < count; i++) {
             var sprite = _spriteContainer[i];
 
-            sprite.Kind3D = kind;
+            sprite.Kind3D = !string.IsNullOrWhiteSpace(sprite.Maptext) && sprite.MaptextSize?.X > IconSize ? View3DKind.Text : kind;
             sprite.Box3D = box;
             sprite.HalfCorner3D = halfCorner;
             sprite.ModelFootprint = footprint;
@@ -768,6 +825,8 @@ internal sealed partial class DreamViewOverlay {
             sprite.PanelGlass = sprite == atom ? glass : null;
             sprite.Seen3D = atom.Seen3D;
             sprite.ReliefBoxy3D = boxy;
+            if (box == View3DBox.Door && sprite.MainIcon is { } doorIcon)
+                sprite.Heading3D = DoorHeading3D(doorIcon);
         }
 
         if (model != null)
@@ -817,9 +876,14 @@ internal sealed partial class DreamViewOverlay {
 
         // An icon state drawn in one direction doesn't say which way it faces (vgstation13's machines are all left
         // facing south, whichever wall they stand against), so it faces away from the wall behind it
-        var facing = atom.MainIcon.DMI.Description.GetStateOrDefault(atom.MainIcon.IconState)?.Directions.Count > 1
-            ? ModelFacingOf(atom.MainIcon.Direction)
-            : FindModelFacing3D(atom.ClickUid, atom.AtomTile);
+        int facing;
+        if (_view3DCurtains.Matches(atom))
+            facing = CurtainRunsNorthSouth3D(atom.AtomTile) ? 1 : 0;
+        else if (atom.MainIcon.DMI.Description.GetStateOrDefault(atom.MainIcon.IconState)?.Directions.Count > 1)
+            facing = ModelFacingOf(atom.MainIcon.Direction);
+        else
+            facing = FindModelFacing3D(atom.ClickUid, atom.AtomTile);
+
         var pivot = new Vector2(width / 2, depth / 2);
         var origin = atom.Position;
         var center = ModelToGround(origin, pivot, facing, footprint.Center / IconSize);
@@ -907,6 +971,11 @@ internal sealed partial class DreamViewOverlay {
         bool IsWallOrWindow(Vector2i other) => IsWall3D(other) || _view3DFilledTilesLast.Contains(other);
     }
 
+    private bool CurtainRunsNorthSouth3D(Vector2i tile) {
+        return SpriteJoins.RunsNorthSouth(tile, _view3DCurtainTilesLast.Contains,
+            beside => IsWall3D(beside) || _view3DFilledTilesLast.Contains(beside));
+    }
+
     private static Vector2i FacingStep(int facing) => facing switch {
         0 => new Vector2i(0, -1),
         1 => new Vector2i(-1, 0),
@@ -962,24 +1031,40 @@ internal sealed partial class DreamViewOverlay {
                 case View3DKind.None:
                     LightPlayer3D(sprite);
                     continue;
+                case View3DKind.Text:
+                    sprite.Depth3D = Vector2.Dot(sprite.Ground3D, _camForward);
+                    _view3DTexts.Add(sprite);
+                    continue;
                 case View3DKind.Light:
                     sprite.Kind3D = _view3DBoxTiles.Contains(sprite.AtomTile) ? View3DKind.BlockLight : View3DKind.Flat;
                     if (_view3DHalfTiles.TryGetValue(sprite.AtomTile, out var half)) {
                         sprite.Box3D = View3DBox.Half;
                         sprite.HalfCorner3D = half;
+                    } else if (sprite.Kind3D == View3DKind.Flat && IsOpaqueTile3D(sprite.AtomTile) && _view3DCurtainTiles.Contains(sprite.AtomTile)) {
+                        // What's behind a closed one isn't seen, so there's no lighting there for it to show
+                        sprite.Kind3D = View3DKind.BlockLight;
+                        sprite.Box3D = View3DBox.Curtain;
                     }
 
                     break;
                 case View3DKind.Upright:
                     // A card shows the side of it the camera sees; hung on a wall, the side that faces out of the wall
                     MountOnBox3D(sprite);
-                    sprite.Heading3D = sprite.Kind3D == View3DKind.Mounted ? HeadingOf(-sprite.MountNormal) : _view3DQuarter;
+                    if (sprite.Kind3D == View3DKind.Mounted) {
+                        sprite.Heading3D = HeadingOf(-sprite.MountNormal);
+                    } else {
+                        sprite.Heading3D = _view3DQuarter;
+                        CenterCard3D(sprite);
+                    }
+
                     break;
             }
 
             sprite.Depth3D = Vector2.Dot(sprite.Ground3D, _camForward);
             sprite.Lateral3D = MathF.Abs(Vector2.Dot(sprite.Ground3D - _camTarget, _camRight));
-            if (sprite.Kind3D == View3DKind.Model)
+            if (sprite.Atom3D is { } atom && _view3DCurtains.Matches(atom))
+                sprite.Depth3D -= 0.001f; // In front of someone right on its middle, as in 2D
+            else if (sprite.Kind3D == View3DKind.Model)
                 sprite.Depth3D += 0.001f; // Behind someone right on its middle: in a chair, seen from the side
             if (sprite.Kind3D is View3DKind.Upright or View3DKind.Model)
                 StandOnTable3D(sprite);
@@ -1000,6 +1085,79 @@ internal sealed partial class DreamViewOverlay {
 
         foreach (var bed in _view3DUsedBeds)
             AddRails3D(bed);
+
+        PlaceTexts3D();
+    }
+
+    /// <summary>
+    /// Puts the text floating over atoms right above where they show. Text over something nearer stays where it is, and
+    /// what would overlap it moves up, out of the way.
+    /// </summary>
+    private void PlaceTexts3D() {
+        var pixel = 1f / IconSize;
+
+        _view3DPlacedTexts.Clear();
+        _view3DTexts.Sort(NearTextFirst);
+        foreach (var text in _view3DTexts) {
+            var atom = text.Atom3D!;
+            if (!Project3D(new Vector3(atom.Ground3D, atom.Lift3D + HeightOf3D(atom)), out var top, out _)) {
+                text.TextShift3D = new Vector2(0, View3DSeenDepth); // Behind the camera
+                continue;
+            }
+
+            // In 2D it's placed over the atom's icon
+            var iconSize = (Vector2)(atom.MainIcon?.DMI?.IconSize ?? new Vector2i(IconSize, IconSize)) / IconSize;
+            var shift = top - atom.Position - iconSize with { X = iconSize.X / 2 };
+
+            // The lines are at the bottom of the text's box, in the middle
+            var boxSize = MaptextBoxSize(text);
+            var lineSize = (Vector2)_mapTextTextures.GetLineSize(text.Maptext!, boxSize, _interfaceManager.DefaultMap?.MapTextDefaults ?? default) / IconSize;
+            var corner = text.Position + shift + new Vector2((boxSize.X * pixel - lineSize.X) / 2, 0);
+            var placed = corner;
+            if (_camWorldAABB.Contains(top)) {
+                placed.X = Math.Clamp(placed.X, _camWorldAABB.Left, Math.Max(_camWorldAABB.Left, _camWorldAABB.Right - lineSize.X));
+                placed.Y = Math.Min(placed.Y, _camWorldAABB.Top - lineSize.Y);
+            }
+
+            for (var i = 0; i < _view3DPlacedTexts.Count; i++) {
+                var (otherAtom, other) = _view3DPlacedTexts[i];
+                if (otherAtom == atom || placed.X >= other.Right || placed.X + lineSize.X <= other.Left ||
+                    placed.Y >= other.Top || placed.Y + lineSize.Y <= other.Bottom)
+                    continue;
+
+                placed.Y = other.Top + pixel;
+                i = -1; // It may be in the way of another one now. It only ever goes up, so this ends.
+            }
+
+            _view3DPlacedTexts.Add((atom, Box2.FromDimensions(placed, lineSize)));
+
+            // On whole pixels, or some of them would be drawn wider than others
+            shift += placed - corner;
+            var fromCorner = (text.Position + shift - _camWorldAABB.BottomLeft) * IconSize;
+            text.TextShift3D = shift + (new Vector2(MathF.Round(fromCorner.X), MathF.Round(fromCorner.Y)) - fromCorner) * pixel;
+        }
+    }
+
+    /// <summary>
+    /// How far an atom's top is above what it stands on, in tiles
+    /// </summary>
+    private float HeightOf3D(RendererMetaData atom) {
+        switch (atom.Kind3D) {
+            case View3DKind.Model when atom.ModelParts is { } parts:
+                var top = 0f;
+                foreach (var part in parts)
+                    top = MathF.Max(top, part.Top);
+
+                return top / IconSize;
+            case View3DKind.Block:
+                return atom.Box3D is View3DBox.Table or View3DBox.Flap ? _view3DTableHeight : _view3DWallHeight;
+            case View3DKind.Panel or View3DKind.Grating:
+                return _view3DWallHeight;
+            case View3DKind.Upright or View3DKind.Mounted:
+                return (atom.MainIcon?.DMI?.IconSize.Y ?? IconSize) / (float)IconSize;
+            default:
+                return 0.5f;
+        }
     }
 
     /// <summary>
@@ -1032,8 +1190,61 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
+    /// Turns a card about the middle of what's drawn on it, rather than the middle of its icon, so something drawn to one
+    /// side (a candle at the end of a table) stays in place as the camera turns. Mobs are drawn in the middle, whatever
+    /// they hold.
+    /// </summary>
+    private void CenterCard3D(RendererMetaData sprite) {
+        if (sprite.Atom3D is not { MainIcon: { DMI: { } dmi } icon } atom || atom.Plane != _view3DUprightPlane ||
+            !atom.TransformToApply.IsIdentity)
+            return;
+
+        var frame = new UIBox2i(Vector2i.Zero, dmi.IconSize);
+        if (dmi.GetFilledPixels(icon.IconState, icon.Direction, frame) is not { } drawn ||
+            dmi.GetFilledPixels(icon.IconState, View3DTurn.TurnDirection(icon.Direction, -_view3DQuarter), frame) is not { } shown)
+            return;
+
+        var shownOffset = (shown.Left + shown.Right - dmi.IconSize.X) / (2f * IconSize);
+
+        sprite.Ground3D.X += (drawn.Left + drawn.Right - dmi.IconSize.X) / (2f * IconSize);
+        sprite.Anchor2D.X += shownOffset;
+        if (sprite == atom)
+            sprite.ShadowFoot3D.X -= shownOffset;
+    }
+
+    /// <summary>
+    /// The way to the wall that what's on a card is fixed to, if its sprite shows it on that edge of its tile or beyond:
+    /// it's moved most of the way there by its pixel offset (an air alarm), or it's drawn on the edge its dir points to or
+    /// away from (a light, a shower)
+    /// </summary>
+    private Vector2i FindWallDrawnOn3D(RendererMetaData sprite) {
+        if (sprite.Atom3D is not { MainIcon: { DMI: { } dmi } icon } atom)
+            return Vector2i.Zero;
+
+        var offset = atom.Position - atom.AtomBase;
+        if (MathF.Abs(offset.X) > 0.5f || MathF.Abs(offset.Y) > 0.5f) {
+            if (dmi.GetFilledPixels(icon.IconState, icon.Direction, new UIBox2i(Vector2i.Zero, dmi.IconSize)) is not { } drawn)
+                return Vector2i.Zero;
+
+            var middle = offset + new Vector2(drawn.Left + drawn.Right, 2 * dmi.IconSize.Y - drawn.Top - drawn.Bottom) / (2f * IconSize);
+            return new Vector2i(
+                offset.X > 0.5f && middle.X > 1 ? 1 : offset.X < -0.5f && middle.X < 0 ? -1 : 0,
+                offset.Y > 0.5f && middle.Y > 1 ? 1 : offset.Y < -0.5f && middle.Y < 0 ? -1 : 0);
+        }
+
+        return icon.Direction switch {
+            AtomDirection.North => new Vector2i(0, 1),
+            AtomDirection.South => new Vector2i(0, -1),
+            AtomDirection.East => new Vector2i(1, 0),
+            AtomDirection.West => new Vector2i(-1, 0),
+            _ => Vector2i.Zero
+        } * dmi.GetEdgeFaced(icon.IconState);
+    }
+
+    /// <summary>
     /// Hangs a card on the side of a box if it stands in that box: pixel offset onto the wall next to it (an APC, a
-    /// fire alarm), or on a wall's or window's own tile (a sign), where it goes on the side facing the camera
+    /// fire alarm), or on a wall's or window's own tile (a sign), where it goes on the side facing the camera. So does
+    /// what's drawn on the edge of its tile next to the box (<see cref="FindWallDrawnOn3D"/>).
     /// </summary>
     private void MountOnBox3D(RendererMetaData sprite) {
         var ground = sprite.Ground3D;
@@ -1042,6 +1253,11 @@ internal sealed partial class DreamViewOverlay {
         var step = new Vector2i(
             into.X > 1 + View3DMountDepth ? 1 : into.X < -View3DMountDepth ? -1 : 0,
             into.Y > 1 + View3DMountDepth ? 1 : into.Y < -View3DMountDepth ? -1 : 0);
+        if (step == Vector2i.Zero && !IsSolidTile3D(sprite.AtomTile)) {
+            step = FindWallDrawnOn3D(sprite);
+            if (!_view3DBoxTiles.Contains(sprite.AtomTile + step) && !_view3DGratingTiles.Contains(sprite.AtomTile + step))
+                step = Vector2i.Zero;
+        }
 
         Vector2 normal; // Out of the box's side, towards where the card hangs
         if (step != Vector2i.Zero) {
@@ -1058,7 +1274,7 @@ internal sealed partial class DreamViewOverlay {
                 normal = new Vector2(0, -step.Y);
                 ground.Y = step.Y > 0 ? corner.Y + 1 - View3DMountGap : corner.Y + View3DMountGap;
             }
-        } else if (IsOpaqueTile3D(sprite.AtomTile) || (sprite.HangsOnWindow &&
+        } else if (IsSolidTile3D(sprite.AtomTile) || (sprite.HangsOnWindow &&
                    (_view3DWindowTiles.Contains(sprite.AtomTile) || _view3DGratingTiles.Contains(sprite.AtomTile)))) {
             // On a wall's own tile: on the side its dir points out of (a camera, a sign), so it stays put as the
             // camera turns, else on the side facing the camera
@@ -1070,7 +1286,7 @@ internal sealed partial class DreamViewOverlay {
                 _ => Vector2i.Zero
             };
 
-            if (outward != Vector2i.Zero && !IsOpaqueTile3D(sprite.AtomTile + outward) &&
+            if (outward != Vector2i.Zero && !IsSolidTile3D(sprite.AtomTile + outward) &&
                 !_view3DBoxTiles.Contains(sprite.AtomTile + outward)) {
                 normal = outward;
                 if (outward.X != 0)
@@ -1135,6 +1351,32 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
+    /// Whether an atom is a door sliding open or closed, going by the name of the flick() it's playing. It may already be on
+    /// the layer of an open one, which lies on the floor.
+    /// </summary>
+    private static bool IsMovingDoor3D(RendererMetaData atom) {
+        return atom.Flick?.IconState is { } state && state.Contains("door", StringComparison.Ordinal) &&
+               (state.Contains("opening", StringComparison.Ordinal) || state.Contains("closing", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Whether people go through a door from north to south, rather than from east to west: it stands between what's on
+    /// the other two sides of it
+    /// </summary>
+    private bool PassesNorthSouth3D(Vector2i tile) {
+        return BarrierAt(1, 0) + BarrierAt(-1, 0) >= BarrierAt(0, 1) + BarrierAt(0, -1);
+
+        int BarrierAt(int x, int y) {
+            var beside = tile + new Vector2i(x, y);
+            if (IsWall3D(beside))
+                return 3;
+
+            // Other doors count the least, as there may be one after another
+            return _view3DFilledTiles.Contains(beside) ? 2 : _view3DBoxTiles.Contains(beside) ? 1 : 0;
+        }
+    }
+
+    /// <summary>
     /// Whether the side of a box towards the next tile is hidden by a box there. A wall's isn't by a see-through box, and
     /// none is by the open half of a half wall. Fog as high as a wall hides any.
     /// </summary>
@@ -1159,11 +1401,11 @@ internal sealed partial class DreamViewOverlay {
 
     /// <summary>
     /// The map atoms a cvar picks, separated by commas: "plane:layer" matches an atom's plane and layer, or
-    /// "plane:lowest-highest" a range of layers, "!name" leaves out atoms with that in their name, and anything else is
-    /// looked for in their name
+    /// "plane:lowest-highest" a range of layers, with ":state" after it only those with that in their icon state, "!name"
+    /// leaves out atoms with that in their name, and anything else is looked for in their name
     /// </summary>
     private sealed class View3DAtomRules {
-        private readonly List<(int Plane, float Lowest, float Highest)> _layers = new();
+        private readonly List<(int Plane, float Lowest, float Highest, string? IconState)> _layers = new();
         private readonly List<string> _names = new(), _leftOut = new();
 
         public void Parse(string rules) {
@@ -1173,12 +1415,12 @@ internal sealed partial class DreamViewOverlay {
 
             foreach (var rule in rules.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
                 var parts = rule.Split(':');
-                var layers = parts[^1];
+                var layers = parts.Length > 1 ? parts[1] : string.Empty;
                 var dash = layers.Length > 1 ? layers.IndexOf('-', 1) : -1; // Not a minus sign
-                if (parts.Length == 2 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var plane) &&
+                if (parts.Length is 2 or 3 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var plane) &&
                     float.TryParse(dash == -1 ? layers : layers[..dash], NumberStyles.Float, CultureInfo.InvariantCulture, out var lowest) &&
                     float.TryParse(layers[(dash + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var highest))
-                    _layers.Add((plane, lowest, highest));
+                    _layers.Add((plane, lowest, highest, parts.Length == 3 ? parts[2] : null));
                 else if (rule.Length > 1 && rule[0] == '!')
                     _leftOut.Add(rule[1..]);
                 else
@@ -1188,8 +1430,10 @@ internal sealed partial class DreamViewOverlay {
 
         public bool Matches(RendererMetaData atom) {
             var picked = false;
-            foreach (var (plane, lowest, highest) in _layers)
-                picked |= atom.Plane == plane && atom.Layer > lowest - 0.0001f && atom.Layer < highest + 0.0001f;
+            foreach (var (plane, lowest, highest, iconState) in _layers) {
+                picked |= atom.Plane == plane && atom.Layer > lowest - 0.0001f && atom.Layer < highest + 0.0001f &&
+                          (iconState == null || (atom.MainIcon?.IconState?.Contains(iconState, StringComparison.OrdinalIgnoreCase) ?? false));
+            }
 
             if (!picked && _names.Count == 0)
                 return false;
@@ -1229,7 +1473,32 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// The table whose front edge goes on the sides of this one. Where a table joins one to the south, its sprite shows
+    /// The part of its tile a counter's flap covers, in tiles. Across a counter that goes east to west, its sprite is
+    /// squashed as the counter's top is.
+    /// </summary>
+    private Box2 FlapFootprint3D(RendererMetaData flap) {
+        if (flap.MainIcon is not { DMI: { } dmi } icon ||
+            dmi.GetFilledPixels(icon.IconState, icon.Direction, new UIBox2i(Vector2i.Zero, dmi.IconSize)) is not { } filled)
+            return new Box2(0, 0, 1, 1);
+
+        var size = dmi.IconSize;
+        var alongX = (icon.Direction & (AtomDirection.East | AtomDirection.West)) == 0;
+        var rows = alongX ? Math.Clamp(size.Y - _view3DTableFront, 1, size.Y) : size.Y;
+
+        return new Box2(filled.Left / (float)size.X, alongX ? 0 : 1 - filled.Bottom / (float)rows, filled.Right / (float)size.X,
+            1 - filled.Top / (float)rows);
+    }
+
+    /// <summary>
+    /// Whether there's a table on a tile, other than the flap of a counter
+    /// </summary>
+    private bool IsTable3D(Vector2i tile) {
+        return _view3DTableTiles.TryGetValue(tile, out var table) && table.Box3D == View3DBox.Table;
+    }
+
+    /// <summary>
+    /// The table whose front edge goes on the sides of this one, if its icon has no front for them
+    /// (<see cref="DMIResource.GetTableSide"/>). Where a table joins one to the south, its sprite shows
     /// more of its top in place of its front, so it's the last one it joins to the south.
     /// </summary>
     private RendererMetaData TableWithFront3D(RendererMetaData table) {
@@ -1241,7 +1510,7 @@ internal sealed partial class DreamViewOverlay {
             var size = dmi.IconSize;
             var middle = new UIBox2i(size.X / 4, size.Y - 1, size.X - size.X / 4, size.Y);
             if (dmi.GetFilledPixels(icon.IconState, icon.Direction, middle) != middle ||
-                !_view3DTableTiles.TryGetValue(table.AtomTile - new Vector2i(0, 1), out var next))
+                !_view3DTableTiles.TryGetValue(table.AtomTile - new Vector2i(0, 1), out var next) || next.Box3D != View3DBox.Table)
                 break;
 
             table = next;
@@ -1373,8 +1642,8 @@ internal sealed partial class DreamViewOverlay {
         }
 
         // A card's lowest filled pixel is on the table, instead of the bottom edge of its icon
-        if (sprite.Kind3D == View3DKind.Upright && atom.MainIcon is { DMI: { } dmi } icon &&
-            dmi.GetFilledPixels(icon.IconState, icon.Direction, new UIBox2i(Vector2i.Zero, dmi.IconSize)) is { } filled)
+        if (sprite.Kind3D == View3DKind.Upright && atom.MainIcon is { DMI: { } dmi } icon && dmi.GetFilledPixels(icon.IconState,
+                View3DTurn.TurnDirection(icon.Direction, -_view3DQuarter), new UIBox2i(Vector2i.Zero, dmi.IconSize)) is { } filled)
             sprite.Anchor2D.Y += (dmi.IconSize.Y - filled.Bottom) / (float)IconSize;
 
         // The table is drawn by how far away its middle is. What stands on its far half still goes after it, far to near.
@@ -1418,6 +1687,13 @@ internal sealed partial class DreamViewOverlay {
 
     private bool IsOpaqueTile3D(Vector2i tile) {
         return FindTile3D(tile)?.Opaque ?? false;
+    }
+
+    /// <summary>
+    /// Whether a tile is filled by something opaque, rather than only having a closed curtain across it
+    /// </summary>
+    private bool IsSolidTile3D(Vector2i tile) {
+        return FindTile3D(tile) is { } info && (info.OpaqueTurf || (info.Opaque && !_view3DCurtainTiles.Contains(tile)));
     }
 
     /// <summary>
@@ -1516,13 +1792,15 @@ internal sealed partial class DreamViewOverlay {
     public void DrawSpriteQuad(DrawingHandleWorld handle, Texture texture, Vector2 size, Matrix3x2 drawMatrix, Color color,
         RendererMetaData sprite, Vector2i renderTargetSize, ShaderInstance? shader, bool project3D) {
         project3D &= View3DActive && sprite.Kind3D != View3DKind.None;
-        if (project3D && sprite.Kind3D != View3DKind.Upright) {
+        if (project3D && sprite.Kind3D is not (View3DKind.Upright or View3DKind.Text)) {
             QueueProjectedQuad(handle, texture, size, drawMatrix, color, sprite, renderTargetSize, shader);
             return;
         }
 
         FlushView3D(handle);
-        if (project3D)
+        if (project3D && sprite.Kind3D == View3DKind.Text)
+            drawMatrix *= Matrix3x2.CreateTranslation(sprite.TextShift3D.X * IconSize, -sprite.TextShift3D.Y * IconSize);
+        else if (project3D)
             drawMatrix *= UprightTransform(sprite, renderTargetSize);
         if (_drawScale != 1)
             drawMatrix *= Matrix3x2.CreateScale(_drawScale);
@@ -1653,11 +1931,31 @@ internal sealed partial class DreamViewOverlay {
             return;
         }
 
+        if (sprite.Box3D == View3DBox.Flap) {
+            QueueFlap3D(handle, color, sprite, renderTargetSize, shader);
+            return;
+        }
+
+        if (sprite.Box3D == View3DBox.Curtain) {
+            QueueCurtainLight3D(handle, source, color, sprite, renderTargetSize, shader);
+            return;
+        }
+
+        if (sprite.Box3D == View3DBox.Door) {
+            QueueDoor3D(handle, texture, source, size, color, sprite, renderTargetSize, shader);
+            return;
+        }
+
         if (sprite.Box3D == View3DBox.Half) {
             QueueHalfWall3D(handle, source, color, sprite, renderTargetSize, shader,
                 light || sprite.Plane >= _view3DLightingPlane);
             return;
         }
+
+        // What each side of a wall shows depends on what's beside it
+        DMIResource.WallSides? sides = null;
+        if (!light && sprite == sprite.Atom3D && sprite.MainIcon is { DMI: { } dmi } icon && dmi.Texture == source)
+            sides = dmi.GetWallSides(sprite.Flick?.IconState ?? icon.IconState);
 
         // The sides the camera sees, unless another box covers them. Each side's sprite reads left to right to someone
         // facing it.
@@ -1666,12 +1964,7 @@ internal sealed partial class DreamViewOverlay {
                 QueueLightFace(handle, source, shader, color, renderTargetSize, uv, height, edgeAxis: 0, takeMax: false,
                     ownLight: FacesSpace3D(tile + new Vector2i(-1, 0)), p => new Vector3(corner.X, p.Y, 0));
             } else {
-                for (var i = 0; i < 4; i++) {
-                    var offset = _quadMap[i] - corner;
-                    _quadWorld[i] = new Vector3(corner.X, corner.Y + 1 - offset.X, offset.Y * height);
-                }
-
-                QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+                QueueSide(new Vector2i(-1, 0));
             }
         }
 
@@ -1680,12 +1973,7 @@ internal sealed partial class DreamViewOverlay {
                 QueueLightFace(handle, source, shader, color, renderTargetSize, uv, height, edgeAxis: 0, takeMax: true,
                     ownLight: FacesSpace3D(tile + new Vector2i(1, 0)), p => new Vector3(corner.X + 1, p.Y, 0));
             } else {
-                for (var i = 0; i < 4; i++) {
-                    var offset = _quadMap[i] - corner;
-                    _quadWorld[i] = new Vector3(corner.X + 1, corner.Y + offset.X, offset.Y * height);
-                }
-
-                QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+                QueueSide(new Vector2i(1, 0));
             }
         }
 
@@ -1694,12 +1982,7 @@ internal sealed partial class DreamViewOverlay {
                 QueueLightFace(handle, source, shader, color, renderTargetSize, uv, height, edgeAxis: 1, takeMax: false,
                     ownLight: FacesSpace3D(tile + new Vector2i(0, -1)), p => new Vector3(p.X, corner.Y, 0));
             } else {
-                for (var i = 0; i < 4; i++) {
-                    var offset = _quadMap[i] - corner;
-                    _quadWorld[i] = new Vector3(corner.X + offset.X, corner.Y, offset.Y * height);
-                }
-
-                QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+                QueueSide(new Vector2i(0, -1));
             }
         }
 
@@ -1708,18 +1991,8 @@ internal sealed partial class DreamViewOverlay {
                 QueueLightFace(handle, source, shader, color, renderTargetSize, uv, height, edgeAxis: 1, takeMax: true,
                     ownLight: FacesSpace3D(tile + new Vector2i(0, 1)), p => new Vector3(p.X, corner.Y + 1, 0));
             } else {
-                for (var i = 0; i < 4; i++) {
-                    var offset = _quadMap[i] - corner;
-                    _quadWorld[i] = new Vector3(corner.X + 1 - offset.X, corner.Y + 1, offset.Y * height);
-                }
-
-                QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+                QueueSide(new Vector2i(0, 1));
             }
-        }
-
-        if (sprite.Box3D == View3DBox.Door) {
-            QueueDoorTop3D(handle, source, shader, color, size, height, renderTargetSize);
-            return;
         }
 
         // Top
@@ -1727,6 +2000,225 @@ internal sealed partial class DreamViewOverlay {
             _quadWorld[i] = new Vector3(_quadMap[i], height);
 
         QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+        return;
+
+        void QueueSide(Vector2i outward) {
+            var toRight = new Vector2i(-outward.Y, outward.X); // Of someone facing it
+            var left = corner + new Vector2(0.5f) + (Vector2)(outward - toRight) / 2;
+            for (var i = 0; i < 4; i++) {
+                var offset = _quadMap[i] - corner;
+                _quadWorld[i] = new Vector3(left + (Vector2)toRight * offset.X, offset.Y * height);
+            }
+
+            var faceUV = _quadUV;
+            if (sides?.Frames[(Joins(-toRight) ? 1 : 0) | (Joins(toRight) ? 2 : 0)] is { } frame) {
+                GetSourceTexture(frame, out var frameUV);
+                faceUV = _quadFaceUV;
+                faceUV[0] = frameUV.BottomLeft;
+                faceUV[1] = frameUV.BottomRight;
+                faceUV[2] = frameUV.TopRight;
+                faceUV[3] = frameUV.TopLeft;
+            }
+
+            QueueQuad3D(handle, source, shader, color, _quadWorld, faceUV, renderTargetSize);
+
+            // The side goes on past its edge, unless a wall coming out of the one beside it ends it there
+            bool Joins(Vector2i beside) => (sides.Joins & View3DTurn.DirectionOf(beside)) != 0 && !IsWall3D(tile + beside + outward);
+        }
+    }
+
+    /// <summary>
+    /// The heading that shows a door's sprite upright. If it has one for each dir, it's on its side for some of them: east
+    /// and west if it's a tile wide (shutters), north and south if it's wider.
+    /// </summary>
+    private int DoorHeading3D(DreamIcon icon) {
+        var facing = ModelFacingOf(icon.Direction);
+
+        return icon.DMI?.IconSize.X > IconSize ? (facing + 1) % 4 : facing;
+    }
+
+    /// <summary>
+    /// Queues a sprite of a door: on the side people go through that faces the camera. The door's own sprite also has its
+    /// edge carried across its ends, a row near its edge carried across its top, so that looks like the top of the door
+    /// instead of a second door lying on it, and the edges of the gap in the middle carried through it as it opens.
+    /// </summary>
+    private void QueueDoor3D(DrawingHandleWorld handle, Texture texture, Texture source, Vector2 size, Color color,
+        RendererMetaData sprite, Vector2i renderTargetSize, ShaderInstance? shader) {
+        var tile = sprite.AtomTile;
+        var corner = sprite.AtomBase;
+        var height = _view3DWallHeight;
+        var camera = new Vector2(_camPos.X, _camPos.Y);
+        var width = Math.Max(1, (int)MathF.Round(size.X / IconSize));
+
+        // Wide doors go from east to west, unless their icon has room for one going north and that's their dir
+        var passesNorthSouth = width > 1
+            ? size.Y <= IconSize || sprite.Atom3D?.MainIcon?.Direction is not (AtomDirection.North or AtomDirection.South)
+            : PassesNorthSouth3D(tile);
+        var outward = passesNorthSouth
+            ? new Vector2i(0, camera.Y > corner.Y + 0.5f ? 1 : -1)
+            : new Vector2i(camera.X > corner.X + 0.5f ? 1 : -1, 0);
+        var toRight = new Vector2i(-outward.Y, outward.X); // Of someone facing it
+        var right = (Vector2)toRight;
+        var through = -(Vector2)outward;
+        var left = corner + new Vector2(0.5f) + ((Vector2)outward - right) / 2;
+        var leftTile = tile - toRight;
+        var rightTile = tile + toRight;
+        if (toRight.X + toRight.Y < 0) {
+            left -= right * (width - 1);
+            leftTile = tile - toRight * width;
+        } else {
+            rightTile = tile + toRight * width;
+        }
+
+        var across = Vector2.Dot(camera - left, right); // How far along the door the camera is
+        var isDoor = sprite == sprite.Atom3D;
+        var topRow = 2;
+
+        if (isDoor) {
+            if (texture is AtlasTexture frame && sprite.MainIcon?.DMI is { } dmi && dmi.Texture == source) {
+                topRow = dmi.GetDoorTopRow(frame);
+                if (dmi.GetGap(frame) is { } gap) {
+                    if (gap.Left > 0 && across * IconSize > gap.Left)
+                        QueueAcross((float)gap.Left / IconSize, gap.Left - 0.5f);
+                    if (gap.Right < size.X && across * IconSize < gap.Right)
+                        QueueAcross((float)gap.Right / IconSize, gap.Right + 0.5f);
+                }
+            }
+
+            if (across < 0 && !IsSideHidden3D(tile, leftTile))
+                QueueAcross(0, View3DDoorSideColumn);
+            else if (across > width && !IsSideHidden3D(tile, rightTile))
+                QueueAcross(width, size.X - View3DDoorSideColumn);
+        }
+
+        if (Vector2.Dot(camera - left, outward) > 0 && !IsSideHidden3D(tile, tile + outward)) {
+            for (var i = 0; i < 4; i++) {
+                var offset = _quadMap[i] - corner;
+                _quadWorld[i] = new Vector3(left + right * offset.X, offset.Y * height);
+            }
+
+            QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+        }
+
+        if (!isDoor)
+            return;
+
+        var row = MathF.Min(topRow + 0.5f, size.Y - 0.5f) / size.Y;
+        var leftUV = Vector2.Lerp(_quadUV[3], _quadUV[0], row);
+        var rightUV = Vector2.Lerp(_quadUV[2], _quadUV[1], row);
+
+        _quadWorld[0] = new Vector3(left, height);
+        _quadWorld[1] = new Vector3(left + right * width, height);
+        _quadWorld[2] = new Vector3(left + right * width + through, height);
+        _quadWorld[3] = new Vector3(left + through, height);
+        _quadFaceUV[0] = leftUV;
+        _quadFaceUV[1] = rightUV;
+        _quadFaceUV[2] = rightUV;
+        _quadFaceUV[3] = leftUV;
+        QueueQuad3D(handle, source, shader, color, _quadWorld, _quadFaceUV, renderTargetSize);
+        return;
+
+        // A side from the front to the back this far along the door, which shows one column of the sprite all the way
+        void QueueAcross(float along, float column) {
+            var front = left + right * along;
+            var bottomUV = Vector2.Lerp(_quadUV[0], _quadUV[1], column / size.X);
+            var topUV = Vector2.Lerp(_quadUV[3], _quadUV[2], column / size.X);
+
+            _quadWorld[0] = new Vector3(front, 0);
+            _quadWorld[1] = new Vector3(front + through, 0);
+            _quadWorld[2] = new Vector3(front + through, height);
+            _quadWorld[3] = new Vector3(front, height);
+            _quadFaceUV[0] = bottomUV;
+            _quadFaceUV[1] = bottomUV;
+            _quadFaceUV[2] = topUV;
+            _quadFaceUV[3] = topUV;
+            QueueQuad3D(handle, source, shader, color, _quadWorld, _quadFaceUV, renderTargetSize);
+        }
+    }
+
+    /// <summary>
+    /// Queues the flap of a counter: a board as high as the counter, with the edges of its sprite carried down its sides.
+    /// An open one stands up where its sprite shows its edge.
+    /// </summary>
+    private void QueueFlap3D(DrawingHandleWorld handle, Color color, RendererMetaData sprite, Vector2i renderTargetSize,
+        ShaderInstance? shader) {
+        if (sprite != sprite.Atom3D || sprite.MainIcon is not { DMI: { } dmi, IconState: { } iconState } icon)
+            return;
+
+        var open = IsOpen3D(sprite);
+        var direction = icon.Direction;
+        var footprint = sprite.ModelFootprint.Translated(sprite.AtomBase);
+        var top = open ? _view3DTableHeight + View3DFlapLength : _view3DTableHeight;
+        var bottom = open ? _view3DTableHeight - View3DFlapThickness : top - View3DFlapThickness;
+        if (!FindDrawn(iconState, out var drawn, out var source, out var uv))
+            return;
+
+        // Standing up, its wide sides show what's its top when it's closed
+        var wide = drawn;
+        var wideUV = uv;
+        var showsWide = open && FindDrawn(iconState.Replace("open", "closed"), out wide, out _, out wideUV);
+        var wideAlongX = footprint.Width > footprint.Height;
+
+        if (_camPos.Y > footprint.Top) // The far sides are hidden, so the order doesn't matter
+            QueueSide(footprint.TopRight, footprint.TopLeft, new Vector2(drawn.Right, drawn.Top + 0.5f), new Vector2(drawn.Left, drawn.Top + 0.5f), wideAlongX);
+        if (_camPos.Y < footprint.Bottom)
+            QueueSide(footprint.BottomLeft, footprint.BottomRight, new Vector2(drawn.Left, drawn.Bottom - 0.5f), new Vector2(drawn.Right, drawn.Bottom - 0.5f), wideAlongX);
+        if (_camPos.X < footprint.Left)
+            QueueSide(footprint.TopLeft, footprint.BottomLeft, new Vector2(drawn.Left + 0.5f, drawn.Top), new Vector2(drawn.Left + 0.5f, drawn.Bottom), !wideAlongX);
+        if (_camPos.X > footprint.Right)
+            QueueSide(footprint.BottomRight, footprint.TopRight, new Vector2(drawn.Right - 0.5f, drawn.Bottom), new Vector2(drawn.Right - 0.5f, drawn.Top), !wideAlongX);
+
+        if (_camPos.Z <= top)
+            return;
+
+        _quadWorld[0] = new Vector3(footprint.BottomLeft, top);
+        _quadWorld[1] = new Vector3(footprint.BottomRight, top);
+        _quadWorld[2] = new Vector3(footprint.TopRight, top);
+        _quadWorld[3] = new Vector3(footprint.TopLeft, top);
+        _quadFaceUV[0] = UVAt(uv, new Vector2(drawn.Left, drawn.Bottom));
+        _quadFaceUV[1] = UVAt(uv, new Vector2(drawn.Right, drawn.Bottom));
+        _quadFaceUV[2] = UVAt(uv, new Vector2(drawn.Right, drawn.Top));
+        _quadFaceUV[3] = UVAt(uv, new Vector2(drawn.Left, drawn.Top));
+        QueueQuad3D(handle, source, shader, color, _quadWorld, _quadFaceUV, renderTargetSize);
+        return;
+
+        bool FindDrawn(string state, out UIBox2i filled, out Texture texture, out Box2 frameUV) {
+            filled = default;
+            texture = dmi.Texture;
+            frameUV = default;
+            if (!dmi.HasState(state) || dmi.GetState(state)?.GetFrames(direction) is not { Length: > 0 } frames ||
+                dmi.GetFilledPixels(state, direction, new UIBox2i(Vector2i.Zero, dmi.IconSize)) is not { } found)
+                return false;
+
+            filled = found;
+            texture = GetSourceTexture(frames[0], out frameUV);
+            return true;
+        }
+
+        // Pixels count down from the icon's top
+        Vector2 UVAt(Box2 frameUV, Vector2 pixel) => new(frameUV.Left + frameUV.Width * pixel.X / dmi.IconSize.X,
+            frameUV.Top - frameUV.Height * pixel.Y / dmi.IconSize.Y);
+
+        void QueueSide(Vector2 from, Vector2 to, Vector2 fromPixel, Vector2 toPixel, bool isWide) {
+            _quadWorld[0] = new Vector3(from, bottom);
+            _quadWorld[1] = new Vector3(to, bottom);
+            _quadWorld[2] = new Vector3(to, top);
+            _quadWorld[3] = new Vector3(from, top);
+            if (showsWide && isWide) {
+                // It was lifted about the side it stands on
+                var upright = (direction & (AtomDirection.East | AtomDirection.West)) != 0;
+
+                _quadFaceUV[0] = UVAt(wideUV, new Vector2(wide.Left, wide.Bottom));
+                _quadFaceUV[upright ? 1 : 3] = UVAt(wideUV, new Vector2(wide.Right, wide.Bottom));
+                _quadFaceUV[2] = UVAt(wideUV, new Vector2(wide.Right, wide.Top));
+                _quadFaceUV[upright ? 3 : 1] = UVAt(wideUV, new Vector2(wide.Left, wide.Top));
+            } else {
+                _quadFaceUV[0] = _quadFaceUV[3] = UVAt(uv, fromPixel);
+                _quadFaceUV[1] = _quadFaceUV[2] = UVAt(uv, toPixel);
+            }
+
+            QueueQuad3D(handle, source, shader, color, _quadWorld, _quadFaceUV, renderTargetSize);
+        }
     }
 
     /// <summary>
@@ -1797,15 +2289,21 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>
     /// Queues a sprite of a grating, standing on the line across the middle of its tile towards the boxes and gratings
     /// beside it. At a corner, it stands on both lines, only as far as what it joins. On its own, it stands across the
-    /// way the camera looks.
+    /// way the camera looks. A curtain stands on the one line it runs along.
     /// </summary>
     private void QueueGrating3D(DrawingHandleWorld handle, Texture source, Color color, RendererMetaData sprite,
         Vector2i renderTargetSize, ShaderInstance? shader) {
+        var height = _view3DWallHeight;
+        if (sprite.Atom3D is { } atom && _view3DCurtains.Matches(atom)) {
+            height = View3DCurtainHeight;
+            QueueStanding(!CurtainRunsNorthSouth3D(sprite.AtomTile), 0f, 1f);
+            return;
+        }
+
         // Grilles are drawn with black between their bars
         if (sprite.MainIcon?.DMI is { } dmi && dmi.Texture == source)
             source = dmi.GetTextureWithoutBlack();
 
-        var corner = sprite.AtomBase;
         var tile = sprite.AtomTile;
         bool east = Joins(1, 0), west = Joins(-1, 0), north = Joins(0, 1), south = Joins(0, -1);
         bool eastWest = east || west, northSouth = north || south;
@@ -1829,11 +2327,50 @@ internal sealed partial class DreamViewOverlay {
             for (var i = 0; i < 4; i++) {
                 var along = i is 0 or 3 ? from : to;
                 var up = i < 2 ? 0f : 1f;
-                var ground = corner + (alongX ? new Vector2(along, 0.5f) : new Vector2(0.5f, along));
+                var ground = sprite.AtomBase + (alongX ? new Vector2(along, 0.5f) : new Vector2(0.5f, along));
 
-                SetStandingCorner(i, new Vector3(ground, up * _view3DWallHeight), corner + new Vector2(along, up));
+                SetStandingCorner(i, new Vector3(ground, up * height), sprite.AtomBase + new Vector2(along, up));
             }
 
+            QueueQuad3D(handle, source, shader, color, _quadWorld, _quadFaceUV, renderTargetSize);
+        }
+    }
+
+    /// <summary>
+    /// Queues a lighting sprite of a tile with a closed curtain: on the ground, and on the sides and top of the curtain
+    /// </summary>
+    private void QueueCurtainLight3D(DrawingHandleWorld handle, Texture source, Color color, RendererMetaData sprite,
+        Vector2i renderTargetSize, ShaderInstance? shader) {
+        const float halfThickness = View3DCurtainThickness / 2;
+        var middle = sprite.AtomBase + new Vector2(0.5f);
+        var reach = CurtainRunsNorthSouth3D(sprite.AtomTile) ? new Vector2(halfThickness, 0.5f) : new Vector2(0.5f, halfThickness);
+        Vector2 near = middle - reach, far = middle + reach;
+
+        QueueFlat(sprite.AtomBase, sprite.AtomBase + Vector2.One, 0);
+        if (_camPos.Y > far.Y)
+            QueueSide(far, new Vector2(near.X, far.Y));
+        if (_camPos.Y < near.Y)
+            QueueSide(near, new Vector2(far.X, near.Y));
+        if (_camPos.X < near.X)
+            QueueSide(new Vector2(near.X, far.Y), near);
+        if (_camPos.X > far.X)
+            QueueSide(new Vector2(far.X, near.Y), far);
+        QueueFlat(near, far, View3DCurtainHeight);
+        return;
+
+        void QueueSide(Vector2 left, Vector2 right) {
+            SetStandingCorner(0, new Vector3(left, 0), left);
+            SetStandingCorner(1, new Vector3(right, 0), right);
+            SetStandingCorner(2, new Vector3(right, View3DCurtainHeight), right);
+            SetStandingCorner(3, new Vector3(left, View3DCurtainHeight), left);
+            QueueQuad3D(handle, source, shader, color, _quadWorld, _quadFaceUV, renderTargetSize);
+        }
+
+        void QueueFlat(Vector2 bottomLeft, Vector2 topRight, float height) {
+            SetStandingCorner(0, new Vector3(bottomLeft, height), bottomLeft);
+            SetStandingCorner(1, new Vector3(topRight.X, bottomLeft.Y, height), new Vector2(topRight.X, bottomLeft.Y));
+            SetStandingCorner(2, new Vector3(topRight, height), topRight);
+            SetStandingCorner(3, new Vector3(bottomLeft.X, topRight.Y, height), new Vector2(bottomLeft.X, topRight.Y));
             QueueQuad3D(handle, source, shader, color, _quadWorld, _quadFaceUV, renderTargetSize);
         }
     }
@@ -1855,28 +2392,9 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Queues a door's top: a row of its sprite just below its top edge, carried across it, so it looks like the top of
-    /// the door instead of a second door lying on it
-    /// </summary>
-    private void QueueDoorTop3D(DrawingHandleWorld handle, Texture source, ShaderInstance? shader, Color color,
-        Vector2 size, float height, Vector2i renderTargetSize) {
-        var row = MathF.Min(View3DDoorTopRow, size.Y - 0.5f) / size.Y;
-        var left = Vector2.Lerp(_quadUV[3], _quadUV[0], row);
-        var right = Vector2.Lerp(_quadUV[2], _quadUV[1], row);
-
-        for (var i = 0; i < 4; i++)
-            _quadWorld[i] = new Vector3(_quadMap[i], height);
-
-        _quadFaceUV[0] = left;
-        _quadFaceUV[1] = right;
-        _quadFaceUV[2] = right;
-        _quadFaceUV[3] = left;
-        QueueQuad3D(handle, source, shader, color, _quadWorld, _quadFaceUV, renderTargetSize);
-    }
-
-    /// <summary>
     /// Queues a table: the rows of its sprite above its front edge on its top, and the front edge on each side the
-    /// camera sees that isn't up against a wall or another table
+    /// camera sees that isn't up against a wall or another table. Each side shows the front of a table joined to the ones
+    /// beside it.
     /// </summary>
     private void QueueTable3D(DrawingHandleWorld handle, Texture source, Box2 uv, Vector2 size, Color color,
         RendererMetaData sprite, Vector2i renderTargetSize, ShaderInstance? shader) {
@@ -1889,10 +2407,13 @@ internal sealed partial class DreamViewOverlay {
         float u0 = uv.Left + uv.Width * footprint.Left, u1 = uv.Left + uv.Width * footprint.Right;
         var edge = uv.Bottom + uv.Height * Math.Clamp(_view3DTableFront / size.Y, 0f, 1f);
 
-        // The sides show the front of the table they're part of, which may be another table's sprite
+        // Without sprites for its sides, they show the front of the table they're part of, which may be another one's sprite
         var sideSource = source;
         float sideBottom = uv.Bottom, sideTop = edge;
-        if (sprite == sprite.Atom3D && TableWithFront3D(sprite) is { MainIcon: { DMI: { } frontDMI } frontIcon } front &&
+        var tableDMI = sprite == sprite.Atom3D ? sprite.MainIcon?.DMI : null;
+        var iconState = sprite.MainIcon?.IconState;
+        var hasSides = tableDMI?.GetTableSide(iconState, true, true) != null;
+        if (!hasSides && sprite == sprite.Atom3D && TableWithFront3D(sprite) is { MainIcon: { DMI: { } frontDMI } frontIcon } front &&
             front != sprite && frontDMI.GetState(frontIcon.IconState)?.GetFrames(frontIcon.Direction) is { Length: > 0 } frames) {
             sideSource = GetSourceTexture(frames[0], out var sideUV);
             sideBottom = sideUV.Bottom;
@@ -1902,13 +2423,13 @@ internal sealed partial class DreamViewOverlay {
         }
 
         // The end of the front at a front corner goes on both sides that meet there, so its legs do
-        if (_camPos.X < x0 && !IsCovered(footprint.Left <= 0, new Vector2i(-1, 0))) // West
+        if (_camPos.X < x0 && !IsCovered(footprint.Left <= 0, new Vector2i(-1, 0)) && !QueueJoined(x0, y1, x0, y0, new Vector2i(0, -1))) // West
             QueueSide(x0, y1, u1, x0, y0, u0);
-        if (_camPos.X > x1 && !IsCovered(footprint.Right >= 1, new Vector2i(1, 0))) // East
+        if (_camPos.X > x1 && !IsCovered(footprint.Right >= 1, new Vector2i(1, 0)) && !QueueJoined(x1, y0, x1, y1, new Vector2i(0, 1))) // East
             QueueSide(x1, y0, u1, x1, y1, u0);
-        if (_camPos.Y < y0 && !IsCovered(footprint.Bottom <= 0, new Vector2i(0, -1))) // South
+        if (_camPos.Y < y0 && !IsCovered(footprint.Bottom <= 0, new Vector2i(0, -1)) && !QueueJoined(x0, y0, x1, y0, new Vector2i(1, 0))) // South
             QueueSide(x0, y0, u0, x1, y0, u1);
-        if (_camPos.Y > y1 && !IsCovered(footprint.Top >= 1, new Vector2i(0, 1))) // North
+        if (_camPos.Y > y1 && !IsCovered(footprint.Top >= 1, new Vector2i(0, 1)) && !QueueJoined(x1, y1, x0, y1, new Vector2i(-1, 0))) // North
             QueueSide(x1, y1, u1, x0, y1, u0);
 
         if (_camPos.Z > height) {
@@ -1925,8 +2446,26 @@ internal sealed partial class DreamViewOverlay {
 
         return;
 
-        bool IsCovered(bool reachesEdge, Vector2i step) => reachesEdge &&
-            (IsOpaqueTile3D(tile + step) || _view3DTableTiles.ContainsKey(tile + step));
+        bool IsCovered(bool reachesEdge, Vector2i step) => reachesEdge && (IsSolidTile3D(tile + step) || IsTable3D(tile + step));
+
+        // The front of a table joined to the ones beside this side, from left to right to someone facing it
+        bool QueueJoined(float fromX, float fromY, float toX, float toY, Vector2i toRight) {
+            if (!hasSides || tableDMI!.GetTableSide(iconState, IsTable3D(tile - toRight), IsTable3D(tile + toRight)) is not { } side ||
+                tableDMI.GetState(side.IconState)?.GetFrames(side.Direction) is not { Length: > 0 } frames)
+                return false;
+
+            var iconSize = tableDMI.IconSize;
+            var rows = Math.Clamp(iconSize.Y - _view3DTableFront, 1, iconSize.Y);
+            if (tableDMI.GetFilledPixels(side.IconState, side.Direction, new UIBox2i(0, 0, iconSize.X, rows)) is not { } top)
+                return false;
+
+            sideSource = GetSourceTexture(frames[0], out var sideUV);
+            sideBottom = sideUV.Bottom;
+            sideTop = sideUV.Top - sideUV.Height * rows / iconSize.Y;
+            QueueSide(fromX, fromY, sideUV.Left + sideUV.Width * top.Left / iconSize.X, toX, toY,
+                sideUV.Left + sideUV.Width * top.Right / iconSize.X);
+            return true;
+        }
 
         void QueueSide(float fromX, float fromY, float fromU, float toX, float toY, float toU) {
             _quadWorld[0] = new Vector3(fromX, fromY, 0);
@@ -2560,6 +3099,14 @@ public static class View3DTurn {
     }
 
     /// <summary>
+    /// The direction of a step from one tile to another next to it
+    /// </summary>
+    public static AtomDirection DirectionOf(Vector2i step) {
+        return (step.X > 0 ? AtomDirection.East : step.X < 0 ? AtomDirection.West : AtomDirection.None) |
+               (step.Y > 0 ? AtomDirection.North : step.Y < 0 ? AtomDirection.South : AtomDirection.None);
+    }
+
+    /// <summary>
     /// Turns a bitmask of directions (north 1, south 2, east 4, west 8), as <see cref="TurnDirection"/>
     /// </summary>
     public static int TurnMask(int mask, int quarterTurns) {
@@ -2577,27 +3124,11 @@ public static class View3DTurn {
     }
 
     /// <summary>
-    /// Turns a smoothing junction icon state: one ending in the bitmask of the directions it joins up with, from an icon
-    /// with a state for none and for each single direction ("wall0", "wall1", "wall2", "wall4", "wall8", ...)
+    /// Turns a smoothing junction icon state, see <see cref="SpriteJoins.TrySplitJunction"/>
     /// </summary>
     /// <returns>The turned junction's icon state if the icon has it, else the same icon state</returns>
     public static string? TurnJunction(DMIResource dmi, string? iconState, int quarterTurns) {
-        if (string.IsNullOrEmpty(iconState) || quarterTurns % 4 == 0)
-            return iconState;
-
-        var digits = 0;
-        while (digits < iconState.Length && iconState[^(digits + 1)] is >= '0' and <= '9')
-            digits++;
-        if (digits is 0 or > 2)
-            return iconState;
-
-        var junction = int.Parse(iconState.AsSpan(iconState.Length - digits), NumberStyles.None, CultureInfo.InvariantCulture);
-        if (junction > 15)
-            return iconState;
-
-        var prefix = iconState[..^digits];
-        if (!dmi.HasState(prefix + "0") || !dmi.HasState(prefix + "1") || !dmi.HasState(prefix + "2") ||
-            !dmi.HasState(prefix + "4") || !dmi.HasState(prefix + "8"))
+        if (quarterTurns % 4 == 0 || !SpriteJoins.TrySplitJunction(iconState, dmi.HasState, out var prefix, out var junction))
             return iconState;
 
         var turned = prefix + TurnMask(junction, quarterTurns).ToString(CultureInfo.InvariantCulture);

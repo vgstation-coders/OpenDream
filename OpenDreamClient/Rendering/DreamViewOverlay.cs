@@ -546,6 +546,16 @@ internal sealed partial class DreamViewOverlay : Overlay {
         return blendAndColor;
     }
 
+    private static Vector2i MaptextBoxSize(RendererMetaData maptext) {
+        var size = maptext.MaptextSize ?? Vector2i.Zero;
+        if (size.X == 0)
+            size.X = 32;
+        if (size.Y == 0)
+            size.Y = 32;
+
+        return size;
+    }
+
     /// <param name="handle">Draws onto the current render target</param>
     /// <param name="renderTargetSize">The render target's size, in icon pixels</param>
     /// <param name="iconMetaData">The sprite to draw</param>
@@ -569,13 +579,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         //Maptext
         if (!string.IsNullOrWhiteSpace(iconMetaData.Maptext)) {
-            var maptextSize = iconMetaData.MaptextSize!.Value;
-            if (maptextSize.X == 0)
-                maptextSize.X = 32;
-            if (maptextSize.Y == 0)
-                maptextSize.Y = 32;
-
-            iconMetaData.TextureOverride = _mapTextTextures.GetTexture(handle, iconMetaData.Maptext, maptextSize,
+            iconMetaData.TextureOverride = _mapTextTextures.GetTexture(handle, iconMetaData.Maptext, MaptextBoxSize(iconMetaData),
                 _interfaceManager.DefaultMap?.MapTextDefaults ?? default);
         }
 
