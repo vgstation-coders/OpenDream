@@ -138,6 +138,10 @@ internal sealed partial class DreamViewOverlay {
         /// How brightly it lights the tiles within <see cref="TileReach"/> of its own, by rows
         /// </summary>
         public float[] Tiles = [];
+
+        /// <summary>
+        /// How many tiles <see cref="Tiles"/> reaches past the light's own on each side
+        /// </summary>
         public int TileReach;
 
         public LightRowKey Key;
@@ -200,7 +204,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         // Tiles are drawn around whole coordinates, so a tile's corner is half a tile from them
-        FindWallLight(tiles, eyePosition - (Vector2)origin + new Vector2(0.5f), seeTurfs);
+        FindWallLight(tiles, eyePosition - origin + new Vector2(0.5f), seeTurfs);
         if (redraw || !SameVertices(_wallLightVertices, _lastWallLightVertices))
             DrawLightmap(handle);
 
@@ -236,7 +240,7 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     /// <param name="position">In map coordinates</param>
     private Color LightmapAt(Vector2 position) {
-        var point = position - (Vector2)_lightmapOrigin + new Vector2(LightMargin + 0.5f);
+        var point = position - _lightmapOrigin + new Vector2(LightMargin + 0.5f);
         var light = Vector3.Zero;
         foreach (var shown in _shownLights)
             light += shown.Color * StrengthAt(_lightRows[shown.Row]!, point - shown.Position);
@@ -303,7 +307,7 @@ internal sealed partial class DreamViewOverlay {
         _lightWalls.Begin(size.X, size.Y);
 
         var tintsChanged = false;
-        var tileRefs = _mapSystem.GetTilesEnumerator(gridUid, grid, Box2.FromDimensions(origin, size));
+        var tileRefs = _mapSystem.GetTilesIntersecting(gridUid, grid, Box2.FromDimensions(origin, size));
         while (tileRefs.MoveNext(out var tileRef)) {
             var position = tileRef.GridIndices - origin;
             if (!_lightWalls.Contains(position))
@@ -384,7 +388,7 @@ internal sealed partial class DreamViewOverlay {
                 var range = Math.Min(light.Range, LightMargin);
                 var reach = LightReach(range);
                 var lightPosition = mapPosition + light.Offset;
-                var position = lightPosition - (Vector2)_lightmapOrigin + new Vector2(LightMargin + 0.5f);
+                var position = lightPosition - _lightmapOrigin + new Vector2(LightMargin + 0.5f);
                 var nearest = Vector2.Clamp(position, lightmap.BottomLeft, lightmap.TopRight);
                 if (reach <= 0 || (nearest - position).LengthSquared() >= reach * reach)
                     continue;
@@ -451,7 +455,7 @@ internal sealed partial class DreamViewOverlay {
             _lightRowPixels[i] = new((byte)(depth >> 8), (byte)depth, 0, 255);
         }
 
-        _lightShadowTexture!.SetSubImage<Rgba32>(new(0, row.Index), new(LightGrid.Directions, 1), _lightRowPixels);
+        _lightShadowTexture!.SetSubImage(new(0, row.Index), new(LightGrid.Directions, 1), _lightRowPixels);
 
         // Several points on each tile, so it changes smoothly as the light moves
         var tile = LightGrid.TileOf(position);
@@ -651,7 +655,7 @@ internal sealed partial class DreamViewOverlay {
                     var nearest = float.MaxValue;
                     for (var i = 0; i < 4; i++) {
                         var corner = new Vector2i(i & 1, i >> 1);
-                        var distance = (new Vector2(x, y) + (Vector2)corner - eye).LengthSquared();
+                        var distance = (new Vector2(x, y) + corner - eye).LengthSquared();
                         if (distance >= nearest || !IsSeen(x + corner.X * 2 - 1, y + corner.Y * 2 - 1))
                             continue;
 
@@ -686,13 +690,13 @@ internal sealed partial class DreamViewOverlay {
             void AddVertex(int x, int y) {
                 var inTile = new Vector2(x, y) * size;
 
-                _wallLightVertices.Add(new(corner + inTile, (corner + inTile) / (Vector2)_lightmapTiles, sides) { UV2 = inTile });
+                _wallLightVertices.Add(new(corner + inTile, (corner + inTile) / _lightmapTiles, sides) { UV2 = inTile });
             }
         }
     }
 
     private void DrawLightmap(DrawingHandleWorld handle) {
-        _lightmapInstance.SetParameter("tileSize", Vector2.One / (Vector2)_lightmapTiles);
+        _lightmapInstance.SetParameter("tileSize", Vector2.One / _lightmapTiles);
 
         handle.RenderInRenderTarget(_lightmapRenderTarget!, () => {
             handle.UseShader(_lightmapInstance);

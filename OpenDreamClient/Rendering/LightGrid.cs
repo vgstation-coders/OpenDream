@@ -26,9 +26,13 @@ public sealed class LightGrid {
     private const float BounceOvershoot = 1.4f;
 
     /// <summary>
-    /// How much of the light on a tile comes from the one at each of its sides, and corners
+    /// How much of the light on a tile comes from the one at each of its sides
     /// </summary>
     private const float FromSide = 0.15f;
+
+    /// <summary>
+    /// How much of the light on a tile comes from the one at each of its corners
+    /// </summary>
     private const float FromCorner = 0.05f;
 
     /// <summary>
@@ -51,7 +55,10 @@ public sealed class LightGrid {
         SouthWest = 16,
         SouthEast = 32,
         NorthWest = 64,
-        NorthEast = 128
+        NorthEast = 128,
+
+        Sides = West | East | South | North,
+        Corners = SouthWest | SouthEast | NorthWest | NorthEast
     }
 
     public int Width { get; private set; }
@@ -250,19 +257,19 @@ public sealed class LightGrid {
                 return;
 
             var from = _neighbors[index];
+            var sideCount = BitOperations.PopCount((uint)(from & Neighbors.Sides));
+            var cornerCount = BitOperations.PopCount((uint)(from & Neighbors.Corners));
             var sides = Vector3.Zero;
             var corners = Vector3.Zero;
-            var sideCount = 0;
-            var cornerCount = 0;
 
-            if ((from & Neighbors.West) != 0) { sides += _leaving[index - 1]; sideCount++; }
-            if ((from & Neighbors.East) != 0) { sides += _leaving[index + 1]; sideCount++; }
-            if ((from & Neighbors.South) != 0) { sides += _leaving[index - Width]; sideCount++; }
-            if ((from & Neighbors.North) != 0) { sides += _leaving[index + Width]; sideCount++; }
-            if ((from & Neighbors.SouthWest) != 0) { corners += _leaving[index - Width - 1]; cornerCount++; }
-            if ((from & Neighbors.SouthEast) != 0) { corners += _leaving[index - Width + 1]; cornerCount++; }
-            if ((from & Neighbors.NorthWest) != 0) { corners += _leaving[index + Width - 1]; cornerCount++; }
-            if ((from & Neighbors.NorthEast) != 0) { corners += _leaving[index + Width + 1]; cornerCount++; }
+            if ((from & Neighbors.West) != 0) sides += _leaving[index - 1];
+            if ((from & Neighbors.East) != 0) sides += _leaving[index + 1];
+            if ((from & Neighbors.South) != 0) sides += _leaving[index - Width];
+            if ((from & Neighbors.North) != 0) sides += _leaving[index + Width];
+            if ((from & Neighbors.SouthWest) != 0) corners += _leaving[index - Width - 1];
+            if ((from & Neighbors.SouthEast) != 0) corners += _leaving[index - Width + 1];
+            if ((from & Neighbors.NorthWest) != 0) corners += _leaving[index + Width - 1];
+            if ((from & Neighbors.NorthEast) != 0) corners += _leaving[index + Width + 1];
 
             // The rest is the tile's own. A wall sends back what comes from this side of it.
             var own = 1 - sideCount * FromSide - cornerCount * FromCorner;
