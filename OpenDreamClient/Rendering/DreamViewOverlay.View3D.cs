@@ -855,6 +855,11 @@ internal sealed partial class DreamViewOverlay {
         };
 
         var isCloud = kind == View3DKind.Upright && IsCentred3D(atom, atomBase);
+        if (kind == View3DKind.Upright && !isCloud && !outOfSight && IsOnHiddenWall3D(ground - atomBase, tile)) {
+            _spriteContainer.RemoveRange(firstSprite, count - firstSprite);
+            return;
+        }
+
         if (isCloud) {
             anchor = atomBase + new Vector2(0.5f, 0);
             ground = atomBase + new Vector2(0.5f);
@@ -1310,9 +1315,32 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
+    /// The way to the tile next to its own that a card's pixel offset moves it onto, if it does
+    /// </summary>
+    /// <param name="into">Where it stands, from its own tile's bottom-left corner</param>
+    private static Vector2i MountStep3D(Vector2 into) {
+        return new Vector2i(
+            into.X > 1 + View3DMountDepth ? 1 : into.X < -View3DMountDepth ? -1 : 0,
+            into.Y > 1 + View3DMountDepth ? 1 : into.Y < -View3DMountDepth ? -1 : 0);
+    }
+
+    /// <summary>
+    /// Whether a card is moved onto a wall the player has no line of sight to. With nothing to hang on, it'd stand in the
+    /// fog that covers the wall: a sign on the tile of an airlock, for the wall beside it.
+    /// </summary>
+    /// <param name="into">Where it stands, from its own tile's bottom-left corner</param>
+    /// <param name="tile">Its own tile</param>
+    private bool IsOnHiddenWall3D(Vector2 into, Vector2i tile) {
+        var step = MountStep3D(into);
+
+        return step != Vector2i.Zero && !_sight3DSeesTurfs && FindTile3D(tile + step) is { OpaqueTurf: true, Visibility: 0 };
+    }
+
+    /// <summary>
     /// Hangs a card on the side of a box if it stands in that box: pixel offset onto the wall next to it (an APC, a
     /// fire alarm), or on a wall's or window's own tile (a sign), where it goes on the side facing the camera. So does
-    /// what's drawn on the edge of its tile next to the box (<see cref="FindWallDrawnOn3D"/>).
+    /// what's drawn on the edge of its tile next to the box (<see cref="FindWallDrawnOn3D"/>). What's on an airlock's tile
+    /// but offset onto the wall beside it hangs as it would on the wall's own tile, rather than in the doorway.
     /// </summary>
     private void MountOnBox3D(RendererMetaData sprite) {
         var ground = sprite.Ground3D;
@@ -1325,13 +1353,18 @@ internal sealed partial class DreamViewOverlay {
             (atom.Plane < door.Plane || (atom.Plane == door.Plane && atom.Layer < door.Layer)))
             return;
 
-        var step = new Vector2i(
-            into.X > 1 + View3DMountDepth ? 1 : into.X < -View3DMountDepth ? -1 : 0,
-            into.Y > 1 + View3DMountDepth ? 1 : into.Y < -View3DMountDepth ? -1 : 0);
+        var step = MountStep3D(into);
         if (step == Vector2i.Zero && !IsSolidTile3D(sprite.AtomTile)) {
             step = FindWallDrawnOn3D(sprite);
             if (!_view3DBoxTiles.Contains(sprite.AtomTile + step) && !_view3DGratingTiles.Contains(sprite.AtomTile + step))
                 step = Vector2i.Zero;
+        }
+
+        var hung = sprite.AtomTile;
+        if (step != Vector2i.Zero && _view3DDoorTiles.ContainsKey(hung) && IsWall3D(hung + step)) {
+            hung += step;
+            corner += step;
+            step = Vector2i.Zero;
         }
 
         Vector2 normal; // Out of the box's side, towards where the card hangs
@@ -1349,8 +1382,8 @@ internal sealed partial class DreamViewOverlay {
                 normal = new Vector2(0, -step.Y);
                 ground.Y = step.Y > 0 ? corner.Y + 1 - View3DMountGap : corner.Y + View3DMountGap;
             }
-        } else if (IsSolidTile3D(sprite.AtomTile) || (sprite.HangsOnWindow &&
-                   (_view3DWindowTiles.Contains(sprite.AtomTile) || _view3DGratingTiles.Contains(sprite.AtomTile)))) {
+        } else if (IsSolidTile3D(hung) || (sprite.HangsOnWindow &&
+                   (_view3DWindowTiles.Contains(hung) || _view3DGratingTiles.Contains(hung)))) {
             // On a wall's own tile: on the side its dir points out of (a camera, a sign), so it stays put as the
             // camera turns, else on the side facing the camera
             var outward = sprite.MainIcon?.Direction switch {
@@ -1361,8 +1394,7 @@ internal sealed partial class DreamViewOverlay {
                 _ => Vector2i.Zero
             };
 
-            if (outward != Vector2i.Zero && !IsSolidTile3D(sprite.AtomTile + outward) &&
-                !_view3DBoxTiles.Contains(sprite.AtomTile + outward)) {
+            if (outward != Vector2i.Zero && !IsSolidTile3D(hung + outward) && !_view3DBoxTiles.Contains(hung + outward)) {
                 normal = outward;
                 if (outward.X != 0)
                     ground.X = outward.X > 0 ? corner.X + 1 + View3DMountGap : corner.X - View3DMountGap;
