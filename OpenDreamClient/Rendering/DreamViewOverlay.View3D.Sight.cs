@@ -113,15 +113,13 @@ internal sealed partial class DreamViewOverlay {
         if (!_sight3DActive || _sight3DSeesTurfs)
             return;
 
-        // As the fog looks where the ground is fully lit, and darker where it isn't
-        var fog = new Color(FogTint.R * FogBrightness[0], FogTint.G * FogBrightness[0], FogTint.B * FogBrightness[0]);
 
         _mistTexture ??= CreateMistTexture();
         foreach (var shade in _sightLines.Shades) {
             if (!IsShadeNeeded(shade))
                 continue;
 
-            var color = _view3DFog && !IsOpenTurf(_view3DEyeTile + shade.Tile) ? fog : Color.Black;
+            var color = _view3DFog && !IsOpenTurf(_view3DEyeTile + shade.Tile) ? LitFog : Color.Black;
 
             QueueOutline(handle, _mistTexture, null, shade, color, renderTargetSize);
         }

@@ -572,7 +572,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             // TODO: Calculate an appropriate size based on overlays/underlays, offsets and transforms.
             // For now, just generate a buffer of 128 pixels around the main icon...
-            Vector2i ktSize = (256, 256) + iconMetaData.MainIcon?.DMI?.IconSize ?? (0,0);
+            Vector2i ktSize = (256, 256) + (iconMetaData.MainIcon?.DMI?.IconSize ?? (0,0));
             iconMetaData.TextureOverride = ProcessKeepTogether(handle, iconMetaData, ktSize);
             iconMetaData.RenderPosOffset -= ((ktSize/IconSize) - Vector2.One) * new Vector2(0.5f); //correct for KT group texture offset
         }

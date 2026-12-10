@@ -6,6 +6,7 @@ using Robust.Shared.Map.Components;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using Color = Robust.Shared.Maths.Color;
+using ColorMatrix = OpenDreamShared.Dream.ColorMatrix;
 
 namespace OpenDreamClient.Rendering;
 
@@ -19,7 +20,8 @@ namespace OpenDreamClient.Rendering;
 /// there's no wall, so it hardly hides the floor behind it. It goes on the 3D world plane among what stands up, far to
 /// near, and it's lit on the lighting plane, which has no light there otherwise.
 /// Floor in the player's line of sight that's too dark to see is dark rather than unknown, so it's only filled in on the
-/// ground. Space stays black, unless it's a gap among tiles the player can't see.
+/// ground. So is what's hidden by something that isn't a box, such as smoke or a mech, as fog would stand up behind it.
+/// Space stays black, unless it's a gap among tiles the player can't see.
 /// </remarks>
 internal sealed partial class DreamViewOverlay {
     /// <summary>
@@ -40,6 +42,9 @@ internal sealed partial class DreamViewOverlay {
 
         /// <summary>Filled in on the ground</summary>
         Dark,
+
+        /// <summary>Fog lying on the ground</summary>
+        LowFog,
 
         Fog
     }
@@ -78,6 +83,12 @@ internal sealed partial class DreamViewOverlay {
     private static readonly float[] FogBrightness = [0.13f, 0.11f, 0.095f, 0.085f];
 
     private static readonly Color FogTint = new(0.94f, 0.96f, 1.12f);
+
+    /// <summary>
+    /// The color of what's out of sight on the ground: as the fog looks where it's fully lit, and darker where it isn't
+    /// </summary>
+    private static readonly Color LitFog = new(FogTint.R * FogBrightness[0], FogTint.G * FogBrightness[0], FogTint.B * FogBrightness[0]);
+
     private static readonly Color DarkFloor = new(0.03f, 0.03f, 0.031f);
 
     /// <summary>
@@ -114,13 +125,14 @@ internal sealed partial class DreamViewOverlay {
     private View3DCover[] _cover = [];
     private bool[] _fogHigh = [], _fogEnds = [];
     private byte[] _fogDepth = [];
+    private float[] _lowFogLight = []; // How light it is where what hides each tile is
     private Vector2 _coverOrigin; // The near left corner, in map coordinates
     private Vector2i _gridForward, _gridRight;
 
     /// <summary>
     /// This frame's fog, in the order it's drawn, and floor that's too dark to see
     /// </summary>
-    private readonly List<FogPatch> _fog = new(), _darkFloor = new();
+    private readonly List<FogPatch> _fog = new(), _lowFog = new(), _darkFloor = new();
 
     /// <summary>
     /// Indices in <see cref="_cover"/> of floor next to fog
@@ -154,6 +166,7 @@ internal sealed partial class DreamViewOverlay {
     private void CollectView3DFog(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile,
         bool seesAll) {
         _fog.Clear();
+        _lowFog.Clear();
         _darkFloor.Clear();
         _fogEdges.Clear();
         _view3DGrid = (gridUid, grid);
@@ -173,6 +186,7 @@ internal sealed partial class DreamViewOverlay {
         if (_coverReach != reach) {
             _coverReach = reach;
             _cover = new View3DCover[width * width];
+            _lowFogLight = new float[width * width];
             _fogHigh = new bool[(width + 1) * (width + 1)];
             _fogEnds = new bool[(width + 1) * (width + 1)];
             _fogDepth = new byte[(width + 1) * (width + 1)];
@@ -188,18 +202,20 @@ internal sealed partial class DreamViewOverlay {
         }
 
         CoverSpaceGaps(width);
+        LowerFog(tiles, eyeTile.GridIndices);
         FindFogCorners(width);
 
         // Far to near, and from the sides to the middle, as World3DOrder
         for (var ahead = width - 1; ahead >= 0; ahead--) {
             for (var right = 0; right < width; right++) {
                 var cover = _cover[ahead * width + right];
-                if (cover != View3DCover.Fog && cover != View3DCover.Dark)
+                if (cover is not (View3DCover.Fog or View3DCover.LowFog or View3DCover.Dark))
                     continue;
 
                 var length = 0;
                 while (right + length < width && _cover[ahead * width + right + length] == cover &&
-                       (cover == View3DCover.Dark || IsFogLevel(right + length, ahead, width, darkest: true)) &&
+                       (cover != View3DCover.Fog || IsFogLevel(right + length, ahead, width, darkest: true)) &&
+                       (cover != View3DCover.LowFog || _lowFogLight[ahead * width + right + length] == _lowFogLight[ahead * width + right]) &&
                        IsOnScreen(right + length, ahead)) {
                     if (cover == View3DCover.Fog)
                         _view3DFogTiles.Add(eyeTile.GridIndices + TileOffset(right + length, ahead));
@@ -209,7 +225,7 @@ internal sealed partial class DreamViewOverlay {
                 if (length == 0)
                     continue;
 
-                (cover == View3DCover.Dark ? _darkFloor : _fog).Add(
+                (cover == View3DCover.Dark ? _darkFloor : cover == View3DCover.LowFog ? _lowFog : _fog).Add(
                     new FogPatch(right, ahead, length, DepthOf(right, ahead), float.MaxValue));
                 right += length - 1;
             }
@@ -367,6 +383,63 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
+    /// Lays the fog on the ground where what's first in the way from the eye isn't a box, but a mech or smoke
+    /// </summary>
+    private void LowerFog(ViewAlgorithm.Tile?[,] tiles, Vector2i eyeTile) {
+        var any = false;
+        foreach (var tile in _view3DOpaqueCardTiles)
+            any |= HidesFromBehind(tile);
+        if (!any)
+            return;
+
+        for (var index = 0; index < _cover.Length; index++) {
+            if (_cover[index] != View3DCover.Fog)
+                continue;
+
+            var width = _coverReach * 2 + 1;
+            var offset = TileOffset(index % width, index / width);
+            var steps = Math.Max(Math.Abs(offset.X), Math.Abs(offset.Y));
+            for (var step = 1; step < steps; step++) {
+                var between = new Vector2i((int)MathF.Round(offset.X * step / (float)steps), (int)MathF.Round(offset.Y * step / (float)steps));
+                var tile = between + _tileViewRange.Center + Vector2i.One;
+                if (tile.X < 0 || tile.Y < 0 || tile.X >= tiles.GetLength(0) || tile.Y >= tiles.GetLength(1) ||
+                    tiles[tile.X, tile.Y] is not { Opaque: true })
+                    continue;
+
+                if (HidesFromBehind(eyeTile + between)) {
+                    _cover[index] = View3DCover.LowFog;
+                    _lowFogLight[index] = LightAt(eyeTile + between);
+                }
+
+                break;
+            }
+        }
+
+        return;
+
+        bool HidesFromBehind(Vector2i tile) {
+            return _view3DOpaqueCardTiles.Contains(tile) && !_view3DCurtainTiles.Contains(tile) && !_view3DBoxTiles.Contains(tile);
+        }
+    }
+
+    /// <summary>
+    /// About how light a tile is, from its lighting sprite. Games light tiles smoothly with a color matrix whose rows are the
+    /// light at their corners.
+    /// </summary>
+    private float LightAt(Vector2i tile) {
+        if (!_view3DLitTiles.TryGetValue(tile, out var sprite))
+            return FogLight;
+
+        var matrix = sprite.ColorMatrixToApply;
+        var light = matrix.Equals(ColorMatrix.Identity)
+            ? (sprite.ColorToApply.R + sprite.ColorToApply.G + sprite.ColorToApply.B) / 3
+            : (matrix.c11 + matrix.c12 + matrix.c13 + matrix.c21 + matrix.c22 + matrix.c23 + matrix.c31 + matrix.c32 + matrix.c33 +
+               matrix.c41 + matrix.c42 + matrix.c43) / 12;
+
+        return Math.Clamp(light, DarkLight, 1);
+    }
+
+    /// <summary>
     /// Works out how high the fog is at each corner of the tiles, how far into the fog it is, and whether the fog ends in
     /// space there, where it fades to black
     /// </summary>
@@ -380,7 +453,7 @@ internal sealed partial class DreamViewOverlay {
                     var cover = CoverAt(right - (i & 1), ahead - (i >> 1), width);
 
                     high &= cover is View3DCover.Fog or View3DCover.Box;
-                    inside &= cover == View3DCover.Fog;
+                    inside &= cover is View3DCover.Fog or View3DCover.LowFog;
                     ends |= cover == View3DCover.Open;
                 }
 
@@ -447,7 +520,7 @@ internal sealed partial class DreamViewOverlay {
         for (var i = 0; i < 4; i++) {
             var cover = CoverAt(right - (i & 1), ahead - (i >> 1), width);
 
-            fog |= cover == View3DCover.Fog;
+            fog |= cover is View3DCover.Fog or View3DCover.LowFog;
             seen |= cover == View3DCover.Seen;
             if (cover == View3DCover.Box)
                 boxes++;
@@ -510,6 +583,25 @@ internal sealed partial class DreamViewOverlay {
         foreach (var patch in _darkFloor) {
             SetGroundQuad(patch.Right, patch.Ahead, patch.Length);
             QueuePlain(handle, _groundPass == GroundPass.Light ? new Color(DarkLight, DarkLight, DarkLight) : Unlit(DarkFloor, DarkLight), renderTargetSize);
+        }
+
+
+        // Where fog slopes down away from the camera, the ground under it shows beyond it
+        foreach (var patch in _fog) {
+            if (patch.Length == 1 && !IsFogLevel(patch.Right, patch.Ahead, width, darkest: false))
+                QueueFog(handle, patch, 0, renderTargetSize);
+        }
+
+        // Lit like the floor around it, or there'd be a dark patch on the smoke in front of it
+        _mistTexture ??= CreateMistTexture();
+        foreach (var patch in _lowFog) {
+            SetGroundQuad(patch.Right, patch.Ahead, patch.Length);
+            if (_groundPass == GroundPass.Light) {
+                var light = _lowFogLight[patch.Ahead * width + patch.Right];
+                QueuePlain(handle, new Color(light, light, light), renderTargetSize);
+            } else {
+                QueueQuad3D(handle, _mistTexture, null, LitFog, _quadWorld, _quadFaceUV, renderTargetSize);
+            }
         }
 
         if (_groundPass != GroundPass.World)
@@ -589,7 +681,7 @@ internal sealed partial class DreamViewOverlay {
                                      (patch.Depth < sprite.Depth3D + 0.01f && patch.Lateral < sprite.Lateral3D)))
                 return;
 
-            QueueFog(handle, patch, renderTargetSize);
+            QueueFog(handle, patch, _view3DWallHeight, renderTargetSize);
             _nextFog++;
         }
     }
@@ -603,13 +695,16 @@ internal sealed partial class DreamViewOverlay {
             return;
 
         while (_nextFog < _fog.Count)
-            QueueFog(handle, _fog[_nextFog++], renderTargetSize);
+            QueueFog(handle, _fog[_nextFog++], _view3DWallHeight, renderTargetSize);
         _groundPass = GroundPass.None;
     }
 
-    private void QueueFog(DrawingHandleWorld handle, FogPatch patch, Vector2i renderTargetSize) {
+    /// <param name="handle">Draws onto the plane's render target</param>
+    /// <param name="patch">The fog</param>
+    /// <param name="height">How high it is where it doesn't come down to something seen</param>
+    /// <param name="renderTargetSize">The render target's size, in icon pixels</param>
+    private void QueueFog(DrawingHandleWorld handle, FogPatch patch, float height, Vector2i renderTargetSize) {
         var corners = _coverReach * 2 + 2;
-        var height = _view3DWallHeight;
 
         SetGroundQuad(patch.Right, patch.Ahead, patch.Length);
         var nearLeft = patch.Ahead * corners + patch.Right;

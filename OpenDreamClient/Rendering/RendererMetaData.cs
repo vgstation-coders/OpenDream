@@ -206,7 +206,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// Stands up off the ground in the 3D view, so it's drawn after what lies flat, far to near
     /// </summary>
     public bool Sort3D => Kind3D is View3DKind.Upright or View3DKind.Mounted or View3DKind.Model or View3DKind.Block or View3DKind.Panel or
-        View3DKind.Grating or View3DKind.BlockLight or View3DKind.Lying;
+        View3DKind.Grating or View3DKind.Fence or View3DKind.BlockLight or View3DKind.Lying;
 
     public bool IsPlaneMaster => (AppearanceFlags & AppearanceFlags.PlaneMaster) != 0;
     public bool HasRenderSource => !string.IsNullOrEmpty(RenderSource);

@@ -85,14 +85,14 @@ public abstract class OpenDreamCVars {
     /// (4:6), closed doors (4:11), closed firedoors (10:5) and girders.
     /// </summary>
     public static readonly CVarDef<string> View3DBoxes =
-        CVarDef.Create("opendream.view3d_boxes", "4:1,4:5,4:6,4:11,10:5,girder", CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.view3d_boxes", "4:1,4:5,4:6,4:11,10:5:door,girder,!crate weigher", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Which see-through atoms the 3D view stands up as a thin grating across the middle of their tile, towards the boxes
     /// and gratings beside it, in the same form as opendream.view3d_boxes. The default suits vgstation13: grilles.
     /// </summary>
     public static readonly CVarDef<string> View3DGratings =
-        CVarDef.Create("opendream.view3d_gratings", "grille", CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.view3d_gratings", "grille,airshield", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Which atoms the 3D view hangs across their tile as curtains, in the same form as opendream.view3d_boxes. They run
@@ -101,6 +101,35 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<string> View3DCurtains =
         CVarDef.Create("opendream.view3d_curtains", "curtain", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Which atoms the 3D view stands along the edge of their tile that their dir is towards, as high as they're drawn, in
+    /// the same form as opendream.view3d_boxes. The default suits vgstation13.
+    /// </summary>
+    public static readonly CVarDef<string> View3DFences =
+        CVarDef.Create("opendream.view3d_fences", "fence,railing", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Which atoms the 3D view never draws as boxes, even if they're opaque, in the same form as opendream.view3d_boxes.
+    /// Neither are opaque ones on a higher plane than opendream.view3d_upright_plane, or bigger than a tile both ways: mechs
+    /// and smoke. The default suits vgstation13.
+    /// </summary>
+    public static readonly CVarDef<string> View3DCards =
+        CVarDef.Create("opendream.view3d_cards", "explosive particles,black hole", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Which atoms lie on the ground in the 3D view, though their plane and layer say they'd stand up, in the same form as
+    /// opendream.view3d_boxes. The default suits vgstation13.
+    /// </summary>
+    public static readonly CVarDef<string> View3DFlat =
+        CVarDef.Create("opendream.view3d_flat", "telepad", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Which turfs the 3D view draws as walls though they're see-through, in the same form as opendream.view3d_boxes. The
+    /// default suits vgstation13.
+    /// </summary>
+    public static readonly CVarDef<string> View3DClearWalls =
+        CVarDef.Create("opendream.view3d_clear_walls", "wall,window", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// The lowest layer of windows on the 3D view's upright plane. Things on that plane from this layer up hang on the
@@ -117,7 +146,7 @@ public abstract class OpenDreamCVars {
     /// and shutters (4:12), closed firedoors (10:5) and open doors (4:1, with vending machines).
     /// </summary>
     public static readonly CVarDef<string> View3DDoors =
-        CVarDef.Create("opendream.view3d_doors", "4:11,4:12,10:5,4:1:door", CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.view3d_doors", "4:11,4:12,10:5:door,4:1:door,!barricade", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Which standing atoms the 3D view draws as tables, in the same form as opendream.view3d_boxes: low boxes with the

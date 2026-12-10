@@ -268,6 +268,22 @@ public sealed class DMIResource : DreamResource {
     }
 
     /// <summary>
+    /// How many rows from the top of what's drawn in a frame are filled all the way across it: a fence's top rail
+    /// </summary>
+    /// <returns>From 1 to <paramref name="most"/></returns>
+    public int CountFullRows(AtlasTexture frame, UIBox2i drawn, int most) {
+        var corner = new Vector2i((int)frame.SubRegion.Left, (int)frame.SubRegion.Top);
+        for (var row = 1; row < Math.Min(most, drawn.Height); row++) {
+            for (var column = drawn.Left; column < drawn.Right; column++) {
+                if (!IsFilled(corner.X + column, corner.Y + drawn.Top + row))
+                    return row;
+            }
+        }
+
+        return Math.Min(most, drawn.Height);
+    }
+
+    /// <summary>
     /// The box around what an icon state's first frame in a direction stands on: the filled pixels near its bottom, in
     /// pixels from the frame's top-left. Null if it's empty.
     /// </summary>
