@@ -403,7 +403,7 @@ internal sealed partial class DreamViewOverlay {
     // A quad's corners, reused
     private readonly Vector2[] _quadMap = new Vector2[4];
     private readonly Vector2[] _quadUV = new Vector2[4];
-    private readonly Vector3[] _quadWorld = new Vector3[4], _quadFace = new Vector3[4];
+    private readonly Vector3[] _quadWorld = new Vector3[4], _quadFace = new Vector3[4], _quadPiece = new Vector3[4];
     private readonly Vector2[] _quadFaceUV = new Vector2[4];
     private readonly Vector2[] _quadProjected = new Vector2[4];
     private readonly Color[] _quadColors = new Color[4];
@@ -2056,7 +2056,7 @@ internal sealed partial class DreamViewOverlay {
             for (var i = 0; i < 4; i++)
                 _quadWorld[i] = new Vector3(_quadMap[i], lift);
 
-            QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+            QueueInPieces3D(handle, source, shader, color, renderTargetSize);
             return;
         }
 
@@ -2067,7 +2067,7 @@ internal sealed partial class DreamViewOverlay {
                 _quadWorld[i] = new Vector3(ModelToGround(sprite, offset), sprite.Lift3D);
             }
 
-            QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+            QueueInPieces3D(handle, source, shader, color, renderTargetSize);
             return;
         }
 
@@ -2089,7 +2089,7 @@ internal sealed partial class DreamViewOverlay {
                 _quadWorld[i] = new Vector3(ground + along * offset.X, offset.Y);
             }
 
-            QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+            QueueInPieces3D(handle, source, shader, color, renderTargetSize);
             return;
         }
 
@@ -3335,6 +3335,42 @@ internal sealed partial class DreamViewOverlay {
             var valueA = edgeAxis == 0 ? a.X : a.Y;
             var valueB = edgeAxis == 0 ? b.X : b.Y;
             return takeMax ? valueA > valueB : valueA < valueB;
+        }
+    }
+
+    /// <summary>
+    /// Queues the sprite with its corners in <see cref="_quadWorld"/> and <see cref="_quadUV"/>, in pieces about the size of
+    /// a tile. Textures are drawn onto a quad without regard to distance, so on a larger one they'd be well out of place.
+    /// </summary>
+    private void QueueInPieces3D(DrawingHandleWorld handle, Texture source, ShaderInstance? shader, Color color,
+        Vector2i renderTargetSize) {
+        const int maxPieces = 16; // Each way
+
+        var columns = Math.Clamp((int)MathF.Round((_quadWorld[1] - _quadWorld[0]).Length()), 1, maxPieces);
+        var rows = Math.Clamp((int)MathF.Round((_quadWorld[3] - _quadWorld[0]).Length()), 1, maxPieces);
+        if (columns == 1 && rows == 1) {
+            QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+            return;
+        }
+
+        for (var row = 0; row < rows; row++) {
+            for (var column = 0; column < columns; column++) {
+                SetCorner(0, column, row);
+                SetCorner(1, column + 1, row);
+                SetCorner(2, column + 1, row + 1);
+                SetCorner(3, column, row + 1);
+                QueueQuad3D(handle, source, shader, color, _quadPiece, _quadFaceUV, renderTargetSize);
+            }
+        }
+
+        return;
+
+        void SetCorner(int corner, int column, int row) {
+            var across = (float)column / columns;
+            var up = (float)row / rows;
+
+            _quadPiece[corner] = _quadWorld[0] + (_quadWorld[1] - _quadWorld[0]) * across + (_quadWorld[3] - _quadWorld[0]) * up;
+            _quadFaceUV[corner] = _quadUV[0] + (_quadUV[1] - _quadUV[0]) * across + (_quadUV[3] - _quadUV[0]) * up;
         }
     }
 
