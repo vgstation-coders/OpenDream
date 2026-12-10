@@ -21,8 +21,14 @@ internal enum View3DKind : byte {
     /// <summary>Lies on the ground: turfs, pipes, wires, blood, lying mobs, and lighting away from boxes</summary>
     Flat,
 
+    /// <summary>Lies on the ground but stands out of it, see <see cref="SpriteRelief"/>: exposed pipes and cables</summary>
+    Relief,
+
     /// <summary>Stands as a card facing the camera: objects and mobs</summary>
     Upright,
+
+    /// <summary>Lies flat on top of a bed or table: whoever's lying down there</summary>
+    Lying,
 
     /// <summary>Hangs flat against the side of a box: things mounted on walls, such as APCs and signs</summary>
     Mounted,
@@ -104,6 +110,8 @@ internal enum View3DSeen : byte {
 /// sprite only fills a strip along an edge of its tile (side windows) is a thin panel on that edge.</item>
 /// <item>Gratings (opendream.view3d_gratings: grilles) are a single sheet across their tile, to be seen through.</item>
 /// <item>An atom whose icon has 3D textures for its icon state is a box made from them (see <see cref="Icon3DResource"/>).</item>
+/// <item>Pipes and cables with no floor over them stand out of the ground, rounded (see <see cref="SpriteRelief"/>).</item>
+/// <item>What's on a table or a bed is lifted onto it. Whoever lies on a bed turns with it.</item>
 /// </list>
 /// Cards and what hangs on walls show the dir, and the smoothing junction, that faces the camera, so they stay put in
 /// the world as the camera turns.
@@ -232,6 +240,16 @@ internal sealed partial class DreamViewOverlay {
     /// The tiles with a table on them this frame, and the table's sprite
     /// </summary>
     private readonly Dictionary<Vector2i, RendererMetaData> _view3DTableTiles = new();
+
+    /// <summary>
+    /// The tiles with a model to lie on this frame (a bed, an operating table), and the model's sprite
+    /// </summary>
+    private readonly Dictionary<Vector2i, RendererMetaData> _view3DBedTiles = new();
+
+    /// <summary>
+    /// The beds with someone lying on them this frame
+    /// </summary>
+    private readonly HashSet<RendererMetaData> _view3DUsedBeds = new();
 
     /// <summary>
     /// The tiles with a wall cut in half along a diagonal this frame, and the corner at its right angle
@@ -372,6 +390,7 @@ internal sealed partial class DreamViewOverlay {
         _configurationManager.OnValueChanged(OpenDreamCVars.View3DShadows, value => _view3DShadows = value, true);
         _configurationManager.OnValueChanged(OpenDreamCVars.View3DFog, value => _view3DFog = value, true);
         _configurationManager.OnValueChanged(OpenDreamCVars.View3DOpenTurfs, ParseView3DOpenTurfs, true);
+        InitRelief3D();
     }
 
     /// <summary>
@@ -384,6 +403,9 @@ internal sealed partial class DreamViewOverlay {
         _view3DWindowTiles.Clear();
         _view3DGratingTiles.Clear();
         _view3DTableTiles.Clear();
+        _view3DBedTiles.Clear();
+        _view3DUsedBeds.Clear();
+        BeginRelief3D();
         _view3DHalfTiles.Clear();
         _view3DLitTiles.Clear();
         _view3DFogTiles.Clear();
@@ -572,6 +594,14 @@ internal sealed partial class DreamViewOverlay {
         }
 
         var ground = View3DScreenToGround(viewPosition);
+        if (ground != null && sprite.Kind3D == View3DKind.Lying) {
+            // Up at the bed's top, turned back from how the bed faces
+            var onBed = Vector2.Lerp(ground.Value, new Vector2(_camPos.X, _camPos.Y), sprite.Lift3D / _camPos.Z);
+            var middle = sprite.ModelOrigin + sprite.ModelPivot;
+
+            return middle + TurnClockwise(onBed - middle, 4 - sprite.ModelFacing) - sprite.LyingShift;
+        }
+
         if (ground != null && sprite.Box3D == View3DBox.Table) {
             // Up at the table's top, which shows the rows of its sprite above its front edge
             var top = Vector2.Lerp(ground.Value, new Vector2(_camPos.X, _camPos.Y), _view3DTableHeight / _camPos.Z);
@@ -653,8 +683,11 @@ internal sealed partial class DreamViewOverlay {
         else
             kind = View3DKind.Upright;
 
-        if (isTurf && opaque)
-            _view3DWallTurfs.Add(tile);
+        if (isTurf) {
+            _view3DTurfPlanes[tile] = atom.Plane;
+            if (opaque)
+                _view3DWallTurfs.Add(tile);
+        }
 
         var isTable = kind == View3DKind.Upright && _view3DTables.Matches(atom);
         if (_sight3DActive && !isTurf) {
@@ -671,6 +704,10 @@ internal sealed partial class DreamViewOverlay {
         // Seeing the walls too, there's nothing to make up for
         if (outOfSight && !_sight3DSeesTurfs && kind != View3DKind.Light)
             atom.Seen3D = View3DSeen.Walls;
+
+        var boxy = false;
+        if (kind == View3DKind.Flat && !isTurf && HasRelief3D(atom, tile, out boxy))
+            kind = View3DKind.Relief;
 
         var box = View3DBox.Wall;
         var halfCorner = AtomDirection.None;
@@ -730,6 +767,7 @@ internal sealed partial class DreamViewOverlay {
             sprite.PanelFootprint = panel;
             sprite.PanelGlass = sprite == atom ? glass : null;
             sprite.Seen3D = atom.Seen3D;
+            sprite.ReliefBoxy3D = boxy;
         }
 
         if (model != null)
@@ -785,6 +823,11 @@ internal sealed partial class DreamViewOverlay {
         var pivot = new Vector2(width / 2, depth / 2);
         var origin = atom.Position;
         var center = ModelToGround(origin, pivot, facing, footprint.Center / IconSize);
+
+        if (_icon3D.TryGetValue(atom.MainIcon.DMI.Id, out var icon3D) && icon3D?.GetRest(atom.MainIcon.IconState) is { } rest) {
+            atom.ModelRest = rest;
+            _view3DBedTiles[atom.AtomTile] = atom;
+        }
 
         for (var i = firstSprite; i < _spriteContainer.Count; i++) {
             var sprite = _spriteContainer[i];
@@ -940,6 +983,8 @@ internal sealed partial class DreamViewOverlay {
                 sprite.Depth3D += 0.001f; // Behind someone right on its middle: in a chair, seen from the side
             if (sprite.Kind3D is View3DKind.Upright or View3DKind.Model)
                 StandOnTable3D(sprite);
+            else if (sprite.Kind3D == View3DKind.Flat)
+                LieOnBed3D(sprite);
 
             // Before or after everything that's seen normally, but still far to near
             if (sprite.Seen3D == View3DSeen.Shade)
@@ -952,6 +997,9 @@ internal sealed partial class DreamViewOverlay {
                     member.Heading3D = sprite.Heading3D;
             }
         }
+
+        foreach (var bed in _view3DUsedBeds)
+            AddRails3D(bed);
     }
 
     /// <summary>
@@ -1110,11 +1158,12 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// The map atoms a cvar picks, separated by commas: "plane:layer" matches an atom's plane and layer, "!name" leaves
-    /// out atoms with that in their name, and anything else is looked for in their name
+    /// The map atoms a cvar picks, separated by commas: "plane:layer" matches an atom's plane and layer, or
+    /// "plane:lowest-highest" a range of layers, "!name" leaves out atoms with that in their name, and anything else is
+    /// looked for in their name
     /// </summary>
     private sealed class View3DAtomRules {
-        private readonly List<(int Plane, float Layer)> _layers = new();
+        private readonly List<(int Plane, float Lowest, float Highest)> _layers = new();
         private readonly List<string> _names = new(), _leftOut = new();
 
         public void Parse(string rules) {
@@ -1124,9 +1173,12 @@ internal sealed partial class DreamViewOverlay {
 
             foreach (var rule in rules.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
                 var parts = rule.Split(':');
+                var layers = parts[^1];
+                var dash = layers.Length > 1 ? layers.IndexOf('-', 1) : -1; // Not a minus sign
                 if (parts.Length == 2 && int.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var plane) &&
-                    float.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var layer))
-                    _layers.Add((plane, layer));
+                    float.TryParse(dash == -1 ? layers : layers[..dash], NumberStyles.Float, CultureInfo.InvariantCulture, out var lowest) &&
+                    float.TryParse(layers[(dash + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out var highest))
+                    _layers.Add((plane, lowest, highest));
                 else if (rule.Length > 1 && rule[0] == '!')
                     _leftOut.Add(rule[1..]);
                 else
@@ -1136,8 +1188,8 @@ internal sealed partial class DreamViewOverlay {
 
         public bool Matches(RendererMetaData atom) {
             var picked = false;
-            foreach (var (plane, layer) in _layers)
-                picked |= atom.Plane == plane && MathF.Abs(atom.Layer - layer) < 0.0001f;
+            foreach (var (plane, lowest, highest) in _layers)
+                picked |= atom.Plane == plane && atom.Layer > lowest - 0.0001f && atom.Layer < highest + 0.0001f;
 
             if (!picked && _names.Count == 0)
                 return false;
@@ -1199,15 +1251,126 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Stands a card or model on top of the table on its tile, if it's drawn above the table in 2D, and draws it after
-    /// the table
+    /// The table or bed on an atom's tile, if the atom is drawn above it in 2D
     /// </summary>
-    private void StandOnTable3D(RendererMetaData sprite) {
-        if (sprite.Atom3D is not { } atom || !_view3DTableTiles.TryGetValue(sprite.AtomTile, out var table) ||
-            atom.Plane < table.Plane || (atom.Plane == table.Plane && atom.Layer <= table.Layer))
+    /// <param name="atom">The atom's own sprite</param>
+    /// <param name="height">How high up its top is, in tiles</param>
+    private RendererMetaData? FindTopUnder3D(RendererMetaData atom, out float height) {
+        if (_view3DBedTiles.TryGetValue(atom.AtomTile, out var bed) && IsAbove(bed)) {
+            height = bed.ModelRest!.Value.Height / IconSize;
+            return bed;
+        }
+
+        height = _view3DTableHeight;
+        return _view3DTableTiles.TryGetValue(atom.AtomTile, out var table) && IsAbove(table) ? table : null;
+
+        bool IsAbove(RendererMetaData other) {
+            return atom != other && (atom.Plane > other.Plane || (atom.Plane == other.Plane && atom.Layer > other.Layer));
+        }
+    }
+
+    /// <summary>
+    /// Lays someone lying down on top of the bed or table on their tile, along the way the bed is turned
+    /// </summary>
+    private void LieOnBed3D(RendererMetaData sprite) {
+        if (sprite.Atom3D is not { } atom || !IsOnItsSide3D(atom.TransformToApply) ||
+            FindTopUnder3D(atom, out var height) is not { } bed)
             return;
 
-        sprite.Lift3D = _view3DTableHeight;
+        var offset = (atom.MainIcon?.Appearance?.TotalPixelOffset ?? Vector2i.Zero) / (float)IconSize;
+
+        sprite.Kind3D = View3DKind.Lying;
+        sprite.Seen3D = bed.Seen3D;
+        sprite.Lift3D = height;
+        sprite.LyingShift = -offset;
+        sprite.ModelOrigin = atom.Position - offset;
+        sprite.ModelPivot = new Vector2(0.5f);
+        sprite.ModelFacing = bed.ModelFacing;
+        PutOnBed3D(sprite, bed);
+        if (bed.ModelRest != null)
+            _view3DUsedBeds.Add(bed);
+    }
+
+    /// <summary>
+    /// Draws a sprite right after the bed or table it's on, in the same order as in 2D among what's on it
+    /// </summary>
+    private void PutOnBed3D(RendererMetaData sprite, RendererMetaData bed) {
+        sprite.Depth3D = Vector2.Dot(bed.Ground3D, _camForward) - 0.01f;
+        sprite.Lateral3D = MathF.Abs(Vector2.Dot(bed.Ground3D - _camTarget, _camRight));
+    }
+
+    /// <summary>
+    /// Draws the boxes of a bed that are in front of who's lying on it again, over them
+    /// </summary>
+    private void AddRails3D(RendererMetaData bed) {
+        var rails = RentRendererMetaData();
+
+        rails.MainIcon = bed.MainIcon;
+        rails.Flick = bed.Flick;
+        rails.Position = bed.Position;
+        rails.Plane = bed.Plane;
+        rails.Layer = bed.Layer;
+        rails.Uid = bed.Uid;
+        rails.ClickUid = bed.ClickUid;
+        rails.TieBreaker = bed.TieBreaker;
+        rails.ColorToApply = bed.ColorToApply;
+        rails.ColorMatrixToApply = bed.ColorMatrixToApply;
+        rails.AlphaToApply = bed.AlphaToApply;
+        rails.TransformToApply = bed.TransformToApply;
+        rails.AppearanceFlags = bed.AppearanceFlags;
+        rails.BlendMode = bed.BlendMode;
+        rails.MouseOpacity = bed.MouseOpacity;
+        rails.ShadowMasked = bed.ShadowMasked;
+        rails.Kind3D = View3DKind.Model;
+        rails.AtomBase = bed.AtomBase;
+        rails.AtomTile = bed.AtomTile;
+        rails.Atom3D = bed;
+        rails.Anchor2D = bed.Anchor2D;
+        rails.Ground3D = bed.Ground3D;
+        rails.Lift3D = bed.Lift3D;
+        rails.Seen3D = bed.Seen3D;
+        rails.Heading3D = bed.Heading3D;
+        rails.ModelParts = bed.ModelParts;
+        rails.SpriteParts3D = bed.SpriteParts3D;
+        rails.ModelBase = true;
+        rails.ModelOrigin = bed.ModelOrigin;
+        rails.ModelPivot = bed.ModelPivot;
+        rails.ModelFacing = bed.ModelFacing;
+        rails.ModelRest = bed.ModelRest;
+        rails.ModelRails = true;
+        PutOnBed3D(rails, bed);
+        rails.Depth3D -= 0.0005f + (bed.Seen3D == View3DSeen.Walls ? View3DSeenDepth : 0);
+        _spriteContainer.Add(rails);
+    }
+
+    /// <summary>
+    /// Whether a box of a bed is in front of who's lying on it. They lie on top of what's where they are, such as a pillow.
+    /// </summary>
+    private bool IsRail3D(Icon3DResource.Part box, Icon3DResource.Rest rest, Vector3 camera) {
+        var body = new Box2(rest.Left, IconSize / 4f, rest.Right, IconSize * 3 / 4f);
+        var isUnder = box.Footprint.Left < body.Right && box.Footprint.Right > body.Left &&
+                      box.Footprint.Bottom < body.Top && box.Footprint.Top > body.Bottom;
+
+        return box.Top > rest.Height && !isUnder && box.CanCover(body, rest.Height, rest.Height + 1, camera);
+    }
+
+    /// <summary>
+    /// Stands a card or model on top of the table or bed on its tile, if it's drawn above that in 2D, and draws it
+    /// after that
+    /// </summary>
+    private void StandOnTable3D(RendererMetaData sprite) {
+        if (sprite.Atom3D is not { } atom || FindTopUnder3D(atom, out var height) is not { } table)
+            return;
+
+        sprite.Lift3D = height;
+
+        // A bedsheet goes along the bed, over who's in it
+        if (sprite.Kind3D == View3DKind.Model && table.ModelRest != null) {
+            sprite.ModelFacing = table.ModelFacing;
+            sprite.Heading3D = table.ModelFacing;
+            PutOnBed3D(sprite, table);
+            return;
+        }
 
         // A card's lowest filled pixel is on the table, instead of the bottom edge of its icon
         if (sprite.Kind3D == View3DKind.Upright && atom.MainIcon is { DMI: { } dmi } icon &&
@@ -1423,9 +1586,26 @@ internal sealed partial class DreamViewOverlay {
         _quadUV[2] = uv.TopRight;
         _quadUV[3] = uv.TopLeft;
 
-        if (sprite.Kind3D == View3DKind.Flat) {
+        if (sprite.Kind3D == View3DKind.Relief && QueueRelief3D(texture, size, color, sprite, renderTargetSize, shader))
+            return;
+
+        FlushRelief3D(handle);
+        if (sprite.Kind3D is View3DKind.Flat or View3DKind.Relief) {
+            // The lights on a valve or pump are on top of it
+            var lift = sprite.ReliefBoxy3D && sprite != sprite.Atom3D ? SpriteRelief.BoxHeight / (float)IconSize : 0;
             for (var i = 0; i < 4; i++)
-                _quadWorld[i] = new Vector3(_quadMap[i], 0);
+                _quadWorld[i] = new Vector3(_quadMap[i], lift);
+
+            QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
+            return;
+        }
+
+        if (sprite.Kind3D == View3DKind.Lying) {
+            for (var i = 0; i < 4; i++) {
+                var offset = _quadMap[i] + sprite.LyingShift - sprite.ModelOrigin;
+
+                _quadWorld[i] = new Vector3(ModelToGround(sprite, offset), sprite.Lift3D);
+            }
 
             QueueQuad3D(handle, source, shader, color, _quadWorld, _quadUV, renderTargetSize);
             return;
@@ -1893,8 +2073,10 @@ internal sealed partial class DreamViewOverlay {
         }
 
         _modelQueue.Clear();
-        foreach (var faces in parts)
-            _modelQueue.Add((sprite.ModelBase ? faces : FindPart(boxes, faces.Number) ?? faces, faces));
+        foreach (var faces in parts) {
+            if (!sprite.ModelRails || IsRail3D(faces, sprite.ModelRest!.Value, camera))
+                _modelQueue.Add((sprite.ModelBase ? faces : FindPart(boxes, faces.Number) ?? faces, faces));
+        }
 
         // Each once it can't cover any that's left
         while (_modelQueue.Count > 0) {
@@ -2331,6 +2513,7 @@ internal sealed partial class DreamViewOverlay {
     /// Draws the queued 3D quads. Anything else drawn onto the same render target must come after this.
     /// </summary>
     public void FlushView3D(DrawingHandleWorld handle) {
+        FlushRelief3D(handle);
         if (_view3DVertices.Count == 0)
             return;
 
@@ -2352,6 +2535,8 @@ internal sealed partial class DreamViewOverlay {
             float width = sourceSize.X, height = sourceSize.Y;
             var region = atlas.SubRegion;
 
+            // Just inside its edges, or rounding would show a pixel of the icon next to it here and there
+            region = new UIBox2(region.Left + 0.02f, region.Top + 0.02f, region.Right - 0.02f, region.Bottom - 0.02f);
             uv = new Box2(region.Left / width, (height - region.Bottom) / height, region.Right / width,
                 (height - region.Top) / height);
             return atlas.SourceTexture;

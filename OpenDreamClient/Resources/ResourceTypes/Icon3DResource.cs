@@ -31,6 +31,8 @@ public enum Icon3DFace : byte {
 /// pixels give the box's footprint, and the front's give how high it starts and ends, at the map's icon size per tile.
 /// Without a top, the front's width and a side's depth make the footprint. "side" stands in for a missing left (mirrored)
 /// or right. A number after the face is another box of the same model: "computer front2", "computer top2".
+/// "bed rest" isn't a face: seen from in front, its lowest opaque row is how high up what's on a bed rests, and its opaque
+/// columns are where along the bed.
 /// </remarks>
 public sealed class Icon3DResource : DreamResource {
     /// <summary>
@@ -168,11 +170,14 @@ public sealed class Icon3DResource : DreamResource {
         /// <param name="other">The other box</param>
         /// <param name="camera">Where they're seen from, in the model's own coordinates</param>
         public bool CanCover(Part other, Vector3 camera) {
-            Box2 a = Footprint, b = other.Footprint;
+            return CanCover(other.Footprint, other.Bottom, other.Top, camera);
+        }
 
-            return !IsPast(a.Left, a.Right, b.Left, b.Right, camera.X) &&
-                   !IsPast(a.Bottom, a.Top, b.Bottom, b.Top, camera.Y) &&
-                   !IsPast(Bottom, Top, other.Bottom, other.Top, camera.Z);
+        /// <inheritdoc cref="CanCover(Part,Vector3)"/>
+        public bool CanCover(Box2 footprint, float bottom, float top, Vector3 camera) {
+            return !IsPast(Footprint.Left, Footprint.Right, footprint.Left, footprint.Right, camera.X) &&
+                   !IsPast(Footprint.Bottom, Footprint.Top, footprint.Bottom, footprint.Top, camera.Y) &&
+                   !IsPast(Bottom, Top, bottom, top, camera.Z);
 
             static bool IsPast(float low, float high, float otherLow, float otherHigh, float camera) {
                 return (otherLow >= high && camera >= high) || (otherHigh <= low && camera <= low);
@@ -202,11 +207,17 @@ public sealed class Icon3DResource : DreamResource {
     }
 
     /// <summary>
+    /// Where what's on a model rests, in pixels: how high up, and from where to where along its front
+    /// </summary>
+    public readonly record struct Rest(float Height, float Left, float Right);
+
+    /// <summary>
     /// The size of each texture, in pixels
     /// </summary>
     public Vector2i IconSize { get; private set; }
 
     private readonly Dictionary<string, List<Part>> _parts = new();
+    private readonly Dictionary<string, Rest> _rests = new();
 
     public Icon3DResource(int id, byte[] data) : base(id, data) {
         Load();
@@ -224,8 +235,16 @@ public sealed class Icon3DResource : DreamResource {
         return _parts.GetValueOrDefault(iconState ?? string.Empty);
     }
 
+    /// <summary>
+    /// Where what's on an icon state rests, or null if nothing does
+    /// </summary>
+    public Rest? GetRest(string? iconState) {
+        return _rests.TryGetValue(iconState ?? string.Empty, out var rest) ? rest : null;
+    }
+
     private void Load() {
         _parts.Clear();
+        _rests.Clear();
 
         using var stream = new MemoryStream(Data);
         var description = DMIParser.ParseDMI(stream);
@@ -240,11 +259,19 @@ public sealed class Icon3DResource : DreamResource {
         foreach (var state in description.States.Values) {
             var split = state.Name.LastIndexOf(' ');
             var iconState = split == -1 ? string.Empty : state.Name[..split];
-            if (!TryParseFace(split == -1 ? state.Name : state.Name[(split + 1)..], out var face, out var number))
-                continue;
-
+            var faceName = split == -1 ? state.Name : state.Name[(split + 1)..];
             var parsedFrames = state.GetFrames(AtomDirection.South);
             if (parsedFrames.Length == 0)
+                continue;
+
+            if (faceName.Equals("rest", StringComparison.OrdinalIgnoreCase)) {
+                if (FindOpaquePixels(image, parsedFrames[0].X, parsedFrames[0].Y, width, height) is { } rest)
+                    _rests[iconState] = new Rest(height - rest.Bottom, rest.Left, rest.Right);
+
+                continue;
+            }
+
+            if (!TryParseFace(faceName, out var face, out var number))
                 continue;
 
             var frames = new AtlasTexture[parsedFrames.Length];

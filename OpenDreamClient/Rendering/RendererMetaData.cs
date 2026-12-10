@@ -172,10 +172,36 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public int ModelFacing;
 
     /// <summary>
+    /// Where what's on this model rests, if it's something to lie on (3D view)
+    /// </summary>
+    public Icon3DResource.Rest? ModelRest;
+
+    /// <summary>
+    /// Draws only the boxes of a bed that are in front of who's lying on it, such as its headboard (3D view)
+    /// </summary>
+    public bool ModelRails;
+
+    /// <summary>
+    /// Added to the map coordinates of this sprite's 2D drawing (3D view, <see cref="View3DKind.Lying"/>). In 2D someone
+    /// lying down is moved to where the bed's sprite shows its mattress. In 3D they lie along its middle.
+    /// </summary>
+    public Vector2 LyingShift;
+
+    /// <summary>
+    /// The shape this stands out of the ground with, once it's been drawn this frame (3D view, <see cref="View3DKind.Relief"/>)
+    /// </summary>
+    public DreamViewOverlay.ReliefTile? Relief3D;
+
+    /// <summary>
+    /// This is a valve or pump, rather than a pipe (3D view, <see cref="View3DKind.Relief"/>)
+    /// </summary>
+    public bool ReliefBoxy3D;
+
+    /// <summary>
     /// Stands up off the ground in the 3D view, so it's drawn after what lies flat, far to near
     /// </summary>
     public bool Sort3D => Kind3D is View3DKind.Upright or View3DKind.Mounted or View3DKind.Model or View3DKind.Block or View3DKind.Panel or
-        View3DKind.Grating or View3DKind.BlockLight;
+        View3DKind.Grating or View3DKind.BlockLight or View3DKind.Lying;
 
     public bool IsPlaneMaster => (AppearanceFlags & AppearanceFlags.PlaneMaster) != 0;
     public bool HasRenderSource => !string.IsNullOrEmpty(RenderSource);
@@ -238,6 +264,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         ModelFootprint = default;
         ModelPivot = Vector2.Zero;
         ModelFacing = 0;
+        ModelRest = null;
+        ModelRails = false;
+        LyingShift = Vector2.Zero;
+        Relief3D = null;
+        ReliefBoxy3D = false;
     }
 
     public Texture? GetTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle) {

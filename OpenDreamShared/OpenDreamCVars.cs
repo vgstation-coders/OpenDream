@@ -76,11 +76,11 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// Which see-through atoms the 3D view draws as boxes, like walls, separated by commas. "plane:layer" matches an
-    /// atom's plane and layer, "!name" leaves out atoms with that in their name, and anything else is looked for in their
-    /// name. One whose sprite only fills a strip along an edge of its tile is a thin panel on that edge instead. One on a
-    /// wall's tile, or moved off its own by its pixel offset, hangs on the wall. The default suits vgstation13: open doors
-    /// and vending machines (4:1), side windows (4:5), full windows (4:6), closed doors (4:11), closed firedoors (10:5) and
-    /// girders.
+    /// atom's plane and layer, "plane:lowest-highest" its plane and a range of layers, "!name" leaves out atoms with that in
+    /// their name, and anything else is looked for in their name. One whose sprite only fills a strip along an edge of its
+    /// tile is a thin panel on that edge instead. One on a wall's tile, or moved off its own by its pixel offset, hangs on
+    /// the wall. The default suits vgstation13: open doors and vending machines (4:1), side windows (4:5), full windows
+    /// (4:6), closed doors (4:11), closed firedoors (10:5) and girders.
     /// </summary>
     public static readonly CVarDef<string> View3DBoxes =
         CVarDef.Create("opendream.view3d_boxes", "4:1,4:5,4:6,4:11,10:5,girder", CVar.CLIENTONLY | CVar.ARCHIVE);
@@ -117,6 +117,22 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<string> View3DTables =
         CVarDef.Create("opendream.view3d_tables", "4:0.5,!rack,!shelf", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Which atoms lying flat the 3D view gives depth as pipes, in the same form as opendream.view3d_boxes: round, and about
+    /// as high as they're wide. Not where a floor covers them. The default suits vgstation13: disposal pipes, atmospherics
+    /// pipes and cables.
+    /// </summary>
+    public static readonly CVarDef<string> View3DPipes =
+        CVarDef.Create("opendream.view3d_pipes", "-3:3,-3:5-6,1:9.9-10.1", CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Which atoms lying flat the 3D view gives depth as the fittings on pipes, in the same form as opendream.view3d_boxes:
+    /// boxes with a flat top, and pipes where they're narrow. The default suits vgstation13: cable terminals, and exposed
+    /// valves, pumps, filters and connectors.
+    /// </summary>
+    public static readonly CVarDef<string> View3DFittings =
+        CVarDef.Create("opendream.view3d_fittings", "-3:8,1:10.9-13.1", CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// How tall the 3D view's tables are, in tiles

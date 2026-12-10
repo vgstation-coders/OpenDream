@@ -492,6 +492,7 @@ internal sealed partial class DreamViewOverlay {
     public void BeginGround3D(DrawingHandleWorld handle, Vector2i renderTargetSize, DreamPlane plane) {
         _groundPass = GroundPass.None;
         _nextFog = 0;
+        _drawingMouseMap3D = false;
         if (!View3DActive)
             return;
 
@@ -542,6 +543,7 @@ internal sealed partial class DreamViewOverlay {
     public void BeginMouseMap3D(DrawingHandleWorld handle, Vector2i renderTargetSize, DreamPlane plane) {
         _groundPass = GroundPass.None;
         _nextFog = 0;
+        _drawingMouseMap3D = true;
         if (!View3DActive || plane != _world3DPlane)
             return;
 
@@ -580,6 +582,7 @@ internal sealed partial class DreamViewOverlay {
             (!sprite.Sort3D && !sprite.IsScreen && sprite.Seen3D == View3DSeen.Normally))
             return;
 
+        FlushRelief3D(handle);
         while (_nextFog < _fog.Count) {
             var patch = _fog[_nextFog];
             if (!sprite.IsScreen && (patch.Depth < sprite.Depth3D - 0.01f ||
@@ -595,6 +598,7 @@ internal sealed partial class DreamViewOverlay {
     /// Draws the rest of the fog on a plane or its mouse map, after its sprites
     /// </summary>
     public void EndGround3D(DrawingHandleWorld handle, Vector2i renderTargetSize) {
+        FlushRelief3D(handle);
         if (_groundPass == GroundPass.None)
             return;
 

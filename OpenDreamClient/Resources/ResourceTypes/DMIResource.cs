@@ -27,6 +27,7 @@ public sealed class DMIResource : DreamResource {
     private Dictionary<Vector2i, FrameShape>? _frameShapes;
 
     private Texture? _textureWithoutBlack;
+    private Rgba32[]? _pixels;
 
     /// <summary>
     /// Which pixels of the image are filled (half opaque or more), a bit each, row by row
@@ -68,6 +69,7 @@ public sealed class DMIResource : DreamResource {
         Description = description;
         _frameShapes = null;
         _textureWithoutBlack = null;
+        _pixels = null;
 
         _states.Clear();
         foreach (DMIParser.ParsedDMIState parsedState in description.States.Values) {
@@ -187,6 +189,26 @@ public sealed class DMIResource : DreamResource {
 
         _textureWithoutBlack = IoCManager.Resolve<IClyde>().LoadTextureFromImage(image, name: $"DMI Resource #{Id} without black");
         return _textureWithoutBlack;
+    }
+
+    /// <summary>
+    /// The pixels of one of this icon's frames, row by row from the top. Decodes the whole icon the first time, then keeps
+    /// it.
+    /// </summary>
+    /// <param name="frame">The frame's top-left pixel in the image</param>
+    public Rgba32[] GetPixels(Vector2i frame) {
+        if (_pixels == null) {
+            using var dmiStream = new MemoryStream(Data);
+            using var image = Image.Load<Rgba32>(dmiStream);
+
+            _pixels = image.GetPixelSpan().ToArray();
+        }
+
+        var pixels = new Rgba32[IconSize.X * IconSize.Y];
+        for (var row = 0; row < IconSize.Y; row++)
+            Array.Copy(_pixels, (frame.Y + row) * _imageWidth + frame.X, pixels, row * IconSize.X, IconSize.X);
+
+        return pixels;
     }
 
     /// <summary>
