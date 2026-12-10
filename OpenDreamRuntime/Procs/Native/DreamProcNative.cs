@@ -77,6 +77,7 @@ internal static class DreamProcNative {
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_nonspantext_char);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_num2text);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_ohearers);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_opendream_light);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_orange);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_oview);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_oviewers);

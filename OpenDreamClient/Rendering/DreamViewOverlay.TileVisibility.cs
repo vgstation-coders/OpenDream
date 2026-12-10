@@ -11,8 +11,10 @@ internal partial class DreamViewOverlay {
     // The eye's see_in_dark the tiles were last worked out with, or null if lighting was ignored
     private int? _tileInfoSeeInDark;
 
-    public void DirtyTileVisibility() {
+    /// <param name="opacityChanged">What stops light may have changed, and not just what gives off light or where the eye is</param>
+    public void DirtyTileVisibility(bool opacityChanged = true) {
         _tileInfoDirty = true;
+        _lightWallsDirty |= opacityChanged;
     }
 
     /// <param name="seeInDark">The eye's see_in_dark, or null to ignore lighting (an eye that isn't a mob)</param>

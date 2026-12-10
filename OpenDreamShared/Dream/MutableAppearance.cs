@@ -393,7 +393,13 @@ public enum AppearanceFlags {
     TileBound = 256,
     PixelScale = 512,
     PassMouse = 1024,
-    TileMover = 2048
+    TileMover = 2048,
+
+    /// <summary>
+    /// Not BYOND behaviour: this is a tile of the game's lighting, and shows the lights clients draw themselves instead of
+    /// its icon while those are on (opendream.lights)
+    /// </summary>
+    Lightmap = 1 << 20
 }
 
 [Flags]

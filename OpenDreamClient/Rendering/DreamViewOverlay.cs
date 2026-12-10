@@ -105,6 +105,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             BlendMultiply = "blend_multiply",
             BlendInsetOverlay = "blend_inset_overlay",
             KeepTogether = "keep_together",
+            Light = "light",
+            Lightmap = "lightmap",
             ShadowComposite = "shadow_composite",
             Silhouette = "silhouette";
     }
@@ -149,6 +151,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         InitShadows();
+        InitLights();
         InitView3D();
 
         _mapTextTextures = new(new MapTextRenderer(_resourceCache, _configurationManager), _renderTargetPool, _protoManager);
@@ -235,6 +238,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             else
                 DrawShadowMask(worldHandle, viewportSize, args.Viewport.Size, tiles, eyeTileCorner, eyeCoords.Position, worldAABB);
         }
+
+        UpdateLightmap(worldHandle, gridUid, grid, eyeTile.GridIndices, eyeCoords.Position, tiles, (sight & SightFlags.SeeTurfs) != 0);
 
         CollectVisibleSprites(tiles, gridUid, grid, eye, eyeTile, seeVis, sight, worldAABB, lookupAABB);
         ClearPlanes();
@@ -909,6 +914,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 if (!seenEverywhere)
                     MarkShadowMasked(firstSprite);
 
+                ShowLightmap(firstSprite, entityTile);
                 Classify3D(firstSprite, worldPos - new Vector2(0.5f), entityTile, isTurf: false, opaque: sprite.Icon.Appearance?.Opacity ?? false,
                     outOfSight: !tileDrawn);
             }

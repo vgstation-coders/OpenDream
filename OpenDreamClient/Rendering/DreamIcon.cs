@@ -16,6 +16,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     public List<DreamIcon> Overlays { get; } = new();
     public List<DreamIcon> Underlays { get; } = new();
     public event SizeChangedEventHandler? SizeChanged;
+    public event Action? OpacityChanged;
 
     public DMIResource? DMI {
         get => _dmi;
@@ -35,9 +36,12 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (_appearance?.Equals(value) is true)
                 return;
 
+            var opacityChanged = (_appearance?.Opacity ?? false) != (value?.Opacity ?? false);
             _lastAppearanceChange = gameTiming.CurTime;
             _appearance = value;
             UpdateIcon();
+            if (opacityChanged)
+                OpacityChanged?.Invoke();
         }
     }
 

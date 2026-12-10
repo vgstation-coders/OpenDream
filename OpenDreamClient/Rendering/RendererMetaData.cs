@@ -46,6 +46,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public bool ShadowMasked;
 
     /// <summary>
+    /// Shows the light the client draws on its tile (opendream.lights)
+    /// </summary>
+    public bool ShowsLightmap;
+
+    /// <summary>
     /// How the 3D view (opendream.view3d) draws this, decided by the map atom it belongs to
     /// </summary>
     public View3DKind Kind3D;
@@ -268,6 +273,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Particles = null;
         WithoutFilters = false;
         ShadowMasked = false;
+        ShowsLightmap = false;
         Kind3D = View3DKind.None;
         Box3D = View3DBox.Wall;
         HalfCorner3D = AtomDirection.None;

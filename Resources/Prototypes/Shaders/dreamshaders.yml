@@ -75,6 +75,17 @@
   kind: source
   path: "/Shaders/keep_together.swsl"
 
+# opendream.lights
+- type: shader
+  id: light
+  kind: source
+  path: "/Shaders/light.swsl"
+
+- type: shader
+  id: lightmap
+  kind: source
+  path: "/Shaders/lightmap.swsl"
+
 # opendream.pixel_shadows
 - type: shader
   id: shadow_composite

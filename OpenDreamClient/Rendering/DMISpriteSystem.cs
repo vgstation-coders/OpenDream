@@ -21,6 +21,11 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
 
     public RenderTargetPool RenderTargetPool = default!;
 
+    /// <summary>
+    /// Every sprite with opacity, wherever it is
+    /// </summary>
+    public readonly HashSet<EntityUid> OpaqueEntities = new();
+
     private EntityQuery<DMISpriteComponent> _spriteQuery;
     private DreamViewOverlay _mapOverlay = default!;
 
@@ -80,9 +85,19 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         _lookupSystem.FindAndAddToEntityTree(uid, xform: transform);
     }
 
+    private void OnIconOpacityChanged(EntityUid uid, DMISpriteComponent component) {
+        if (component.Icon.Appearance?.Opacity is true)
+            OpaqueEntities.Add(uid);
+        else
+            OpaqueEntities.Remove(uid);
+
+        _mapOverlay.DirtyTileVisibility(); // The appearance may have come later than the component's state
+    }
+
     private void HandleComponentAdd(EntityUid uid, DMISpriteComponent component, ref ComponentAdd args) {
         component.Icon = new DreamIcon(RenderTargetPool, _interfaceManager, _gameTiming, _clyde, _appearanceSystem);
         component.Icon.SizeChanged += () => OnIconSizeChanged(uid);
+        component.Icon.OpacityChanged += () => OnIconOpacityChanged(uid, component);
     }
 
     private void HandleComponentState(EntityUid uid, DMISpriteComponent component, ref ComponentHandleState args) {
@@ -101,14 +116,15 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
 
         var appearance = sprite.Icon.Appearance;
         if (appearance?.Opacity is true || appearance?.Luminosity > 0 || uid == _playerManager.LocalSession?.AttachedEntity)
-            _mapOverlay.DirtyTileVisibility(); // A movable with opacity=TRUE or luminosity, or our eye, has moved
+            _mapOverlay.DirtyTileVisibility(appearance?.Opacity is true); // A movable with opacity=TRUE or luminosity, or our eye, has moved
     }
 
     private void HandleTileChanged(ref TileChangedEvent ev) {
         _mapOverlay.DirtyTileVisibility();
     }
 
-    private static void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {
+    private void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {
+        OpaqueEntities.Remove(uid);
         component.Icon.Dispose();
     }
 }

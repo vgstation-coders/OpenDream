@@ -1,0 +1,62 @@
+preset raw;
+blend_mode none;
+
+// opendream.lights: makes the lightmap from all the light added up (TEXTURE). Floors show the light on them. Walls show the
+// light on the floor along the sides the player can see, so light on the other side of a wall never shows.
+uniform highp vec2 tileSize; // In TEXTURE's coordinates
+
+// How far from a wall the light on it is taken, in tiles
+const highp float INSET = 0.08;
+// How bright the side of a wall furthest from where it's lit is
+const highp float WALL_BACK = 0.55;
+
+varying highp vec2 here;
+varying highp vec2 inTile;
+// How much each side of a wall is seen: south, north, west and east. All 0 for a floor. For a wall only seen from a corner
+// it's touched at, -1 and then which corner.
+varying highp vec4 sides;
+
+void vertex() {
+    here = tCoord;
+    inTile = tCoord2;
+    sides = modulate;
+    VERTEX = apply_mvp(VERTEX);
+}
+
+highp vec3 lightAt(highp vec2 point) {
+    return max(texture2D(TEXTURE, here + (point - inTile) * tileSize).rgb, 0.0);
+}
+
+void fragment() {
+    highp vec3 light;
+
+    if (sides.x < 0.0) {
+        highp vec2 corner = sides.yz;
+        highp vec2 away = abs(inTile - corner);
+
+        light = lightAt(corner + (corner * 2.0 - 1.0) * INSET) * mix(1.0, WALL_BACK, max(away.x, away.y));
+    } else if (sides.x + sides.y + sides.z + sides.w > 0.0) {
+        highp vec4 near = vec4(1.0 - inTile.y, inTile.y, 1.0 - inTile.x, inTile.x);
+        highp vec4 weight = sides * near * near + step(0.0001, sides) * 0.0001;
+        highp vec2 along = clamp(inTile, 0.02, 0.98);
+
+        light = lightAt(vec2(along.x, -INSET)) * weight.x +
+                lightAt(vec2(along.x, 1.0 + INSET)) * weight.y +
+                lightAt(vec2(-INSET, along.y)) * weight.z +
+                lightAt(vec2(1.0 + INSET, along.y)) * weight.w;
+        light /= weight.x + weight.y + weight.z + weight.w;
+
+        near *= step(0.0001, sides);
+        light *= mix(WALL_BACK, 1.0, max(max(near.x, near.y), max(near.z, near.w)));
+    } else {
+        light = lightAt(inTile);
+    }
+
+    // Lights add up to more than can be shown. Rather than cutting that off, which would leave nothing but white wherever
+    // lights overlap, it gets closer and closer to full brightness. Keeps the color.
+    highp float brightest = max(light.r, max(light.g, light.b));
+    if (brightest > 0.6)
+        light *= (1.0 - 0.4 * exp((0.6 - brightest) / 0.4)) / brightest;
+
+    COLOR = zFromSrgb(vec4(light, 1.0));
+}

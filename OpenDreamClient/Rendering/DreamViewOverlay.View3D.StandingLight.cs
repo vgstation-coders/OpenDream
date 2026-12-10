@@ -76,6 +76,9 @@ internal sealed partial class DreamViewOverlay {
             point = atom.Ground3D - lighting.AtomBase;
         }
 
+        if (lighting.ShowsLightmap)
+            return LightmapAt(atom.Ground3D);
+
         if (lighting.MainIcon is not { DMI: { } dmi } icon || dmi.IconSize != new Vector2i(IconSize, IconSize))
             return LightAt(atom.AtomTile);
 
