@@ -29,6 +29,10 @@
                             Text="Connect"
                             TextAlign="Center" />
                     <Control MinSize="0 2" />
+                    <Button Name="ReplayButtonProtected"
+                            Text="Open replay..."
+                            TextAlign="Center" />
+                    <Control MinSize="0 2" />
                     <Button Name="QuitButtonProtected"
                             Text="Quit"
                             TextAlign="Center" />

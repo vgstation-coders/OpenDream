@@ -35,4 +35,21 @@ public sealed class ControlOutput(ControlDescriptor controlDescriptor, ControlWi
 
         _textBox.AddMessage(msg);
     }
+
+    /// <summary>
+    /// Removes everything that was output
+    /// </summary>
+    public void Clear() {
+        _textBox.Clear();
+    }
+
+    /// <inheritdoc cref="OutputControl.IsScrolledToEnd"/>
+    public bool IsScrolledToEnd => _textBox.IsScrolledToEnd;
+
+    /// <summary>
+    /// Scrolls to the newest line
+    /// </summary>
+    public void ScrollToEnd() {
+        _textBox.ScrollToEnd();
+    }
 }

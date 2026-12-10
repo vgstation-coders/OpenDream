@@ -10,11 +10,18 @@ internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
     private readonly Dictionary<EntityUid, List<NetEntity>> _amClientImages = new();
 
     public override void Initialize() {
-        SubscribeNetworkEvent<AddClientImageEvent>(OnAddClientImage);
-        SubscribeNetworkEvent<RemoveClientImageEvent>(OnRemoveClientImage);
+        SubscribeNetworkEvent<AddClientImageEvent>(AddClientImage);
+        SubscribeNetworkEvent<RemoveClientImageEvent>(RemoveClientImage);
     }
 
     public override void Shutdown() {
+        ClearClientImages();
+    }
+
+    /// <summary>
+    /// Forgets every image, as when a replay switches to another player's
+    /// </summary>
+    public void ClearClientImages() {
         _turfClientImages.Clear();
         _amClientImages.Clear();
     }
@@ -31,7 +38,7 @@ internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
         return result.Count > 0;
     }
 
-    private void OnAddClientImage(AddClientImageEvent e) {
+    public void AddClientImage(AddClientImageEvent e) {
         EntityUid ent = _entityManager.GetEntity(e.AttachedEntity);
         if (ent == EntityUid.Invalid) {
             if (!_turfClientImages.TryGetValue(e.TurfCoords, out var iconList))
@@ -46,7 +53,7 @@ internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
         }
     }
 
-    private void OnRemoveClientImage(RemoveClientImageEvent e) {
+    public void RemoveClientImage(RemoveClientImageEvent e) {
         EntityUid ent = _entityManager.GetEntity(e.AttachedEntity);
         if (ent == EntityUid.Invalid) {
             if (!_turfClientImages.TryGetValue(e.TurfCoords, out var iconList))

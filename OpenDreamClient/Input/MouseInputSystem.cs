@@ -3,6 +3,7 @@ using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamClient.Rendering;
+using OpenDreamClient.Replays;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Input;
 using Robust.Client.GameObjects;
@@ -29,6 +30,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     [Dependency] private ClientAppearanceSystem _appearanceSystem = default!;
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private ILogManager _logManager = default!;
+    [Dependency] private DreamReplaySystem _replaySystem = default!;
     private ISawmill _sawmill = default!;
 
     private DreamViewOverlay? _dreamViewOverlay;
@@ -78,6 +80,9 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     }
 
     public void HandleStatClick(string atomRef, bool isRight, bool isMiddle) {
+        if (_replaySystem.Replaying) // There's no server to tell
+            return;
+
         bool shift = _inputManager.IsKeyDown(Keyboard.Key.Shift);
         bool ctrl = _inputManager.IsKeyDown(Keyboard.Key.Control);
         bool alt = _inputManager.IsKeyDown(Keyboard.Key.Alt);
@@ -87,7 +92,7 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
     public void HandleAtomMouseEntered(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference atomRef, Vector2i iconPos) {
         UpdateMouseCursor(viewport, atomRef);
-        if (!HasMouseEventEnabled(atomRef, AtomMouseEvents.Enter))
+        if (_replaySystem.Replaying || !HasMouseEventEnabled(atomRef, AtomMouseEvents.Enter))
             return;
 
         RaiseNetworkEvent(new MouseEnteredEvent(atomRef, CreateClickParams(viewport, relativePos, iconPos)));
@@ -95,14 +100,14 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
 
     public void HandleAtomMouseExited(ScalingViewport viewport, ClientObjectReference atomRef) {
         UpdateMouseCursor(viewport, null);
-        if (!HasMouseEventEnabled(atomRef, AtomMouseEvents.Exit))
+        if (_replaySystem.Replaying || !HasMouseEventEnabled(atomRef, AtomMouseEvents.Exit))
             return;
 
         RaiseNetworkEvent(new MouseExitedEvent(atomRef, CreateClickParams(viewport, Vector2.Zero, Vector2i.Zero)));
     }
 
     public void HandleAtomMouseMove(ScalingViewport viewport, Vector2 relativePos, ClientObjectReference atomRef, Vector2i iconPos) {
-        if (!HasMouseEventEnabled(atomRef, AtomMouseEvents.Move))
+        if (_replaySystem.Replaying || !HasMouseEventEnabled(atomRef, AtomMouseEvents.Move))
             return;
 
         RaiseNetworkEvent(new MouseMoveEvent(atomRef, CreateClickParams(viewport, relativePos, iconPos)));
@@ -173,6 +178,10 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
     }
 
     private bool OnPress(ScalingViewport viewport, GUIBoundKeyEventArgs args, ControlDescriptor descriptor) {
+        // A replay has no verbs to offer, so right clicks do nothing
+        if (_replaySystem.Replaying && args.Function == EngineKeyFunctions.UIRightClick)
+            return true;
+
         //either turf or atom was clicked, and it was a right-click, and the popup menu is enabled, and the right-click parameter is disabled
         if (args.Function == EngineKeyFunctions.UIRightClick && _dreamInterfaceManager.ShowPopupMenus && !descriptor.RightClick.Value) {
             _contextMenu.RepopulateEntities(viewport, args.RelativePosition, args.PointerLocation);
@@ -204,7 +213,10 @@ internal sealed partial class MouseInputSystem : SharedMouseInputSystem {
         }
 
         var overAtom = GetAtomUnderMouse(viewport, args.RelativePixelPosition, args.PointerLocation);
-        if (!_selectedEntity.IsDrag) {
+        if (_replaySystem.Replaying) { // Clicking something in a replay follows it
+            if (!_selectedEntity.IsDrag)
+                _replaySystem.AtomClicked(_selectedEntity.Atom);
+        } else if (!_selectedEntity.IsDrag) {
             RaiseNetworkEvent(new AtomClickedEvent(_selectedEntity.Atom, _selectedEntity.ClickParams));
         } else {
             RaiseNetworkEvent(new AtomDraggedEvent(_selectedEntity.Atom, overAtom?.Atom, _selectedEntity.ClickParams));

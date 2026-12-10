@@ -134,6 +134,38 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         }
     }
 
+    /// <summary>
+    /// Starts a replay with the appearances that existed when it was recorded, like <see cref="SetAllAppearances"/>
+    /// </summary>
+    public void SetAllAppearances(IEnumerable<NewAppearancesEvent> events) {
+        Dictionary<uint, ImmutableAppearance> appearances = new();
+
+        foreach (var e in events) {
+            var decompressed = MsgAllAppearances.DecompressAppearances(new(e.Data));
+            var count = decompressed.ReadInt32();
+
+            for (int i = 0; i < count; i++) {
+                var appearance = new ImmutableAppearance(decompressed, _serializer);
+                appearances[appearance.MustGetId()] = appearance;
+            }
+        }
+
+        SetAllAppearances(appearances);
+
+        // Atoms the replay started with were waiting for these. A replay never removes appearances, which is what
+        // would otherwise forget the callbacks.
+        foreach (var id in appearances.Keys)
+            _appearanceLoadCallbacks.Remove(id);
+    }
+
+    /// <summary>
+    /// Adds the appearances a replay recorded being made. Its removals are ignored, as IDs are never reused and seeking
+    /// back in time may need them again.
+    /// </summary>
+    public void AddReplayAppearances(NewAppearancesEvent e) {
+        OnNewAppearances(e);
+    }
+
     public void LoadAppearance(uint appearanceId, Action<ImmutableAppearance> loadCallback) {
         if (_appearances.TryGetValue(appearanceId, out var appearance) && _receivedAllAppearancesMsg) {
             loadCallback(appearance);

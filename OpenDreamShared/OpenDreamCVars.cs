@@ -291,6 +291,39 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.enable_tracy", false, CVar.SERVERONLY);
 
     /*
+    * REPLAYS
+    */
+
+    /// <summary>
+    /// Not BYOND behaviour: record every round as a replay, from when the world starts until the server shuts down.
+    /// Replays go to the replays folder (replay.directory) in the server's data folder. RobustToolbox's
+    /// replay_recording_start, replay_recording_stop and replay_recording_stats commands record by hand, and
+    /// replay.max_compressed_size (in kB) stops a recording that grows past it.
+    /// </summary>
+    public static readonly CVarDef<bool> ReplayRecordRounds =
+        CVarDef.Create("opendream.replay_record_rounds", false, CVar.SERVERONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// A replay for the client to play when it starts, from the replays folder (replay.directory) in its user data.
+    /// Empty to start at the main menu.
+    /// </summary>
+    public static readonly CVarDef<string> ReplayFile =
+        CVarDef.Create("opendream.replay_file", string.Empty, CVar.CLIENTONLY);
+
+    /// <summary>
+    /// The see_invisible of a replay's free camera. 99 shows everything but what vgstation13 never shows (100 and up).
+    /// Following a player shows what they saw instead.
+    /// </summary>
+    public static readonly CVarDef<int> ReplaySeeInvisible =
+        CVarDef.Create("opendream.replay_see_invisible", 99, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// Whether a replay's free camera sees through walls (SEE_TURFS, SEE_MOBS and SEE_OBJS)
+    /// </summary>
+    public static readonly CVarDef<bool> ReplayXRay =
+        CVarDef.Create("opendream.replay_xray", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /*
     * INFOLINKS
     */
 

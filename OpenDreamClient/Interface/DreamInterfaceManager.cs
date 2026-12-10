@@ -471,11 +471,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private void RxUpdateClientInfo(MsgUpdateClientInfo msg) {
-        IconSize = msg.IconSize;
-        View = msg.View;
-        ShowPopupMenus = msg.ShowPopupMenus;
-        if (msg.CursorResource != 0)
-            _dreamResource.LoadResourceAsync<DMIResource>(msg.CursorResource, resource => {
+        SetClientInfo(msg.IconSize, msg.View, msg.ShowPopupMenus, msg.CursorResource);
+    }
+
+    public void SetClientInfo(int iconSize, ViewRange view, bool showPopupMenus, int cursorResource) {
+        IconSize = iconSize;
+        View = view;
+        ShowPopupMenus = showPopupMenus;
+        if (cursorResource != 0)
+            _dreamResource.LoadResourceAsync<DMIResource>(cursorResource, resource => {
                 //TODO should trigger a cursor update immediately
                 Cursors = new(_clyde, resource);
             });
@@ -1121,6 +1125,16 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
     }
 
+    public void ClearInterface() {
+        Reset();
+
+        DefaultWindow?.UIElement.Orphan();
+        DefaultWindow = null;
+        DefaultOutput = null;
+        DefaultInfo = null;
+        DefaultMap = null;
+    }
+
     private void Reset() {
         _uiManager.MainViewport.Visible = false;
         //close windows if they're open, and clear all child ui elements
@@ -1132,6 +1146,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         Windows.Clear();
         Menus.Clear();
         MacroSets.Clear();
+        ClydeWindowIdToControl.Clear(); // The next interface adds its own windows, the main one again
 
         _inputManager.ResetAllBindings();
         SetupBaseDreamBinds();
@@ -1279,6 +1294,16 @@ public interface IDreamInterfaceManager {
     InterfaceElement? FindElementWithId(string id);
     void SaveScreenshot(bool openDialog);
     void LoadInterfaceFromSource(string source);
+
+    /// <summary>
+    /// Removes the interface, as when leaving a replay
+    /// </summary>
+    void ClearInterface();
+
+    /// <summary>
+    /// What <c>MsgUpdateClientInfo</c> sets: the icon size, view, whether popup menus show, and the cursor icon
+    /// </summary>
+    void SetClientInfo(int iconSize, ViewRange view, bool showPopupMenus, int cursorResource);
 
     public void OpenAlert(string title, string message, string button1, string? button2, string? button3, Action<DreamValueType, object?>? onClose);
     public void Prompt(DreamValueType types, string title, string message, string defaultValue, Action<DreamValueType, object?>? onClose);

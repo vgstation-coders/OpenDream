@@ -47,6 +47,12 @@ public interface IDreamResourceManager {
 
     ResPath GetCacheFilePath(string filename);
     public bool EnsureCacheFile(string filename, int timeoutSeconds = 5);
+
+    /// <summary>
+    /// Takes resources from a replay instead of the server, or from the server again if null.
+    /// Forgets every resource loaded so far, since resource IDs only mean something within one server or replay.
+    /// </summary>
+    void SetReplaySource(Func<int, byte[]?>? source);
 }
 
 internal sealed partial class DreamResourceManager : IDreamResourceManager {
@@ -57,6 +63,9 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
     private readonly Dictionary<int, int> _icon3DIds = new();
     private readonly Dictionary<int, List<Action<int>>> _pendingIcon3DLookups = new();
+
+    // Where a replay's resources come from, see SetReplaySource()
+    private Func<int, byte[]?>? _replaySource;
 
     [Dependency] private IResourceManager _resourceManager = default!;
     [Dependency] private IClientNetManager _netManager = default!;
@@ -86,7 +95,22 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         _netManager.RegisterNetMessage<MsgLookupIcon3DResponse>(RxLookupIcon3DResponse);
     }
 
+    public void SetReplaySource(Func<int, byte[]?>? source) {
+        _replaySource = source;
+        _resourceCache.Clear();
+        _loadingResources.Clear();
+        _resourcePathToIdCache.Clear();
+        _pendingResourceLookups.Clear();
+        _icon3DIds.Clear();
+        _pendingIcon3DLookups.Clear();
+    }
+
     public void LookupIcon3DAsync(int iconResourceId, Action<int> onResult) {
+        if (_replaySource != null) { // Replays don't have them
+            onResult(0);
+            return;
+        }
+
         if (_icon3DIds.TryGetValue(iconResourceId, out var icon3DId)) {
             onResult(icon3DId);
             return;
@@ -248,6 +272,19 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
             return;
         }
 
+        // A replay has the resources it used, and there's no server to ask
+        if (_replaySource != null) {
+            var replayData = _replaySource(resourceId);
+            if (replayData == null) {
+                _sawmill.Warning($"Resource id {resourceId} isn't in the replay");
+                return;
+            }
+
+            resource = LoadResourceFromData(typeof(T), resourceId, replayData);
+            onLoadCallback((T)resource);
+            return;
+        }
+
         // Check if file exists in local Robust resources.
         if (_resourceManager.TryContentFileRead($"/Rsc/{resourceId}", out var stream)) {
             byte[] data;
@@ -374,6 +411,11 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     /// <param name="onSuccess"></param>Action to invoke on successful lookup
     /// <param name="onFailure"></param>Action to invoke on failed lookup (ie, the server does not have a loaded resource that matches this string)
     public void LookupResourceAsync(string resourcePathOrRef, Action<int> onSuccess, Action onFailure) {
+        if (_replaySource != null) { // Replays keep resources by ID only
+            onFailure();
+            return;
+        }
+
         if (_resourcePathToIdCache.TryGetValue(resourcePathOrRef, out var resourceId)) {
             onSuccess.Invoke(resourceId);
             return;
