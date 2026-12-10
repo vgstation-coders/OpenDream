@@ -20,6 +20,7 @@ public sealed partial class DreamConnection {
     [Dependency] private DreamObjectTree _objectTree = default!;
     [Dependency] private DreamResourceManager _resourceManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
+    [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private ISharedPlayerManager _playerManager = default!;
 
     private readonly ServerScreenOverlaySystem? _screenOverlaySystem;
@@ -273,7 +274,8 @@ public sealed partial class DreamConnection {
                     Volume = sound.Volume,
                     Offset = sound.Offset,
                     Repeat = sound.Repeat
-                }
+                },
+                Position = GetSoundPosition(sound)
             };
 
             var file = sound.File;
@@ -307,6 +309,75 @@ public sealed partial class DreamConnection {
         message = StringFormatDecoder.RemoveFormatting(message);
 
         OutputControl(message, null);
+    }
+
+    /// <summary>
+    /// Where a sound comes from, if its x, y, z or atom vars make it a 3D sound
+    /// </summary>
+    private SoundPosition? GetSoundPosition(DreamObjectSound sound) {
+        using var x = sound.GetVariable("x");
+        using var y = sound.GetVariable("y");
+        using var z = sound.GetVariable("z");
+        using var atomValue = sound.GetVariable("atom");
+        var position = new SoundPosition {
+            Offset = new(GetFloat(x, 0f), GetFloat(y, 0f), GetFloat(z, 0f))
+        };
+
+        var hasAtom = atomValue.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom);
+        if (atom is DreamObjectMovable movable && movable.Entity.IsValid()) {
+            position.AtomEntity = _entityManager.GetNetEntity(movable.Entity);
+        } else if (atom is DreamObjectTurf turf) {
+            position.AtomTurf = (turf.X, turf.Y, turf.Z);
+        }
+
+        // BYOND plays a sound with all of these at 0 and no atom as music or an interface sound
+        if (!hasAtom && position.Offset == Vector3.Zero)
+            return null;
+
+        using var falloff = sound.GetVariable("falloff");
+        position.Falloff = GetFloat(falloff, 1f);
+
+        if (hasAtom) {
+            using var transform = sound.GetVariable("transform");
+            SetSoundTransform(ref position, transform);
+        }
+
+        return position;
+
+        static float GetFloat(DreamValue value, float defaultValue) {
+            return value.TryGetValueAsFloat(out var number) ? number : defaultValue;
+        }
+    }
+
+    /// <summary>
+    /// Reads a /sound's transform var: a list of up to 9 numbers, list(xx,xy,xz, yx,yy,yz, cx,cy,cz), whose missing or
+    /// non-numeric elements keep their defaults, or a /matrix, whose x and y outputs become the sound's x and y
+    /// </summary>
+    private static void SetSoundTransform(ref SoundPosition position, DreamValue transform) {
+        if (transform.TryGetValueAsDreamObject<DreamObjectMatrix>(out var matrix)) {
+            // A matrix maps (x, y) to (a*x + b*y + c, d*x + e*y + f)
+            position.TransformX = new(matrix.A, matrix.D, 0f);
+            position.TransformY = new(matrix.B, matrix.E, 0f);
+            position.TransformOffset = new(matrix.C, matrix.F, 0f);
+            return;
+        }
+
+        if (!transform.TryGetValueAsDreamList(out var list))
+            return;
+
+        Span<float> rows = [1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f];
+        var i = 0;
+        foreach (var element in list.Enumerate()) {
+            if (i >= rows.Length)
+                break;
+            if (element.TryGetValueAsFloat(out var number))
+                rows[i] = number;
+            i++;
+        }
+
+        position.TransformX = new(rows[0], rows[1], rows[2]);
+        position.TransformY = new(rows[3], rows[4], rows[5]);
+        position.TransformOffset = new(rows[6], rows[7], rows[8]);
     }
 
     public void OutputControl(string message, string? control) {
