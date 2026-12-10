@@ -122,7 +122,7 @@ internal sealed partial class DreamViewOverlay {
         while (_heldDrawing.Count > 0) {
             var first = 0;
             for (var i = 0; i < _heldDrawing.Count; i++) {
-                if (HeldCoversOthers(_heldDrawing[i]))
+                if (HeldCoversOthers(i))
                     continue;
 
                 first = i;
@@ -150,17 +150,25 @@ internal sealed partial class DreamViewOverlay {
         }
     }
 
-    private bool HeldCoversOthers(HeldDraw draw) {
+    /// <summary>
+    /// Whether a box in <see cref="_heldDrawing"/> could cover some of another one there. Of two that overlap, such as a mech
+    /// and the seat in it, the later one does.
+    /// </summary>
+    private bool HeldCoversOthers(int index) {
+        var draw = _heldDrawing[index];
         var (bottom, top) = HeightOf(draw);
         var camera = CameraInModel(draw.Sprite);
         camera.Z += draw.Sprite.Lift3D * IconSize;
 
-        foreach (var other in _heldDrawing) {
+        for (var i = 0; i < _heldDrawing.Count; i++) {
+            var other = _heldDrawing[i];
             if (other.Box == draw.Box && other.Sprite.Lift3D.Equals(draw.Sprite.Lift3D))
                 continue;
 
             var (otherBottom, otherTop) = HeightOf(other);
-            if (Icon3DResource.Part.CanCover(draw.Box.Footprint, bottom, top, other.Box.Footprint, otherBottom, otherTop, camera))
+            if (!Icon3DResource.Part.CanCover(draw.Box.Footprint, bottom, top, other.Box.Footprint, otherBottom, otherTop, camera))
+                continue;
+            if (index > i || !Icon3DResource.Part.CanCover(other.Box.Footprint, otherBottom, otherTop, draw.Box.Footprint, bottom, top, camera))
                 return true;
         }
 

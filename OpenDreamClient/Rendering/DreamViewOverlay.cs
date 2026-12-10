@@ -262,6 +262,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         current.MainIcon = icon;
         current.Position = position + (icon.Appearance.TotalPixelOffset / (float)IconSize);
         current.Uid = uid;
+        current.RootUid = parentIcon?.RootUid ?? uid;
         current.ClickUid = uid;
         current.IsScreen = isScreen;
         current.TieBreaker = tieBreaker;
@@ -287,16 +288,21 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 current.ClickUid = (visFlags & VisFlags.InheritId) != 0 ? parentIcon.ClickUid : current.ClickUid;
                 current.MouseOpacity = (visFlags & VisFlags.InheritId) != 0 ? parentIcon.MouseOpacity : icon.Appearance.MouseOpacity;
 
-                if((visFlags & (VisFlags.InheritIcon | VisFlags.InheritIconState | VisFlags.InheritDir)) != 0) {
+                if ((visFlags & VisFlags.InheritDir) != 0)
+                    current.InheritedDir = parentIcon.InheritedDir ?? parentIcon.MainIcon!.Direction;
+
+                if((visFlags & (VisFlags.InheritIcon | VisFlags.InheritIconState)) != 0) {
                     var usedIcon = (visFlags & VisFlags.InheritIcon) != 0 ? parentIcon.MainIcon! : current.MainIcon;
                     var usedIconState = (visFlags & VisFlags.InheritIconState) != 0 ? parentIcon.MainIcon!.Appearance!.IconState : current.MainIcon.Appearance.IconState;
-                    var usedDir = (visFlags & VisFlags.InheritDir) != 0 ? parentIcon.MainIcon!.Appearance!.Direction : current.MainIcon.Appearance.Direction;
+                    var usedDir = current.InheritedDir ?? current.MainIcon.Appearance.Direction;
 
                     current.TextureOverride = usedIcon.DMI?.GetState(usedIconState)?.GetFrames(usedDir).ElementAtOrDefault(usedIcon.GetAnimationFrame(usedIconState, usedDir));
                 }
             } else {
                 current.ClickUid = parentIcon.ClickUid;
                 current.MouseOpacity = parentIcon.MouseOpacity;
+                if (icon.Direction == parentIcon.MainIcon?.Direction) // Overlays turn along, unless they have their own dir
+                    current.InheritedDir = parentIcon.InheritedDir;
             }
 
             if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetColor) != 0 || keepTogether) { //RESET_COLOR
@@ -363,6 +369,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             renderTargetPlaceholder.MainIcon = current.MainIcon;
             renderTargetPlaceholder.Position = current.Position;
             renderTargetPlaceholder.Uid = current.Uid;
+            renderTargetPlaceholder.RootUid = current.RootUid;
             renderTargetPlaceholder.ClickUid = current.Uid;
             renderTargetPlaceholder.IsScreen = current.IsScreen;
             renderTargetPlaceholder.TieBreaker = current.TieBreaker;
@@ -399,7 +406,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if(underContents is not null) {
             foreach(var visContentEntity in underContents) {
                 var sprite = _spriteQuery.GetComponent(visContentEntity);
-                ProcessIconComponents(sprite.Icon, position, visContentEntity, false, true, ref tieBreaker, result, seeVis, current, keepTogether);
+                ProcessIconComponents(sprite.Icon, current.Position, visContentEntity, false, true, ref tieBreaker, result, seeVis, current, keepTogether);
             }
         }
 
@@ -468,7 +475,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if(overContents is not null) {
             foreach(var visContentEntity in overContents) {
                 var sprite = _spriteQuery.GetComponent(visContentEntity);
-                ProcessIconComponents(sprite.Icon, position, visContentEntity, false, true, ref tieBreaker, result, seeVis, current, keepTogether);
+                ProcessIconComponents(sprite.Icon, current.Position, visContentEntity, false, true, ref tieBreaker, result, seeVis, current, keepTogether);
             }
         }
 
@@ -478,6 +485,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             maptext.MainIcon = icon;
             maptext.Position = current.Position;
             maptext.Uid = current.Uid;
+            maptext.RootUid = current.RootUid;
             maptext.ClickUid = current.Uid;
             maptext.IsScreen = current.IsScreen;
             tieBreaker++;

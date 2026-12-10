@@ -1721,6 +1721,7 @@ internal sealed partial class DreamViewOverlay {
         rails.Plane = bed.Plane;
         rails.Layer = bed.Layer;
         rails.Uid = bed.Uid;
+        rails.RootUid = bed.RootUid;
         rails.ClickUid = bed.ClickUid;
         rails.TieBreaker = bed.TieBreaker;
         rails.ColorToApply = bed.ColorToApply;

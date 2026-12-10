@@ -100,7 +100,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
             var dmi = flick?.Icon ?? DMI;
             var iconState = flick?.IconState ?? _iconState;
-            var direction = _direction;
+            var direction = iconMetaData.InheritedDir ?? _direction;
             var heading = iconMetaData.Heading3D;
             if (heading != 0) {
                 // Seen from another side in the 3D view: show the dir and smoothing junction that side would show

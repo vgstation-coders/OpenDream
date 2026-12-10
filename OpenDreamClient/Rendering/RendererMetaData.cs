@@ -11,6 +11,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public int Plane; //true plane value may be different from appearance plane value, due to special flags
     public float Layer; //ditto for layer
     public EntityUid Uid;
+    public EntityUid RootUid; //the UID of the object this is shown on (ie, for vis_contents)
     public EntityUid ClickUid; //the UID of the object clicks on this should be passed to (ie, for overlays)
     public bool IsScreen;
     public int TieBreaker; //Used for biasing render order (ie, for overlays)
@@ -27,6 +28,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public AppearanceFlags AppearanceFlags;
     public BlendMode BlendMode;
     public MouseOpacity MouseOpacity;
+    public AtomDirection? InheritedDir; //shown instead of its own dir (VIS_INHERIT_DIR)
     public Texture? TextureOverride;
     public string? Maptext;
     public Vector2i? MaptextSize;
@@ -237,6 +239,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Plane = 0;
         Layer = 0;
         Uid = EntityUid.Invalid;
+        RootUid = EntityUid.Invalid;
         ClickUid = EntityUid.Invalid;
         IsScreen = false;
         TieBreaker = 0;
@@ -253,6 +256,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         AppearanceFlags = AppearanceFlags.None;
         BlendMode = BlendMode.Default;
         MouseOpacity = MouseOpacity.Transparent;
+        InheritedDir = null;
         TextureOverride = null;
         Maptext = null;
         MaptextSize = null;
@@ -366,15 +370,15 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         }
 
         //Finally, tie-breaker - in BYOND, this is order of creation of the sprites
-        //for us, we use EntityUID, with a tie-breaker (for underlays/overlays)
-        val = Uid.CompareTo(other.Uid);
+        //for us, we use EntityUID, with a tie-breaker (for underlays/overlays and vis_contents)
+        val = RootUid.CompareTo(other.RootUid);
         if (val != 0) {
             return val;
         }
 
         //FLOAT_LAYER must be sorted local to the thing they're floating on, and since all overlays/underlays share their parent's UID, we
         //can do that here.
-        if (MainIcon?.Appearance?.Layer < -1 && other.MainIcon?.Appearance?.Layer < -1) { //if these are FLOAT_LAYER, sort amongst them
+        if (Uid == other.Uid && MainIcon?.Appearance?.Layer < -1 && other.MainIcon?.Appearance?.Layer < -1) { //if these are FLOAT_LAYER, sort amongst them
             val = MainIcon.Appearance.Layer.CompareTo(other.MainIcon.Appearance.Layer);
             if (val != 0) {
                 return val;
