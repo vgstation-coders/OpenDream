@@ -72,6 +72,8 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private const float FogLight = 0.3f, DarkLight = 0.08f;
 
+    private static readonly float LinearDarkLight = Color.FromSrgb(Gray(DarkLight)).R;
+
     /// <summary>
     /// How many tiles into the fog it goes on getting darker
     /// </summary>
@@ -80,7 +82,7 @@ internal sealed partial class DreamViewOverlay {
     /// <summary>
     /// How bright fog is at each distance into it, from next to what the player sees. As it shows on the screen.
     /// </summary>
-    private static readonly float[] FogBrightness = [0.13f, 0.11f, 0.095f, 0.085f];
+    private static readonly float[] FogBrightness = [0.109f, 0.087f, 0.07f, 0.059f];
 
     private static readonly Color FogTint = new(0.94f, 0.96f, 1.12f);
 
@@ -89,7 +91,7 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private static readonly Color LitFog = new(FogTint.R * FogBrightness[0], FogTint.G * FogBrightness[0], FogTint.B * FogBrightness[0]);
 
-    private static readonly Color DarkFloor = new(0.03f, 0.03f, 0.031f);
+    private static readonly Color DarkFloor = new(0.011f, 0.011f, 0.0115f);
 
     /// <summary>
     /// How many tiles the fog's pattern repeats over, and how fast it drifts, in repeats a second
@@ -779,17 +781,16 @@ internal sealed partial class DreamViewOverlay {
     /// The color to draw something in for it to look like this once it's lit
     /// </summary>
     private Color Unlit(Color shown, Color light) {
-        // Planes are blended in linear color, where a little light goes a long way
-        var linear = Color.FromSrgb(light);
-        var lit = Color.ToSrgb(new Color(
-            Math.Min(1, linear.R + _visionLight3D.R),
-            Math.Min(1, linear.G + _visionLight3D.G),
-            Math.Min(1, linear.B + _visionLight3D.B)));
+        // Planes are lit and blended in linear color
+        var linear = Color.FromSrgb(shown);
+        var linearLight = Color.FromSrgb(light);
 
-        return new Color(
-            Math.Min(1, shown.R / Math.Max(DarkLight, lit.R)),
-            Math.Min(1, shown.G / Math.Max(DarkLight, lit.G)),
-            Math.Min(1, shown.B / Math.Max(DarkLight, lit.B)));
+        return Color.ToSrgb(new Color(
+            Divide(linear.R, linearLight.R + _visionLight3D.R),
+            Divide(linear.G, linearLight.G + _visionLight3D.G),
+            Divide(linear.B, linearLight.B + _visionLight3D.B)));
+
+        static float Divide(float value, float by) => Math.Min(1, value / Math.Clamp(by, LinearDarkLight, 1));
     }
 
     /// <summary>
