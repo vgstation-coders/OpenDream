@@ -135,7 +135,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     }
 
     /// <summary>
-    /// Starts a replay with the appearances that existed when it was recorded, like <see cref="SetAllAppearances"/>
+    /// Starts a replay with the appearances that existed when it was recorded, like <see cref="SetAllAppearances(Dictionary{uint, ImmutableAppearance})"/>
     /// </summary>
     public void SetAllAppearances(IEnumerable<NewAppearancesEvent> events) {
         Dictionary<uint, ImmutableAppearance> appearances = new();

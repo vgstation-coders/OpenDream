@@ -100,11 +100,17 @@ public sealed partial class DreamReplayManager {
         if (Active)
             return;
 
-        var stream = await _fileDialogManager.OpenFile(new FileDialogFilters(new FileDialogFilters.Group("zip")), FileAccess.Read);
-        if (stream == null)
-            return;
+        // Nothing awaits this, so an exception here would take the client down
+        try {
+            var stream = await _fileDialogManager.OpenFile(new FileDialogFilters(new FileDialogFilters.Group("zip")), FileAccess.Read);
+            if (stream == null)
+                return;
 
-        LoadReplay(stream);
+            LoadReplay(stream);
+        } catch (Exception e) {
+            _sawmill.Error($"Failed to open a replay: {e}");
+            _uiManager.Popup($"Failed to open the replay: {e.Message}", "Replay");
+        }
     }
 
     /// <summary>

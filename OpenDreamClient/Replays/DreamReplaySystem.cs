@@ -57,7 +57,6 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
     [Dependency] private IConfigurationManager _cfg = default!;
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private SharedTransformSystem _transform = default!;
-    [Dependency] private SharedMapSystem _mapSystem = default!;
     [Dependency] private ClientAppearanceSystem _appearanceSystem = default!;
     [Dependency] private ClientScreenOverlaySystem _screenSystem = default!;
     [Dependency] private ClientImagesSystem _imagesSystem = default!;
@@ -374,6 +373,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
     /// Whether the followed player is in the round at this point of the replay
     /// </summary>
     public bool FollowedPlayerPresent { get; private set; }
+
     public EntityUid? FollowedEntity => _followedEntity;
 
     /// <summary>
@@ -617,7 +617,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
     #region Chat
 
     private void RebuildChat(int index) {
-        if (_interfaceManager.DefaultOutput is not ControlOutput output)
+        if (_interfaceManager.DefaultOutput is not { } output)
             return;
 
         output.Clear();
@@ -638,7 +638,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
     }
 
     private void ShowOutputs(int index) {
-        var output = _interfaceManager.DefaultOutput as ControlOutput;
+        var output = _interfaceManager.DefaultOutput;
         var followNewLines = output?.IsScrolledToEnd ?? false; // Unless the chat was scrolled up to read something
 
         var shownAny = false;
@@ -777,7 +777,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
                 _transform.SetWorldPosition(camera, coords.Position);
             }
 
-            var tile = (Vector2i)coords.Position.Floored();
+            var tile = coords.Position.Floored();
             if (tile != _cameraTile) {
                 _cameraTile = tile;
                 _dirtyTileVisibility = true;

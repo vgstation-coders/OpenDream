@@ -26,7 +26,7 @@ namespace OpenDreamRuntime.Replays;
 /// used into the replay when it stops, so it plays without the server.
 /// </summary>
 /// <remarks>Not BYOND behaviour. See <see cref="OpenDreamCVars.ReplayRecordRounds"/>.</remarks>
-public sealed class DreamReplayRecorder {
+public sealed partial class DreamReplayRecorder {
     [Dependency] private IReplayRecordingManager _replay = default!;
     [Dependency] private IConfigurationManager _cfg = default!;
     [Dependency] private IResourceManager _resourceManager = default!;
@@ -45,6 +45,7 @@ public sealed class DreamReplayRecorder {
     /// The resources the current recording used. Appearances can be registered on the PVS thread, hence the lock.
     /// </summary>
     private readonly HashSet<int> _resources = new();
+
     private readonly Lock _resourcesLock = new();
 
     // Output and sounds sent since the last flush. One sent to several players is kept once, with all of them.
@@ -113,7 +114,8 @@ public sealed class DreamReplayRecorder {
             return;
 
         var data = msg.SoundData;
-        var key = new SoundKey(msg.ResourceId, (byte?)msg.Format, data.Channel, data.Volume, data.Offset, data.Length, data.Repeat, data.File, msg.Position);
+        var key = new SoundKey(msg.ResourceId, (byte?)msg.Format, data.Channel, data.Volume, data.Offset, data.Length, data.Repeat, data.File,
+            msg.Position is { } soundPosition ? new SoundPositionKey(soundPosition) : null);
         if (!_pendingSounds.TryGetValue(key, out var index)) {
             index = _pending.Count;
             _pending.Add((new ReplaySoundMessage {
@@ -309,7 +311,8 @@ public sealed class DreamReplayRecorder {
         if (!_dreamManager.Initialized)
             return string.Empty;
 
-        _dreamManager.WorldInstance.GetVariable("name").TryGetValueAsString(out var name);
+        using var nameValue = _dreamManager.WorldInstance.GetVariable("name");
+        nameValue.TryGetValueAsString(out var name);
         return name ?? string.Empty;
     }
 
@@ -396,5 +399,11 @@ public sealed class DreamReplayRecorder {
     // A 3D sound's position is usually relative to the player, so players who heard it from different places get a
     // message each
     private readonly record struct SoundKey(int? ResourceId, byte? Format, ushort Channel, ushort Volume, float Offset,
-        float Length, byte Repeat, string File, SoundPosition? Position);
+        float Length, byte Repeat, string File, SoundPositionKey? Position);
+
+    private readonly record struct SoundPositionKey(Vector3 Offset, float Falloff, NetEntity? AtomEntity,
+        (int X, int Y, int Z)? AtomTurf, Vector3 TransformX, Vector3 TransformY, Vector3 TransformOffset) {
+        public SoundPositionKey(SoundPosition position) : this(position.Offset, position.Falloff, position.AtomEntity,
+            position.AtomTurf, position.TransformX, position.TransformY, position.TransformOffset) { }
+    }
 }
