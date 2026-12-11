@@ -54,7 +54,10 @@ public abstract class InterfaceControl : InterfaceElement {
                 panel.PanelOverride = styleBox;
                 break;
             case LineEdit lineEdit:
-                lineEdit.StyleBoxOverride = styleBox;
+                // A flat box would put the text and the caret on its very edge, where the caret can't be seen
+                lineEdit.StyleBoxOverride = (styleBox != null)
+                    ? DreamStylesheet.MakeLineEditStyleBox(ControlDescriptor.BackgroundColor.Value)
+                    : null;
                 break;
             case Button button:
                 button.StyleBoxOverride = styleBox;
@@ -68,6 +71,21 @@ public abstract class InterfaceControl : InterfaceElement {
         switch (UIElement) {
             case Button button:
                 button.Label.FontColorOverride = textColor;
+                break;
+            case LineEdit lineEdit:
+                // The text and the caret, which stays black otherwise, in a color that shows on the background
+                var inputTextColor = textColor ?? (styleBox != null
+                    ? DreamStylesheet.ContrastingTextColor(ControlDescriptor.BackgroundColor.Value)
+                    : null);
+
+                if (inputTextColor is { } color) {
+                    lineEdit.Stylesheet = DreamStylesheet.Extend(DreamStylesheet.MakeThemedInputRule(color));
+                    lineEdit.AddStyleClass(DreamStylesheet.StyleClassThemedInput);
+                } else {
+                    lineEdit.Stylesheet = null;
+                    lineEdit.RemoveStyleClass(DreamStylesheet.StyleClassThemedInput);
+                }
+
                 break;
         }
 
