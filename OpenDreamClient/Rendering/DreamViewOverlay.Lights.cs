@@ -47,13 +47,13 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private const float LightMaxDepth = 32f;
 
-
     private bool _lightShadows;
 
     /// <summary>
     /// The game's lighting sprites were drawn last frame, so they'll want the lightmap this frame too
     /// </summary>
     private bool _lightmapSpritesSeen;
+
     private float _lightSoftness;
     private float _lightBounce;
 

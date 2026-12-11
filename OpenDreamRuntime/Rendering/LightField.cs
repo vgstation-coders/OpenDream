@@ -1,5 +1,4 @@
 using OpenDreamShared.Rendering;
-using Robust.Shared.Maths;
 
 namespace OpenDreamRuntime.Rendering;
 
@@ -60,7 +59,7 @@ public sealed class LightField {
     public float Bounce {
         get => _bounce;
         set {
-            if (value == _bounce)
+            if (value.Equals(_bounce))
                 return;
 
             _bounce = value;
@@ -133,24 +132,24 @@ public sealed class LightField {
         var chunk = ChunkIndex(ChunkOf(LightGrid.TileOf(position)));
 
         if (_lights.TryGetValue(id, out var light)) {
-            if (light.Position == position && light.Range == range && light.Color == color)
+            if (light.Position == position && light.Range.Equals(range) && light.Color == color)
                 return;
 
-            _lightVersions[light.Chunk]++;
-            if (light.Chunk != chunk)
-                _lightsIn[light.Chunk]!.Remove(id);
+            _lightVersions[light.InChunk]++;
+            if (light.InChunk != chunk)
+                _lightsIn[light.InChunk]!.Remove(id);
         } else {
-            light = new FieldLight { Chunk = -1 };
+            light = new FieldLight { InChunk = -1 };
             _lights.Add(id, light);
         }
 
-        if (light.Chunk != chunk)
+        if (light.InChunk != chunk)
             (_lightsIn[chunk] ??= new()).Add(id);
 
         light.Position = position;
         light.Range = range;
         light.Color = color;
-        light.Chunk = chunk;
+        light.InChunk = chunk;
         _lightVersions[chunk]++;
     }
 
@@ -158,8 +157,8 @@ public sealed class LightField {
         if (!_lights.Remove(id, out var light))
             return;
 
-        _lightsIn[light.Chunk]!.Remove(id);
-        _lightVersions[light.Chunk]++;
+        _lightsIn[light.InChunk]!.Remove(id);
+        _lightVersions[light.InChunk]++;
     }
 
     /// <summary>
@@ -284,6 +283,7 @@ public sealed class LightField {
     /// <summary>
     /// Adds the light a light shines on the tiles of the area a chunk's light is worked out in
     /// </summary>
+    /// <param name="light">The light</param>
     /// <param name="origin">The bottom-left tile of the area</param>
     private void AddDirectLight(FieldLight light, Vector2i origin) {
         var reach = LightGrid.TileReach(light.Range);
@@ -310,7 +310,7 @@ public sealed class LightField {
         var wallsStamp = SumAround(_wallVersions, ChunkOf(tile - new Vector2i(reach + 2, reach + 2)),
             ChunkOf(tile + new Vector2i(reach + 2, reach + 2)));
 
-        if (light.Depths != null && light.ShonePosition == light.Position && light.ShoneRange == light.Range &&
+        if (light.Depths != null && light.ShonePosition == light.Position && light.ShoneRange.Equals(light.Range) &&
             light.ShoneWalls == wallsStamp)
             return;
 
@@ -373,7 +373,7 @@ public sealed class LightField {
         public Vector2 Position;
         public float Range;
         public Vector3 Color;
-        public int Chunk;
+        public int InChunk; // Which chunk it's in
 
         // Where it shines, from Shine()
         public float[]? Depths;

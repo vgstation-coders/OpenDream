@@ -1,5 +1,4 @@
 using System.Linq;
-using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared;
 using OpenDreamShared.Dream;

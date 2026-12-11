@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using JetBrains.Annotations;
 using Robust.Shared.Maths;
 
 namespace OpenDreamShared.Rendering;
@@ -278,7 +279,7 @@ public sealed class LightGrid {
     /// </summary>
     /// <param name="iconSize">How big the floor's icon is</param>
     /// <param name="pixelAt">A pixel of the icon from its top-left, or null if it has none there</param>
-    public static Vector3 FloorTint(Vector2i iconSize, Func<Vector2i, Color?> pixelAt) {
+    public static Vector3 FloorTint(Vector2i iconSize, [InstantHandle] Func<Vector2i, Color?> pixelAt) {
         var sum = Vector3.Zero;
         for (var y = 2; y < iconSize.Y; y += 4) {
             for (var x = 2; x < iconSize.X; x += 4) {
