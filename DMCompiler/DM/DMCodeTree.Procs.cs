@@ -36,21 +36,11 @@ internal partial class DMCodeTree {
             if (procDef.IsOverride) {
                 var procs = dmObject.GetProcs(procDef.Name);
                 if (procs != null) {
-                      var parent = compiler.DMObjectTree.AllProcs[procs[0]];
-                      if (parent.Attributes.HasFlag(ProcAttributes.DisableWaitfor))
-                          proc.Attributes |= ProcAttributes.DisableWaitfor;
-                      if (parent.IsVerb) {
-                          proc.IsVerb = true;
-                          proc.VerbSrc = parent.VerbSrc;
-                          proc.VerbRange = parent.VerbRange;
-                          proc.VerbName = parent.VerbName;
-                          proc.VerbCategory = parent.VerbCategory;
-                          proc.VerbDesc = parent.VerbDesc;
-                      }
-
-                      if (parent.IsFinal)
-                          compiler.Emit(WarningCode.FinalOverride, procDef.Location,
-                              $"Proc \"{procDef.Name}()\" is final and cannot be overridden. Final declaration: {parent.Location}");
+                    InheritFromOverriddenProc(compiler, proc, compiler.DMObjectTree.AllProcs[procs[0]]);
+                } else {
+                    // User code is defined before DMStandard, so the proc this overrides may not exist yet,
+                    // as with /client/Northwest(). DefineEverything() comes back to it.
+                    codeTree._earlyOverrides.Add((dmObject, proc));
                 }
             }
 
@@ -78,6 +68,26 @@ internal partial class DMCodeTree {
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Gives an override what it inherits from the proc it overrides: verb settings and waitfor
+        /// </summary>
+        public static void InheritFromOverriddenProc(DMCompiler compiler, DMProc proc, DMProc parent) {
+            if (parent.Attributes.HasFlag(ProcAttributes.DisableWaitfor))
+                proc.Attributes |= ProcAttributes.DisableWaitfor;
+            if (parent.IsVerb) {
+                proc.IsVerb = true;
+                proc.VerbSrc = parent.VerbSrc;
+                proc.VerbRange = parent.VerbRange;
+                proc.VerbName = parent.VerbName;
+                proc.VerbCategory = parent.VerbCategory;
+                proc.VerbDesc = parent.VerbDesc;
+            }
+
+            if (parent.IsFinal)
+                compiler.Emit(WarningCode.FinalOverride, proc.Location,
+                    $"Proc \"{proc.Name}()\" is final and cannot be overridden. Final declaration: {parent.Location}");
         }
 
         // TODO: Remove this entirely

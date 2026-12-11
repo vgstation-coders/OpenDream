@@ -191,12 +191,16 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         if (heading == 0 || parts.Length != 1)
             return fullCommand;
 
-        // Verbs named for a direction: .north, .southeast, northface
+        // Verbs named for a direction: .north, northface
         var prefix = verb.StartsWith('.') ? 1 : 0;
         foreach (var (name, direction) in DirectionNames) {
             if (verb.Length < prefix + name.Length ||
                 string.Compare(verb, prefix, name, 0, name.Length, StringComparison.OrdinalIgnoreCase) != 0)
                 continue;
+
+            // Not the diagonals: SS13 games use .northwest and the like as hotkeys (drop, throw, swap hands, use)
+            if (direction is AtomDirection.Northeast or AtomDirection.Northwest or AtomDirection.Southeast or AtomDirection.Southwest)
+                return fullCommand;
 
             var turnedDirection = View3DTurn.TurnDirection(direction, heading);
             var turnedName = DirectionNames.First(entry => entry.Direction == turnedDirection).Name;
