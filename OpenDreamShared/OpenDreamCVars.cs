@@ -275,8 +275,9 @@ public abstract class OpenDreamCVars {
     /// <summary>
     /// Verbs the 3D view turns with its camera, so a key moves the player the way it points on screen, separated by
     /// commas. Their first argument is a BYOND dir, and the second, if they have one, whether the key is pressed (not 0)
-    /// or released (0). vgstation13 moves with MoveKey. The .north to .southwest verbs, and others named for a direction
-    /// (northface), are turned without being listed.
+    /// or released (0). vgstation13 moves with MoveKey. The .north, .south, .east and .west verbs, and others named for
+    /// one of those directions (northface), are turned without being listed. Diagonals aren't: SS13 games make
+    /// .northwest and the like hotkeys.
     /// </summary>
     public static readonly CVarDef<string> View3DTurnVerbs =
         CVarDef.Create("opendream.view3d_turn_verbs", "MoveKey", CVar.CLIENTONLY | CVar.ARCHIVE);

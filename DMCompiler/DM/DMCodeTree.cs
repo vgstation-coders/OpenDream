@@ -79,6 +79,7 @@ internal partial class DMCodeTree {
     private readonly HashSet<INode> _waitingNodes = new();
     private readonly Dictionary<DreamPath, DreamPath> _parentTypes = new();
     private readonly Dictionary<DreamPath, ProcNode> _newProcs = new();
+    private readonly List<(DMObject Owner, DMProc Proc)> _earlyOverrides = new();
     private ObjectNode _root;
     private ObjectNode? _dmStandardRoot;
     private int _currentPass;
@@ -124,6 +125,16 @@ internal partial class DMCodeTree {
         DMExpressionBuilder.ScopeOperatorEnabled = true;
         Pass(_root);
         Pass(_dmStandardRoot!);
+
+        // Overrides defined before the proc they override, now that it exists
+        foreach (var (owner, proc) in _earlyOverrides) {
+            var ownProcs = owner.GetProcs(proc.Name);
+            var parentId = ownProcs?[0] != proc.Id ? ownProcs?[0] : owner.Parent?.GetProcs(proc.Name)?[0];
+            if (parentId is { } id)
+                ProcNode.InheritFromOverriddenProc(_compiler, proc, _compiler.DMObjectTree.AllProcs[id]);
+        }
+
+        _earlyOverrides.Clear();
 
         // If there exists vars that didn't successfully compile, emit their errors
         foreach (var node in _waitingNodes) {
