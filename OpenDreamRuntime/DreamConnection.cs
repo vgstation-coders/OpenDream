@@ -5,6 +5,7 @@ using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Procs.Native;
 using OpenDreamRuntime.Rendering;
+using OpenDreamRuntime.Replays;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Network.Messages;
@@ -22,6 +23,7 @@ public sealed partial class DreamConnection {
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private ISharedPlayerManager _playerManager = default!;
+    [Dependency] private DreamReplayRecorder _replayRecorder = default!;
 
     private readonly ServerScreenOverlaySystem? _screenOverlaySystem;
     private readonly ServerClientImagesSystem? _clientImagesSystem;
@@ -99,6 +101,9 @@ public sealed partial class DreamConnection {
 
     public void HandleConnection(ICommonSession session) {
         Session = session;
+
+        // A replay viewer following this player starts their screen and images over
+        _replayRecorder.RecordClientReset(session);
 
         Client = new DreamObjectClient(_objectTree.Client.ObjectDefinition, this, _screenOverlaySystem, _clientImagesSystem);
         Client.InitSpawn(new());
@@ -184,14 +189,22 @@ public sealed partial class DreamConnection {
     }
 
     public void SendClientInfoUpdate() {
-        MsgUpdateClientInfo msg = new() {
+        var msg = MakeClientInfo();
+
+        _replayRecorder.RecordClientInfo(Session, msg);
+        Session?.Channel.SendMessage(msg);
+    }
+
+    /// <summary>
+    /// The client info that <see cref="SendClientInfoUpdate"/> sends
+    /// </summary>
+    public MsgUpdateClientInfo MakeClientInfo() {
+        return new() {
             IconSize = _dreamManager.WorldInstance.IconSize,
             View = Client!.View,
             ShowPopupMenus = Client!.ShowPopupMenus,
             CursorResource = Client!.CursorIcon?.Id ?? 0
         };
-
-        Session?.Channel.SendMessage(msg);
     }
 
     public void SetOutputStatPanel(string name) {
@@ -300,6 +313,7 @@ public sealed partial class DreamConnection {
 
             msg.SoundData.File = resourcePath ?? string.Empty;
 
+            _replayRecorder.RecordSound(Session, msg);
             Session?.Channel.SendMessage(msg);
             return;
         }
@@ -386,6 +400,7 @@ public sealed partial class DreamConnection {
             Control = control
         };
 
+        _replayRecorder.RecordOutput(Session, message, control);
         Session?.Channel.SendMessage(msg);
     }
 

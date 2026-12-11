@@ -1,0 +1,61 @@
+macro "macro"
+
+menu "menu"
+	elem
+		name = "Menu"
+		command = ""
+	elem
+		name = "Screenshot"
+		command = ".screenshot"
+		category = "Menu"
+	elem
+		name = "Quit"
+		command = ".quit"
+		category = "Menu"
+
+window "mapwindow"
+	elem "mapwindow"
+		type = MAIN
+		pos = 0,0
+		size = 640x480
+		is-pane = true
+	elem "map"
+		type = MAP
+		pos = 0,0
+		size = 640x480
+		anchor1 = 0,0
+		anchor2 = 100,100
+		is-default = true
+
+window "outputwindow"
+	elem "outputwindow"
+		type = MAIN
+		pos = 0,0
+		size = 640x480
+		is-pane = true
+	elem "output"
+		type = OUTPUT
+		pos = 0,0
+		size = 640x480
+		anchor1 = 0,0
+		anchor2 = 100,100
+		is-default = true
+
+window "mainwindow"
+	elem "mainwindow"
+		type = MAIN
+		size = 1280x720
+		is-default = true
+		title = "OpenDream replay"
+		menu = "menu"
+		macro = "macro"
+	elem "split"
+		type = CHILD
+		pos = 0,0
+		size = 1280x664
+		anchor1 = 0,0
+		anchor2 = 100,100
+		left = "mapwindow"
+		right = "outputwindow"
+		is-vert = true
+		splitter = 65

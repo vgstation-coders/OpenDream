@@ -15,6 +15,7 @@ public sealed partial class MainMenuControl : Control {
     public LineEdit AddressBox => AddressBoxProtected;
     public Button ConnectButton => ConnectButtonProtected;
     public Button QuitButton => QuitButtonProtected;
+    public Button ReplayButton => ReplayButtonProtected;
 
     public MainMenuControl(IResourceCache resCache, IConfigurationManager configMan) {
         RobustXamlLoader.Load(this);

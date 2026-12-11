@@ -25,6 +25,7 @@ public sealed partial class DreamUserInterfaceStateManager {
                     break;
 
                 case ClientRunLevel.Initialize when args.OldLevel < ClientRunLevel.Connected:
+                case ClientRunLevel.Initialize when args.OldLevel == ClientRunLevel.SinglePlayerGame: // A replay stopped
                     _stateManager.RequestStateChange<MainMenuState>();
                     break;
 

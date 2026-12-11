@@ -41,6 +41,12 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public void LoadInterfaceFromSource(string source) {
     }
 
+    public void ClearInterface() {
+    }
+
+    public void SetClientInfo(int iconSize, ViewRange view, bool showPopupMenus, int cursorResource) {
+    }
+
     public void WinSet(string? controlId, string winsetParams) {
     }
 

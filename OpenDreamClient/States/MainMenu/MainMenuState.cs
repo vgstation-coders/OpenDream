@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using OpenDreamClient.Replays;
 using Robust.Client;
 using Robust.Client.ResourceManagement;
 using Robust.Client.State;
@@ -19,6 +20,7 @@ public sealed partial class MainMenuState : State {
     [Dependency] private IResourceCache _resourceCache = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private IGameController _controllerProxy = default!;
+    [Dependency] private DreamReplayManager _replayManager = default!;
 
     private MainMenuControl _mainMenuControl = default!;
     private bool _isConnecting;
@@ -31,6 +33,7 @@ public sealed partial class MainMenuState : State {
         _userInterfaceManager.StateRoot.AddChild(_mainMenuControl);
 
         _mainMenuControl.QuitButton.OnPressed += QuitButtonPressed;
+        _mainMenuControl.ReplayButton.OnPressed += _ => _replayManager.OpenReplayDialog();
         _mainMenuControl.ConnectButton.OnPressed += ConnectButtonPressed;
         _mainMenuControl.AddressBox.OnTextEntered += AddressBoxEntered;
         _mainMenuControl.UserNameBox.OnTextChanged += UsernameBoxChanged;

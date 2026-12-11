@@ -3,6 +3,7 @@ using OpenDreamClient.Audio;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Rendering;
 using OpenDreamClient.Rendering.Particles;
+using OpenDreamClient.Replays;
 using OpenDreamClient.Resources;
 using OpenDreamClient.States;
 using OpenDreamShared;
@@ -26,6 +27,7 @@ public sealed partial class EntryPoint : GameClient {
     [Dependency] private IClientNetManager _netManager = default!;
     [Dependency] private ParticlesManager _particleManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
+    [Dependency] private DreamReplayManager _replayManager = default!;
     [Dependency] private IDreamSoundEngine _soundEngine = default!;
 
     private readonly StateApplyTiming _stateApplyTiming = new();
@@ -75,6 +77,8 @@ public sealed partial class EntryPoint : GameClient {
         _configurationManager.OverrideDefault(CVars.ResAutoScaleEnabled, false); // Fixes weird scaling when sizing windows too small
         // Robust's rich presence advertises SS14, and it logs connection errors whenever Discord's IPC is unresponsive
         _configurationManager.OverrideDefault(CVars.DiscordEnabled, false);
+        // RT's replay_load command needs a rooted replay folder, and throws "Path must be rooted" with the default "replays"
+        _configurationManager.OverrideDefault(CVars.ReplayDirectory, "/replays");
 
         IoCManager.Resolve<DreamUserInterfaceStateManager>().Initialize();
 
@@ -100,6 +104,7 @@ public sealed partial class EntryPoint : GameClient {
         _soundEngine.Initialize();
 
         _netManager.RegisterNetMessage<MsgAllAppearances>(RxAllAppearances);
+        _replayManager.Initialize();
 
         if (_configurationManager.GetCVar(CVars.DisplayCompat))
             _dreamInterface.OpenAlert(
@@ -113,6 +118,7 @@ public sealed partial class EntryPoint : GameClient {
             case ModUpdateLevel.FramePostEngine:
                 _dreamInterface.FrameUpdate(frameEventArgs);
                 _particleManager.FrameUpdate(frameEventArgs); //TODO remove when particles RT PR is merged
+                _replayManager.FrameUpdate();
                 _soundEngine.FrameUpdate();
                 break;
             case ModUpdateLevel.InputPostEngine:

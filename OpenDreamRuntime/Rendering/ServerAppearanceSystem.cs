@@ -7,6 +7,7 @@ using Robust.Shared.Player;
 using System.Diagnostics;
 using System.Threading;
 using OpenDreamRuntime.Objects.Types;
+using OpenDreamRuntime.Replays;
 using Robust.Shared.Map;
 using Robust.Shared.Serialization;
 using SharedAppearanceSystem = OpenDreamShared.Rendering.SharedAppearanceSystem;
@@ -51,6 +52,7 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     [Dependency] private AtomManager _atomManager = default!;
     [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IRobustSerializer _serializer = default!;
+    [Dependency] private DreamReplayRecorder _replayRecorder = default!;
 
     public override void Initialize() {
         UpdatesOutsidePrediction = true;
@@ -96,9 +98,7 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     public void SendQueuedAppearances() {
         lock (_lock) {
             if (_appearanceSendQueue.Count > 0) {
-                using var compressed = MsgAllAppearances.CompressAppearances(_appearanceSendQueue, _appearanceSendQueue.Count, _serializer);
-
-                RaiseNetworkEvent(new NewAppearancesEvent(compressed.ToArray()));
+                RaiseNetworkEvent(MakeNewAppearancesEvent(_appearanceSendQueue, _appearanceSendQueue.Count));
                 _appearanceSendQueue.Clear();
             }
 
@@ -133,18 +133,36 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
 
         if (e.NewStatus == SessionStatus.InGame) {
             //todo this is probably stupid slow
-            lock (_lock) {
-                Dictionary<uint, ImmutableAppearance> sendData = new(_appearanceLookup.Count);
+            var sendData = GetAllAppearances();
 
-                foreach(ProxyWeakRef proxyWeakRef in _appearanceLookup){
-                    if(proxyWeakRef.TryGetTarget(out var immutable))
-                        sendData.Add(immutable.MustGetId(), immutable);
-                }
-
-                Logger.GetSawmill("appearance").Debug($"Sending {sendData.Count} appearances to new player {e.Session.Name}");
-                e.Session.Channel.SendMessage(new MsgAllAppearances(sendData));
-            }
+            Logger.GetSawmill("appearance").Debug($"Sending {sendData.Count} appearances to new player {e.Session.Name}");
+            e.Session.Channel.SendMessage(new MsgAllAppearances(sendData));
         }
+    }
+
+    /// <summary>
+    /// Every appearance that currently exists, by ID
+    /// </summary>
+    public Dictionary<uint, ImmutableAppearance> GetAllAppearances() {
+        lock (_lock) {
+            Dictionary<uint, ImmutableAppearance> appearances = new(_appearanceLookup.Count);
+
+            foreach(ProxyWeakRef proxyWeakRef in _appearanceLookup){
+                if(proxyWeakRef.TryGetTarget(out var immutable))
+                    appearances.Add(immutable.MustGetId(), immutable);
+            }
+
+            return appearances;
+        }
+    }
+
+    /// <summary>
+    /// The event that sends clients these appearances
+    /// </summary>
+    public NewAppearancesEvent MakeNewAppearancesEvent(IEnumerable<ImmutableAppearance> appearances, int count) {
+        using var compressed = MsgAllAppearances.CompressAppearances(appearances, count, _serializer);
+
+        return new NewAppearancesEvent(compressed.ToArray());
     }
 
     private void RegisterAppearance(ImmutableAppearance immutableAppearance) {
@@ -154,6 +172,7 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         _appearanceLookup.Add(proxyWeakRef);
         _idToAppearance.Add(immutableAppearance.MustGetId(), proxyWeakRef);
         _appearanceSendQueue.Add(immutableAppearance);
+        _replayRecorder.AddAppearanceResources(immutableAppearance);
     }
 
     public ImmutableAppearance AddAppearance(MutableAppearance appearance, bool registerAppearance = true) {
@@ -265,6 +284,7 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
         var mapCoords = new MapCoordinates(position.X, position.Y, new(position.Z));
         var clientRef = _dreamManager.GetClientReference(atom);
         var flickEvent = new FlickEvent(clientRef, iconId, iconState);
+        _replayRecorder.AddResource(iconId);
 
         RaiseNetworkEvent(flickEvent, Filter.Pvs(mapCoords));
     }
