@@ -248,7 +248,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
         };
 
         _dreamResourceManager.LoadResourceAsync<ResourceSound>(resourceId,
-            resource => _soundEngine.PlaySound(data, (MsgSound.FormatType)format, resource));
+            resource => _soundEngine.PlaySound(data, sound.Position?.ToSoundPosition(), (MsgSound.FormatType)format, resource));
     }
 
     private void OnBeforeSetTick() {

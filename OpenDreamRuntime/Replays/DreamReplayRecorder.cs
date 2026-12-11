@@ -113,7 +113,7 @@ public sealed class DreamReplayRecorder {
             return;
 
         var data = msg.SoundData;
-        var key = new SoundKey(msg.ResourceId, (byte?)msg.Format, data.Channel, data.Volume, data.Offset, data.Length, data.Repeat, data.File);
+        var key = new SoundKey(msg.ResourceId, (byte?)msg.Format, data.Channel, data.Volume, data.Offset, data.Length, data.Repeat, data.File, msg.Position);
         if (!_pendingSounds.TryGetValue(key, out var index)) {
             index = _pending.Count;
             _pending.Add((new ReplaySoundMessage {
@@ -124,7 +124,8 @@ public sealed class DreamReplayRecorder {
                 Offset = data.Offset,
                 Length = data.Length,
                 Repeat = data.Repeat,
-                File = data.File
+                File = data.File,
+                Position = msg.Position is { } position ? new ReplaySoundPosition(position) : null
             }, new()));
             _pendingSounds.Add(key, index);
 
@@ -392,6 +393,8 @@ public sealed class DreamReplayRecorder {
         _sawmill.Info($"Replay saved as {args.Path.Filename}, in {_cfg.GetCVar(CVars.ReplayDirectory)} in the server's data folder");
     }
 
+    // A 3D sound's position is usually relative to the player, so players who heard it from different places get a
+    // message each
     private readonly record struct SoundKey(int? ResourceId, byte? Format, ushort Channel, ushort Volume, float Offset,
-        float Length, byte Repeat, string File);
+        float Length, byte Repeat, string File, SoundPosition? Position);
 }

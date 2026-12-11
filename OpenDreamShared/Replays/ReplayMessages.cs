@@ -1,4 +1,6 @@
 using System;
+using System.Numerics;
+using OpenDreamShared.Network.Messages;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Network;
 using Robust.Shared.Serialization;
@@ -97,6 +99,52 @@ public sealed class ReplaySoundMessage : ReplayPlayerMessage {
     public float Length;
     public byte Repeat;
     public string File = string.Empty;
+
+    /// <summary>
+    /// Where a 3D sound comes from, or null for music and interface sounds
+    /// </summary>
+    public ReplaySoundPosition? Position;
+}
+
+/// <summary>
+/// <c>MsgSound</c>'s <see cref="SoundPosition"/>, in a form the replay can store
+/// </summary>
+[Serializable, NetSerializable]
+public sealed class ReplaySoundPosition {
+    public Vector3 Offset;
+    public float Falloff;
+    public NetEntity? AtomEntity;
+    public bool AtomIsTurf;
+    public int TurfX, TurfY, TurfZ;
+    public Vector3 TransformX, TransformY, TransformOffset;
+
+    public ReplaySoundPosition() { }
+
+    public ReplaySoundPosition(SoundPosition position) {
+        Offset = position.Offset;
+        Falloff = position.Falloff;
+        AtomEntity = position.AtomEntity;
+        if (position.AtomTurf is { } turf) {
+            AtomIsTurf = true;
+            (TurfX, TurfY, TurfZ) = turf;
+        }
+
+        TransformX = position.TransformX;
+        TransformY = position.TransformY;
+        TransformOffset = position.TransformOffset;
+    }
+
+    public SoundPosition ToSoundPosition() {
+        return new SoundPosition {
+            Offset = Offset,
+            Falloff = Falloff,
+            AtomEntity = AtomEntity,
+            AtomTurf = AtomIsTurf ? (TurfX, TurfY, TurfZ) : null,
+            TransformX = TransformX,
+            TransformY = TransformY,
+            TransformOffset = TransformOffset
+        };
+    }
 }
 
 /// <summary>

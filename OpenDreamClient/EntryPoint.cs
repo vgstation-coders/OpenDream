@@ -28,6 +28,7 @@ public sealed partial class EntryPoint : GameClient {
     [Dependency] private ParticlesManager _particleManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     [Dependency] private DreamReplayManager _replayManager = default!;
+    [Dependency] private IDreamSoundEngine _soundEngine = default!;
 
     private readonly StateApplyTiming _stateApplyTiming = new();
 
@@ -100,7 +101,7 @@ public sealed partial class EntryPoint : GameClient {
         uimanager.MainViewport.Visible = false;
 
         _dreamInterface.Initialize();
-        IoCManager.Resolve<IDreamSoundEngine>().Initialize();
+        _soundEngine.Initialize();
 
         _netManager.RegisterNetMessage<MsgAllAppearances>(RxAllAppearances);
         _replayManager.Initialize();
@@ -118,6 +119,7 @@ public sealed partial class EntryPoint : GameClient {
                 _dreamInterface.FrameUpdate(frameEventArgs);
                 _particleManager.FrameUpdate(frameEventArgs); //TODO remove when particles RT PR is merged
                 _replayManager.FrameUpdate();
+                _soundEngine.FrameUpdate();
                 break;
             case ModUpdateLevel.InputPostEngine:
                 _stateApplyTiming.FrameInputUpdate();
