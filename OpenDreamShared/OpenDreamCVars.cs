@@ -35,24 +35,27 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.pixel_shadows", false, CVar.CLIENTONLY);
 
     /// <summary>
-    /// Not BYOND behaviour: draw the lights DM code makes with opendream_light(), with soft shadows and light that bounces
-    /// off floors and walls, instead of the game's own lighting sprites (those with OPENDREAM_LIGHTMAP in their
-    /// appearance_flags). Does nothing in games without those. Switched with the ".lights on|off" client command.
+    /// Not BYOND behaviour: draw the lights DM code makes with opendream_light() with soft shadows, on the graphics card.
+    /// Otherwise each tile's light is drawn smoothed into the next, which looks like the light worked out per tile in BYOND
+    /// games and costs the graphics card next to nothing. Either way it's the light that opendream_lumcount() gives DM code.
+    /// Switched with the ".light-shadows on|off" client command.
     /// </summary>
-    public static readonly CVarDef<bool> Lights =
-        CVarDef.Create("opendream.lights", false, CVar.CLIENTONLY | CVar.ARCHIVE);
+    public static readonly CVarDef<bool> LightShadows =
+        CVarDef.Create("opendream.light_shadows", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
-    /// How big the lights of opendream.lights are, in tiles from their middle. Bigger lights have softer shadows.
+    /// How big the lights made with opendream_light() are, in tiles from their middle. Bigger lights have softer shadows.
+    /// Only moves light around within a tile, so it's left to each player.
     /// </summary>
     public static readonly CVarDef<float> LightSoftness =
         CVarDef.Create("opendream.light_softness", 0.3f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
-    /// How much light bounces off floors and walls with opendream.lights, from 0 to 1
+    /// How much of the light made with opendream_light() bounces off floors and walls, from 0 to 1. Set by the server, as it
+    /// changes how bright tiles are for DM code (opendream_lumcount()) too.
     /// </summary>
     public static readonly CVarDef<float> LightBounce =
-        CVarDef.Create("opendream.light_bounce", 0.6f, CVar.CLIENTONLY | CVar.ARCHIVE);
+        CVarDef.Create("opendream.light_bounce", 0.6f, CVar.SERVER | CVar.REPLICATED | CVar.ARCHIVE);
 
     /// <summary>
     /// Not BYOND behaviour: draw the map through a tilted perspective camera. Opaque atoms (walls, closed doors) become

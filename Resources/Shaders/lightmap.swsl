@@ -1,7 +1,7 @@
 preset raw;
 blend_mode none;
 
-// opendream.lights: makes the lightmap from all the light added up (TEXTURE). Floors show the light on them. Walls show the
+// opendream_light(): makes the lightmap from all the light added up (TEXTURE). Floors show the light on them. Walls show the
 // light on the floor along the sides the player can see, so light on the other side of a wall never shows.
 uniform highp vec2 tileSize; // In TEXTURE's coordinates
 

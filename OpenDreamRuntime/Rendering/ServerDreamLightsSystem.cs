@@ -6,7 +6,8 @@ using Robust.Server.GameObjects;
 namespace OpenDreamRuntime.Rendering;
 
 /// <summary>
-/// Keeps the lights DM code makes with opendream_light() on the entities they shine from
+/// Keeps the lights DM code makes with opendream_light() on the entities they shine from, and works out how bright they make
+/// each tile for DM code (opendream_lumcount())
 /// </summary>
 public sealed partial class ServerDreamLightsSystem : EntitySystem {
     [Dependency] private IDreamMapManager _mapManager = default!;
@@ -31,6 +32,12 @@ public sealed partial class ServerDreamLightsSystem : EntitySystem {
     public override void Initialize() {
         SubscribeLocalEvent<DreamLightsComponent, ComponentShutdown>(OnShutdown);
         SubscribeLocalEvent<DreamLightsComponent, MetaFlagRemoveAttemptEvent>(OnFlagRemoveAttempt);
+        InitializeField();
+    }
+
+    public override void Shutdown() {
+        base.Shutdown();
+        ShutdownField();
     }
 
     /// <summary>
@@ -67,6 +74,9 @@ public sealed partial class ServerDreamLightsSystem : EntitySystem {
             numbers.Add(number);
 
         UpdateComponent(entity, numbers);
+        if (_fields.Count > 0)
+            Place(number);
+
         return number;
     }
 
@@ -74,6 +84,7 @@ public sealed partial class ServerDreamLightsSystem : EntitySystem {
         if (!IsLight(number))
             return;
 
+        Unplace(number);
         TakeOff(number, _lights[number - 1].Holder);
         _lights[number - 1] = default;
         _freeNumbers.Push(number);
@@ -129,7 +140,11 @@ public sealed partial class ServerDreamLightsSystem : EntitySystem {
     }
 
     private void OnShutdown(Entity<DreamLightsComponent> ent, ref ComponentShutdown args) {
-        _lightsOn.Remove(ent);
+        if (_lightsOn.Remove(ent, out var numbers)) {
+            foreach (var number in numbers)
+                Unplace(number);
+        }
+
         if (_entityTurfs.Remove(ent, out var turf))
             _turfEntities.Remove(turf);
 

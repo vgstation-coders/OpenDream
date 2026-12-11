@@ -2,13 +2,13 @@ using System;
 using System.Linq;
 using System.Numerics;
 using NUnit.Framework;
-using OpenDreamClient.Rendering;
+using OpenDreamShared.Rendering;
 using Robust.Shared.Maths;
 
 namespace Content.Tests;
 
 /// <summary>
-/// How far light gets and where it bounces to, for opendream.lights
+/// How far light gets and where it bounces to, for the lights made with opendream_light()
 /// </summary>
 [TestFixture]
 public sealed class LightGridTests {

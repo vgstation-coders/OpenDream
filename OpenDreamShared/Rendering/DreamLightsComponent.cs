@@ -9,8 +9,8 @@ using Robust.Shared.ViewVariables;
 namespace OpenDreamShared.Rendering;
 
 /// <summary>
-/// The lights shining from a movable, or from the turf this entity stands in for, which clients draw themselves
-/// (opendream.lights). Set by DM code with opendream_light().
+/// The lights shining from a movable, or from the turf this entity stands in for, which clients draw themselves.
+/// Set by DM code with opendream_light().
 /// </summary>
 [RegisterComponent, NetworkedComponent, AutoGenerateComponentState]
 public sealed partial class DreamLightsComponent : Component {

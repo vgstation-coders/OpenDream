@@ -1865,7 +1865,7 @@ internal static class DreamProcNativeRoot {
     }
 
     /// <summary>
-    /// Not a BYOND proc: makes a light that clients draw themselves (opendream.lights), or changes the light with a number
+    /// Not a BYOND proc: makes a light that clients draw themselves, or changes the light with a number
     /// this has returned. Without a holder, a range or any power, the light is removed and this returns null.
     /// </summary>
     [DreamProc("opendream_light")]
@@ -1903,6 +1903,29 @@ internal static class DreamProcNativeRoot {
             new Vector2(pixelX, pixelY) / bundle.DreamManager.WorldInstance.IconSize));
 
         return number == 0 ? DreamValue.Null : new DreamValue(number);
+    }
+
+    /// <summary>
+    /// Not a BYOND proc: how bright the lights made with opendream_light() make a turf, from 0 to 1, the same as clients draw
+    /// it. For a movable, the turf it's on. Null for anything not on a turf.
+    /// </summary>
+    [DreamProc("opendream_lumcount")]
+    [DreamProcParameter("Loc", Type = DreamValueTypeFlag.DreamObject)]
+    public static DreamValue NativeProc_opendream_lumcount(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Loc").TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
+            return DreamValue.Null;
+
+        // A movable is lit as the turf it's on is, as long as it's right on one
+        if (atom is DreamObjectMovable { Loc: DreamObjectTurf on })
+            atom = on;
+        if (atom is not DreamObjectTurf turf)
+            return DreamValue.Null;
+
+        if (!IoCManager.Resolve<IEntitySystemManager>().TryGetEntitySystem(out ServerDreamLightsSystem? lightsSystem))
+            return DreamValue.Null;
+
+        var light = lightsSystem.LightAt(turf.X, turf.Y, turf.Z);
+        return new DreamValue((light.X + light.Y + light.Z) / 3);
     }
 
     [DreamProc("orange")]

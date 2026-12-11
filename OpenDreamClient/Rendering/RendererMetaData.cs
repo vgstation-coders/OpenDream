@@ -46,7 +46,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public bool ShadowMasked;
 
     /// <summary>
-    /// Shows the light the client draws on its tile (opendream.lights)
+    /// Shows the light the client draws on its tile, from the lights made with opendream_light()
     /// </summary>
     public bool ShowsLightmap;
 

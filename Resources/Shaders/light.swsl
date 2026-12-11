@@ -2,7 +2,7 @@ preset raw;
 // Adds to a target with room for more than 1.0, as "add" wouldn't leave its alpha alone: the light comes out negative
 blend_mode subtract;
 
-// opendream.lights: each quad is a light. TEXTURE has how far each light gets in each direction, a row a light.
+// opendream_light(): each quad is a light. TEXTURE has how far each light gets in each direction, a row a light.
 const highp float DIRECTIONS = 2048.0; // As LightGrid.Directions
 const highp float MAX_DEPTH = 32.0;
 const highp float TAU = 6.28318530718;

@@ -75,7 +75,7 @@
   kind: source
   path: "/Shaders/keep_together.swsl"
 
-# opendream.lights
+# The lights made with opendream_light()
 - type: shader
   id: light
   kind: source

@@ -3,7 +3,7 @@
 
 #define OPENDREAM 1
 #define OPENDREAM_TOPIC_PORT_EXISTS 1 // Remove this if world.opendream_topic_port is ever removed
-#define OPENDREAM_LIGHTS_EXIST 1 // Remove this if opendream_light() is ever removed
+#define OPENDREAM_LIGHTS_EXIST 1 // Remove this if opendream_light() or opendream_lumcount() is ever removed
 
 #define NORTH 1
 #define SOUTH 2

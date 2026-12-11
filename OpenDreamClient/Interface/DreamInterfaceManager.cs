@@ -627,11 +627,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 _configurationManager.SetCVar(OpenDreamCVars.PixelShadows, enable);
                 break;
 
-            case not null when fullCommand.StartsWith(".lights"):
-                // Not a BYOND command: has the client draw the game's lights itself
+            case not null when fullCommand.StartsWith(".light-shadows"):
+                // Not a BYOND command: draws the lights made with opendream_light() with soft shadows, or each tile's light flat
                 string[] lightArgs = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                _configurationManager.SetCVar(OpenDreamCVars.Lights, lightArgs.Length < 2
-                    ? !_configurationManager.GetCVar(OpenDreamCVars.Lights)
+                _configurationManager.SetCVar(OpenDreamCVars.LightShadows, lightArgs.Length < 2
+                    ? !_configurationManager.GetCVar(OpenDreamCVars.LightShadows)
                     : lightArgs[1].ToLowerInvariant() is "on" or "1" or "true");
                 break;
 

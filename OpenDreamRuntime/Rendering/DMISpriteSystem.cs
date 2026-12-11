@@ -6,6 +6,7 @@ namespace OpenDreamRuntime.Rendering;
 
 public sealed partial class DMISpriteSystem : EntitySystem {
     [Dependency] private ServerAppearanceSystem _appearance = default!;
+    [Dependency] private ServerDreamLightsSystem _lights = default!;
 
     /// <summary>Sprites given a new appearance since the last <see cref="RegisterChangedAppearances"/></summary>
     private readonly HashSet<Entity<DMISpriteComponent>> _changedSprites = new();
@@ -24,8 +25,10 @@ public sealed partial class DMISpriteSystem : EntitySystem {
 
     public void SetSpriteAppearance(Entity<DMISpriteComponent> ent, MutableAppearance appearance, bool dirty = true) {
         DMISpriteComponent component = ent.Comp;
+        var oldAppearance = component.Appearance;
         // An equal appearance that's already registered, or a new one that gets registered once it's needed
         component.Appearance = _appearance.AddAppearance(appearance, registerAppearance: false);
+        _lights.MovableChanged(ent, oldAppearance, component.Appearance);
         if(dirty) {
             Dirty(ent, component);
             _changedSprites.Add(ent);
