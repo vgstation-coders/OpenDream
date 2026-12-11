@@ -18,9 +18,8 @@ public sealed partial class DreamObjectWorld : DreamObject {
     public readonly ViewRange DefaultView;
     public DreamResource? Log;
 
-    // DM code may request this info a *lot* so we use the more performant Environment.TickCount64 over RT's stopwatches
     public float TickUsage =>
-        (Environment.TickCount64 - DreamManager.CurrentTickStart) / (float)(_gameTiming.TickPeriod.TotalMilliseconds) * 100;
+        (float)(System.Diagnostics.Stopwatch.GetElapsedTime(DreamManager.CurrentTickStart).TotalMilliseconds / _gameTiming.TickPeriod.TotalMilliseconds * 100);
 
     public int TimeOfDay => (int)DateTime.UtcNow.TimeOfDay.TotalMilliseconds / 100;
 
