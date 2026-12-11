@@ -2,6 +2,7 @@ using System.Buffers;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 using Robust.Shared.Utility;
 using System.Collections.Specialized;
 using System.Diagnostics;
@@ -1861,6 +1862,70 @@ internal static class DreamProcNativeRoot {
     [DreamProcParameter("Center", Type = DreamValueTypeFlag.DreamObject)]
     public static DreamValue NativeProc_ohearers(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
         return DreamProcNativeHelpers.HandleViewersHearers(bundle, usr, ignoreLight: true, excludeCenter: true);
+    }
+
+    /// <summary>
+    /// Not a BYOND proc: makes a light that clients draw themselves, or changes the light with a number
+    /// this has returned. Without a holder, a range or any power, the light is removed and this returns null.
+    /// </summary>
+    [DreamProc("opendream_light")]
+    [DreamProcParameter("Light", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Holder", Type = DreamValueTypeFlag.DreamObject)]
+    [DreamProcParameter("Range", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Power", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    [DreamProcParameter("Color", Type = DreamValueTypeFlag.String)]
+    [DreamProcParameter("PixelX", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("PixelY", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    public static DreamValue NativeProc_opendream_light(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        bundle.GetArgument(0, "Light").TryGetValueAsInteger(out var number);
+        bundle.GetArgument(1, "Holder").TryGetValueAsDreamObject<DreamObjectAtom>(out var holder);
+        bundle.GetArgument(2, "Range").TryGetValueAsFloat(out var range);
+        bundle.GetArgument(3, "Power").TryGetValueAsFloat(out var power);
+        bundle.GetArgument(5, "PixelX").TryGetValueAsFloat(out var pixelX);
+        bundle.GetArgument(6, "PixelY").TryGetValueAsFloat(out var pixelY);
+
+        if (!IoCManager.Resolve<IEntitySystemManager>().TryGetEntitySystem(out ServerDreamLightsSystem? lightsSystem))
+            return DreamValue.Null;
+
+        if (holder == null || !(range > 0) || power == 0 || !float.IsFinite(power)) {
+            lightsSystem.RemoveLight(number);
+            return DreamValue.Null;
+        }
+
+        var color = Color.White;
+        if (bundle.GetArgument(4, "Color").TryGetValueAsString(out var colorText) &&
+            !ColorHelpers.TryParseColor(colorText, out color, defaultAlpha: string.Empty))
+            throw new Exception($"Bad light color \"{colorText}\"");
+
+        number = lightsSystem.SetLight(number, holder, new DreamLight(
+            range,
+            new Vector3(color.R, color.G, color.B) * power,
+            new Vector2(pixelX, pixelY) / bundle.DreamManager.WorldInstance.IconSize));
+
+        return number == 0 ? DreamValue.Null : new DreamValue(number);
+    }
+
+    /// <summary>
+    /// Not a BYOND proc: how bright the lights made with opendream_light() make a turf, from 0 to 1, the same as clients draw
+    /// it. For a movable, the turf it's on. Null for anything not on a turf.
+    /// </summary>
+    [DreamProc("opendream_lumcount")]
+    [DreamProcParameter("Loc", Type = DreamValueTypeFlag.DreamObject)]
+    public static DreamValue NativeProc_opendream_lumcount(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        if (!bundle.GetArgument(0, "Loc").TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
+            return DreamValue.Null;
+
+        // A movable is lit as the turf it's on is, as long as it's right on one
+        if (atom is DreamObjectMovable { Loc: DreamObjectTurf on })
+            atom = on;
+        if (atom is not DreamObjectTurf turf)
+            return DreamValue.Null;
+
+        if (!IoCManager.Resolve<IEntitySystemManager>().TryGetEntitySystem(out ServerDreamLightsSystem? lightsSystem))
+            return DreamValue.Null;
+
+        var light = lightsSystem.LightAt(turf.X, turf.Y, turf.Z);
+        return new DreamValue((light.X + light.Y + light.Z) / 3);
     }
 
     [DreamProc("orange")]

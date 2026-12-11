@@ -1,0 +1,142 @@
+preset raw;
+// Adds to a target with room for more than 1.0, as "add" wouldn't leave its alpha alone: the light comes out negative
+blend_mode subtract;
+
+// opendream_light(): each quad is a light. TEXTURE has how far each light gets in each direction, a row a light.
+const highp float DIRECTIONS = 2048.0; // As LightGrid.Directions
+const highp float MAX_DEPTH = 32.0;
+const highp float TAU = 6.28318530718;
+
+// From the light to here, in tiles. For light that's the same all around, only the color is used.
+varying highp vec2 offset;
+varying highp float range; // 0 for light that's the same all around
+varying highp float row;
+varying highp vec3 lightColor;
+varying highp float radius; // How big the light itself is, which softens its shadows
+
+void vertex() {
+    offset = tCoord;
+    range = tCoord2.x;
+    row = tCoord2.y;
+    lightColor = modulate.rgb;
+    radius = modulate.a;
+    VERTEX = apply_mvp(VERTEX);
+}
+
+highp float depthAt(highp float column) {
+    highp vec2 parts = texture2D(TEXTURE, vec2((mod(column, DIRECTIONS) + 0.5) / DIRECTIONS, row)).rg;
+
+    return (parts.r * 65280.0 + parts.g * 255.0) / 65535.0 * MAX_DEPTH;
+}
+
+const highp float NOT_BETWEEN = 1000.0;
+
+// Which part of the light what's hit in a direction covers, as seen from here: how far to the side of the light's middle the
+// line from here past it ends up. "angle" is between that direction and the one to here.
+highp float coverAt(highp float depth, highp float angle, highp float dist) {
+    highp float along = depth * cos(angle);
+    if (along > dist - 0.06)
+        return NOT_BETWEEN;
+
+    return tan(abs(angle)) / max(0.0001, 1.0 / max(along, 0.0001) - 1.0 / dist);
+}
+
+// 2 for what covers some of the light, 1 for what's nearer to the light than here but off to the side, otherwise 0
+highp float levelOf(highp float cover) {
+    return cover < radius ? 2.0 : (cover < NOT_BETWEEN ? 1.0 : 0.0);
+}
+
+// How much of one side of the light is seen from here, from 0 to its radius. Looks further and further to that side of the
+// direction to here, until what's there couldn't cover the light.
+highp float seenOnSide(highp float here, highp float side, highp float dist, bool startCovered) {
+    highp float first = floor(here);
+    highp float last = 0.0;
+    highp float lastLevel = startCovered ? 2.0 : 0.0;
+    highp float stride = 1.0;
+    highp float seen = radius;
+
+    // What's at least half a tile from the light only covers it from within this many directions
+    highp float reach = ceil(DIRECTIONS / TAU * asin(min(1.0, radius * 2.0))) + 1.0;
+
+    for (int i = 0; i < 12; i++) {
+        if (last >= reach)
+            break;
+
+        highp float next = min(last + stride, reach);
+        highp float cover = coverAt(depthAt(first + side * next), (first + side * next + 0.5 - here) * TAU / DIRECTIONS, dist);
+        highp float level = levelOf(cover);
+        if (startCovered ? level < 2.0 : level > lastLevel) {
+            // There's an edge between the two. Halve the distance until they're next to each other.
+            highp float before = last;
+            highp float after = next;
+            for (int j = 0; j < 7; j++) {
+                if (after - before <= 1.0)
+                    break;
+
+                highp float middle = floor((before + after) * 0.5);
+                highp float middleLevel = levelOf(coverAt(depthAt(first + side * middle),
+                    (first + side * middle + 0.5 - here) * TAU / DIRECTIONS, dist));
+                if (startCovered ? middleLevel < 2.0 : middleLevel > lastLevel)
+                    after = middle;
+                else
+                    before = middle;
+            }
+
+            highp float edgeAngle = (first + side * after + (side > 0.0 ? 0.0 : 1.0) - here) * TAU / DIRECTIONS;
+            highp float afterDepth = depthAt(first + side * after);
+            highp float afterCover = coverAt(afterDepth, edgeAngle, dist);
+            if (startCovered) {
+                if (afterCover < radius)
+                    return 0.0;
+
+                // Past the edge is something further away. If here is behind it too, it goes on behind what's nearer, and
+                // covers the rest of the light. That's found by following its side back to the direction to here.
+                if (afterCover < NOT_BETWEEN) {
+                    highp float oneStep = TAU / DIRECTIONS;
+                    highp float angle = (first + side * after + 0.5 - here) * side * oneStep;
+                    highp float atHere = sin(angle + oneStep) / afterDepth - sin(angle) / depthAt(first + side * (after + 1.0));
+                    if (atHere * dist > sin(oneStep))
+                        return 0.0;
+                }
+
+                // Anything further to the side than the edge is seen
+                return max(0.0, radius - coverAt(depthAt(first + side * before), edgeAngle, dist));
+            }
+
+            seen = min(seen, afterCover);
+        }
+
+        if (!startCovered)
+            seen = min(seen, cover);
+
+        lastLevel = level;
+        last = next;
+        stride = stride < 2.5 ? stride + 1.0 : floor(stride * 1.5);
+    }
+
+    return startCovered ? 0.0 : max(0.0, seen);
+}
+
+highp float seenPart(highp float dist) {
+    if (dist < 0.05)
+        return 1.0;
+
+    highp float here = (atan(offset.y, offset.x) / TAU + 0.5) * DIRECTIONS;
+    bool covered = depthAt(floor(here)) < dist - 0.06;
+    highp float seen = seenOnSide(here, 1.0, dist, covered) + seenOnSide(here, -1.0, dist, covered);
+
+    return smoothstep(0.0, 1.0, seen / (radius * 2.0));
+}
+
+void fragment() {
+    if (range <= 0.0) {
+        COLOR = vec4(-lightColor, 1.0);
+    } else {
+        highp float dist = length(offset);
+        highp float strength = 1.0 - clamp(sqrt(dist * dist + 1.0) / range, 0.0, 1.0); // As LightGrid.Falloff()
+        if (strength <= 0.0)
+            discard;
+
+        COLOR = vec4(-lightColor * strength * seenPart(dist), 1.0);
+    }
+}

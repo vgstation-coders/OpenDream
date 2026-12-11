@@ -208,6 +208,12 @@ public class DreamObjectMovable : DreamObjectAtom {
         if (DreamMapManager.TryGetCellAt(Position, Z, out var oldMapCell))
             oldMapCell.Movables.Remove(this);
 
+        // Lights clients draw themselves (opendream_light()) are stopped by what's opaque, and DM code is told how bright
+        // tiles are from them
+        var stopsLight = ServerDreamLightsSystem.StopsLight(SpriteComponent.Appearance);
+        if (stopsLight && oldMapCell != null)
+            EntityManager.System<ServerDreamLightsSystem>().TurfContentsChanged(oldMapCell.Turf.X, oldMapCell.Turf.Y, oldMapCell.Turf.Z);
+
         if (loc is DreamObjectArea area) { // Puts the atom on the area's first turf
             loc = null; // Nullspace if we can't find a turf
 
@@ -227,6 +233,8 @@ public class DreamObjectMovable : DreamObjectAtom {
                 TransformSystem.SetWorldPosition(Entity, new Vector2(turf.X, turf.Y));
 
                 turf.Cell.Movables.Add(this);
+                if (stopsLight)
+                    EntityManager.System<ServerDreamLightsSystem>().TurfContentsChanged(turf.X, turf.Y, turf.Z);
                 if (oldLoc is null)
                     IncRef();
                 break;

@@ -631,6 +631,14 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 _configurationManager.SetCVar(OpenDreamCVars.PixelShadows, enable);
                 break;
 
+            case not null when fullCommand.StartsWith(".light-shadows"):
+                // Not a BYOND command: draws the lights made with opendream_light() with soft shadows, or each tile's light flat
+                string[] lightArgs = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                _configurationManager.SetCVar(OpenDreamCVars.LightShadows, lightArgs.Length < 2
+                    ? !_configurationManager.GetCVar(OpenDreamCVars.LightShadows)
+                    : lightArgs[1].ToLowerInvariant() is "on" or "1" or "true");
+                break;
+
             case not null when fullCommand.StartsWith(".view3d"):
                 // Not a BYOND command: draws the map through OpenDream's tilted 3D camera, or turns it
                 string[] view3DArgs = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

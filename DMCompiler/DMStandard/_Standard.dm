@@ -75,6 +75,8 @@ proc/nonspantext(Haystack, Needles, Start = 1) as num
 proc/nonspantext_char(Haystack, Needles, Start = 1) as num
 proc/num2text(N, A, B) as text
 proc/obounds(Ref = src, Dist = 0, y_offset, extra_width, extra_height) as /list
+proc/opendream_light(Light, Holder, Range, Power = 1, Color, PixelX = 0, PixelY = 0) as num|null // Not in BYOND
+proc/opendream_lumcount(Loc) as num|null // Not in BYOND
 proc/orange(Dist = 5, Center = usr) as /list|null // NOTE: Not sure if return types have BYOND parity
 proc/oview(Dist = 5, Center = usr) as /list
 proc/oviewers(Depth = 5, Center = usr) as /list

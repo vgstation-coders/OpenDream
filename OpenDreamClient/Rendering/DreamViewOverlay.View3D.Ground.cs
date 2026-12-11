@@ -449,13 +449,18 @@ internal sealed partial class DreamViewOverlay {
         if (!_view3DLitTiles.TryGetValue(tile, out var sprite))
             return null;
 
-        var matrix = sprite.ColorMatrixToApply;
-        var light = matrix.Equals(ColorMatrix.Identity)
-            ? sprite.ColorToApply
-            : new Color(
-                (matrix.c11 + matrix.c21 + matrix.c31 + matrix.c41) / 4,
-                (matrix.c12 + matrix.c22 + matrix.c32 + matrix.c42) / 4,
-                (matrix.c13 + matrix.c23 + matrix.c33 + matrix.c43) / 4);
+        Color light;
+        if (sprite.ShowsLightmap) {
+            light = LightmapAt(tile);
+        } else {
+            var matrix = sprite.ColorMatrixToApply;
+            light = matrix.Equals(ColorMatrix.Identity)
+                ? sprite.ColorToApply
+                : new Color(
+                    (matrix.c11 + matrix.c21 + matrix.c31 + matrix.c41) / 4,
+                    (matrix.c12 + matrix.c22 + matrix.c32 + matrix.c42) / 4,
+                    (matrix.c13 + matrix.c23 + matrix.c33 + matrix.c43) / 4);
+        }
 
         return new Color(Math.Clamp(light.R, DarkLight, 1), Math.Clamp(light.G, DarkLight, 1), Math.Clamp(light.B, DarkLight, 1));
     }

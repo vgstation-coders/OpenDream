@@ -21,6 +21,8 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     [Dependency] private DreamObjectTree _objectTree = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
 
+    private ServerDreamLightsSystem? _lightsSystem;
+
     // Set in Initialize
     private ServerAppearanceSystem _appearanceSystem = default!;
     private SharedMapSystem _mapSystem = default!;
@@ -199,6 +201,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     private readonly Dictionary<ValueTuple<ImmutableAppearance, uint>, ImmutableAppearance> _turfAreaLookup = new();
 
     public void SetTurfAppearance(DreamObjectTurf turf, ImmutableAppearance appearance) {
+        var oldAppearance = (ImmutableAppearance?)turf.Appearance;
         appearance.EnabledMouseEvents = _atomManager.GetEnabledMouseEvents(turf);
 
         if (turf.Cell.Area.Appearance != _appearanceSystem.DefaultAppearance) {
@@ -220,6 +223,9 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         var turfPos = new Vector2i(turf.X, turf.Y);
         level.QueuedTileUpdates.Add( (turfPos, new Tile((int)turfId, GetTileFlags(turf))) );
         turf.Appearance = appearance;
+
+        _lightsSystem ??= _entitySystemManager.GetEntitySystemOrNull<ServerDreamLightsSystem>();
+        _lightsSystem?.TurfChanged(turf.X, turf.Y, turf.Z, oldAppearance, appearance);
     }
 
     /// <summary>
