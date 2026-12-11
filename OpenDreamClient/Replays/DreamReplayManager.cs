@@ -1,5 +1,6 @@
 using System.IO;
 using System.IO.Compression;
+using System.Threading.Tasks;
 using OpenDreamClient.Resources;
 using OpenDreamShared;
 using OpenDreamShared.Replays;
@@ -96,11 +97,15 @@ public sealed partial class DreamReplayManager {
     /// <summary>
     /// Asks for a replay file and plays it
     /// </summary>
-    public async void OpenReplayDialog() {
+    public void OpenReplayDialog() {
         if (Active)
             return;
 
-        // Nothing awaits this, so an exception here would take the client down
+        _ = OpenReplayDialogAsync();
+    }
+
+    private async Task OpenReplayDialogAsync() {
+        // Nothing awaits this, so an exception would otherwise go unseen
         try {
             var stream = await _fileDialogManager.OpenFile(new FileDialogFilters(new FileDialogFilters.Group("zip")), FileAccess.Read);
             if (stream == null)
