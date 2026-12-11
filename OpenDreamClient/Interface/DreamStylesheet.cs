@@ -18,6 +18,11 @@ public static class DreamStylesheet {
     /// </summary>
     public const string StyleClassThemedTabs = "DMFThemedTabs";
 
+    /// <summary>
+    /// Style class for an input control once the skin has given it a background-color or text-color
+    /// </summary>
+    public const string StyleClassThemedInput = "DMFThemedInput";
+
     private static StyleRule[] _baseRules = [];
 
     /// <summary>
@@ -102,6 +107,30 @@ public static class DreamStylesheet {
                     ContentMarginBottomOverride = 2,
                 })
         ];
+    }
+
+    /// <summary>
+    /// A text input's box: a sunken border with the text and caret inset from it
+    /// </summary>
+    public static StyleBoxFlat MakeLineEditStyleBox(Color background) {
+        return new StyleBoxFlat {
+            BackgroundColor = background,
+            BorderThickness = new Thickness(2, 2, 1, 1),
+            BorderColor = Color.FromHex("#abadb3"),
+            ContentMarginLeftOverride = 2 + 2,
+            ContentMarginTopOverride = 2 + 2,
+            ContentMarginRightOverride = 2 + 1,
+            ContentMarginBottomOverride = 2 + 1,
+        };
+    }
+
+    /// <summary>
+    /// A text input's text and caret in the given color, for the inputs with <see cref="StyleClassThemedInput"/>
+    /// </summary>
+    public static StyleRule MakeThemedInputRule(Color textColor) {
+        return Element<LineEdit>().Class(StyleClassThemedInput)
+            .Prop("font-color", textColor)
+            .Prop(LineEdit.StylePropertyCursorColor, textColor);
     }
 
     public static Stylesheet Make() {
@@ -261,15 +290,7 @@ public static class DreamStylesheet {
             // LineEdit
             Element<LineEdit>()
                 // background color
-                .Prop(LineEdit.StylePropertyStyleBox, new StyleBoxFlat {
-                    BackgroundColor = Color.White,
-                    BorderThickness = new Thickness(2, 2, 1, 1),
-                    BorderColor = Color.FromHex("#abadb3"),
-                    ContentMarginLeftOverride = 2 + 2,
-                    ContentMarginTopOverride = 2 + 2,
-                    ContentMarginRightOverride = 2 + 1,
-                    ContentMarginBottomOverride = 2 + 1,
-                })
+                .Prop(LineEdit.StylePropertyStyleBox, MakeLineEditStyleBox(Color.White))
                 // default font color
                 .Prop("font-color", Color.Black)
                 .Prop("cursor-color", Color.Black),
