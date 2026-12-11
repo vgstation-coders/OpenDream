@@ -119,26 +119,12 @@ public sealed class DreamObjectArea : DreamObjectAtom {
     }
 
     public override void OperatorOutput(DreamValue b) {
-        if (b.TryGetValueAsDreamObject<DreamObjectSound>(out _)) {
-            // Output the sound to every connection with a mob inside this area
-            foreach (var connection in DreamManager.Connections) {
-                var mob = connection.Mob;
-                if (mob == null)
-                    continue;
-
-                if (!DreamMapManager.TryGetCellAt(mob.Position, mob.Z, out var cell))
-                    continue;
-
-                if (cell.Area != this)
-                    continue;
-
+        // Like BYOND, output reaches the players whose mobs stand on one of this area's turfs,
+        // but not those whose mobs are inside something else there
+        foreach (var connection in DreamManager.Connections) {
+            if (connection.Mob?.Loc is DreamObjectTurf turf && turf.Cell.Area == this)
                 connection.OutputDreamValue(b);
-            }
-
-            return;
         }
-
-        base.OperatorOutput(b);
     }
 
     /// <summary>
