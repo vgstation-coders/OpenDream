@@ -98,29 +98,68 @@ public sealed class DreamObjectSavefile : DreamObject {
             //if the savefile hasn't already been loaded, load it or create it
             var data = Resource.ReadAsString();
 
-            if (!string.IsNullOrEmpty(data)) {
-                try{
-                    CurrentDir = _rootNode = JsonSerializer.Deserialize<SfDreamJsonValue>(data)!;
-                } catch (JsonException e) { //only catch JSON exceptions, other exceptions probably mean something else happened
-                     //fail-safe, make this null if something goes super fucky. Prevents accidentally overwrite of non-savefile files.
-                    Resource = null;
-                    throw new InvalidDataException($"Error parsing savefile {filename}: Is the savefile corrupted or using a BYOND version? BYOND savefiles are not compatible with OpenDream. Details: {e}");
-                }
-
-                SavefileDirectories.Add(filename, _rootNode);
-            } else {
+            if (string.IsNullOrEmpty(data)) {
                 //_rootNode is created in constructor
-                SavefileDirectories.Add(filename, _rootNode);
-
                 //create the file immediately
                 Flush();
+            } else if (TryReadSavefile(data, out var rootNode, out var error)) {
+                CurrentDir = _rootNode = rootNode;
+            } else {
+                // A file that isn't one of our savefiles, such as one BYOND wrote, doesn't stop the savefile opening.
+                // Like BYOND's recovery of a corrupt savefile, it's kept beside it as name_bad_000.sav and the savefile starts out empty.
+                MoveAsideUnreadableSavefile(filename, error);
+                Flush();
             }
+
+            SavefileDirectories.Add(filename, _rootNode);
         } else {
             //if the savefile has already been loaded, just point to it
             CurrentDir = _rootNode = directory;
         }
 
         Savefiles.Add(this);
+    }
+
+    private static bool TryReadSavefile(string data, [NotNullWhen(true)] out SfDreamJsonValue? rootNode, out string error) {
+        try {
+            rootNode = JsonSerializer.Deserialize<SfDreamJsonValue>(data);
+            error = "it holds no savefile";
+            return rootNode != null;
+        } catch (Exception e) when (e is JsonException or NotSupportedException) {
+            // NotSupportedException is what valid JSON without a savefile node's "$type" gives
+            rootNode = null;
+            error = e.Message;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Move a file we can't read as a savefile out of the way, to the first free name_bad_NNN.sav beside it as BYOND does
+    /// </summary>
+    private void MoveAsideUnreadableSavefile(string filename, string error) {
+        _sawmill ??= Logger.GetSawmill("opendream.res");
+
+        string? directory = Path.GetDirectoryName(filename);
+        string backupName = Path.GetFileNameWithoutExtension(filename) + "_bad_";
+        for (int i = 0; i < 1000; i++) {
+            string backup = Path.Join(directory, $"{backupName}{i:000}.sav");
+            if (File.Exists(backup))
+                continue;
+
+            try {
+                File.Move(filename, backup);
+            } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                break;
+            }
+
+            Resource!.ReloadFromDisk();
+            _sawmill.Warning($"Savefile {filename} can't be read, so it was moved to {backup} and a new savefile started. BYOND savefiles can't be read by OpenDream. ({error})");
+            return;
+        }
+
+        //fail-safe, make this null so the file isn't overwritten when this savefile is deleted
+        Resource = null;
+        throw new InvalidDataException($"Error parsing savefile {filename}, and it couldn't be moved out of the way: Is the savefile corrupted or using a BYOND version? BYOND savefiles are not compatible with OpenDream. Details: {error}");
     }
 
     protected override void HandleDeletion() {
@@ -440,7 +479,7 @@ public sealed class DreamObjectSavefile : DreamObject {
                 var dreamResource = val.MustGetValueAsDreamResource();
                 return new SfDreamFileValue {
                     Name = dreamResource.ResourcePath,
-                    Ext = dreamResource.ResourcePath!.Split('.').Last(),
+                    Ext = Path.GetExtension(dreamResource.ResourcePath), // A resource read back out of a savefile has no path
                     Length = dreamResource.ResourceData!.Length,
                     Crc32 = CalculateCrc32(dreamResource.ResourceData),
                     Data = Convert.ToBase64String(dreamResource.ResourceData)
@@ -554,22 +593,26 @@ public sealed class DreamObjectSavefile : DreamObject {
         return new SfDreamPrimitive();
     }
 
-    private uint CalculateCrc32(byte[] data) {
-        const uint polynomial = 0xEDB88320;
+    /// <summary>
+    /// The crc32 BYOND gives a file in a savefile. It isn't zlib's CRC-32: it's polynomial 0xAF, most significant bit first,
+    /// starting from 0xFFFFFFFF with nothing XORed at the end (so an empty file's is 0xffffffff).
+    /// </summary>
+    private static uint CalculateCrc32(byte[] data) {
+        const uint polynomial = 0xAF;
         uint crc = 0xFFFFFFFF;
 
         foreach (var value in data) {
-            crc ^= value;
+            crc ^= (uint)value << 24;
 
             for (int j = 0; j < 8; j++) {
-                if ((crc & 1) == 1)
-                    crc = (crc >> 1) ^ polynomial;
+                if ((crc & 0x80000000) != 0)
+                    crc = (crc << 1) ^ polynomial;
                 else
-                    crc >>= 1;
+                    crc <<= 1;
             }
         }
 
-        return ~crc;
+        return crc;
     }
 
     #region JSON Savefile Types

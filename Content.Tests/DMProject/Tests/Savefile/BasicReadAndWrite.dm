@@ -84,15 +84,4 @@
 
 	fdel("savefile.sav")
 
-#ifdef OPENDREAM
-//we're only testing this in OD for now, BYOND reports an error but not a runtime when reading from a malformed save
-	file("badsavefile.sav") << "hey wait, this isn't json! oh well, better fail miserably and die"
-	
-	var/savefile/fail
-	try
-		fail = new("badsavefile.sav")
-	catch(var/exception/e)
-		ASSERT(isnull(fail))
-	ASSERT(fail == null)
-	fdel("badsavefile.sav")
-#endif
+	// Like BYOND, a malformed savefile still opens: see UnreadableSavefile.dm
