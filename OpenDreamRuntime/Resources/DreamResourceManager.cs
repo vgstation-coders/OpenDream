@@ -304,13 +304,25 @@ public sealed partial class DreamResourceManager {
         return true;
     }
 
-    public bool SaveTextToFile(string filePath, string text) {
+    /// <summary>
+    /// Adds text to the end of a file, creating the file and any missing directories first
+    /// </summary>
+    /// <returns>False if the file couldn't be written</returns>
+    public bool AppendTextToFile(string filePath, string text) {
+        // A path with no file name (empty, or ending in a slash) is not a file
+        if (Path.GetFileName(filePath) == string.Empty)
+            return false;
+
         try {
             Directory.GetParent(filePath)?.Create();
-            File.WriteAllText(filePath, text);
+            File.AppendAllText(filePath, text);
         } catch (Exception) {
             return false;
         }
+
+        // A resource already loaded from this file has to read it again to see the new text
+        if (_resourcePathToId.TryGetValue(filePath, out var resourceId))
+            _resourceCache[resourceId].ReloadFromDisk();
 
         return true;
     }
