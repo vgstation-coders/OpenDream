@@ -205,7 +205,8 @@ public sealed class DreamIcon(DreamManager dreamManager, DreamResourceManager re
 
         dmiImage.SaveAsPng(dmiImageStream, PngEncoder);
 
-        return resourceManager.CreateIconResource(dmiImageStream.GetBuffer(), dmiImage, newDescription);
+        // ToArray(), not GetBuffer(): the buffer runs on past the PNG, and its zeros would be part of the icon's file
+        return resourceManager.CreateIconResource(dmiImageStream.ToArray(), dmiImage, newDescription);
     }
 
     /// <summary>

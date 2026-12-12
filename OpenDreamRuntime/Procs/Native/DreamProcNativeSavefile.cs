@@ -4,10 +4,16 @@ using DreamValueTypeFlag = OpenDreamRuntime.DreamValue.DreamValueTypeFlag;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Web;
 
 namespace OpenDreamRuntime.Procs.Native;
 
 internal static class DreamProcNativeSavefile {
+    /// <summary>
+    /// ExportText() breaks a file's base64 into lines this long, as BYOND does
+    /// </summary>
+    private const int Base64LineLength = 76;
+
     [DreamProc("ExportText")]
     [DreamProcParameter("path", Type = DreamValueTypeFlag.String)]
     [DreamProcParameter("file", Type = DreamValueTypeFlag.String | DreamValueTypeFlag.DreamResource)]
@@ -61,13 +67,22 @@ internal static class DreamProcNativeSavefile {
 
                 break;
             case DreamObjectSavefile.SfDreamFileValue fileValue:
-                result.Append($"{new string('\t', indent)}{key} = \nfiledata(\"");
-                result.Append($"name={fileValue.Name};");
-                result.Append($"ext={fileValue.Ext};");
+                // Written as BYOND writes it. Code such as SS13's chat takes a file's base64 back out of this.
+                result.Append($"{new string('\t', indent)}{key} = filedata(\"");
+                if (string.IsNullOrEmpty(fileValue.Name))
+                    result.Append($"name=;ext={fileValue.Ext};");
+                else
+                    result.Append($"name={HttpUtility.UrlEncode(fileValue.Name)};");
+
                 result.Append($"length={fileValue.Length};");
-                result.Append($"crc32=0x{fileValue.Crc32:x8};");
-                result.Append($"encoding=base64\",{{\"\n{fileValue.Data}\n\"}}");
-                result.Append(")\n");
+                result.Append($"crc32=0x{fileValue.Crc32:x};");
+                result.Append("encoding=base64\",{\"\n");
+                for (int i = 0; i < fileValue.Data.Length; i += Base64LineLength) {
+                    result.Append(fileValue.Data.AsSpan(i, Math.Min(Base64LineLength, fileValue.Data.Length - i)));
+                    result.Append('\n');
+                }
+
+                result.Append("\"})\n");
                 break;
             case DreamObjectSavefile.SfDreamObjectPathValue objectValue:
                 result.Append($"{new string('\t', indent)}{key} = object(\"{objectValue.Path}\")\n");
