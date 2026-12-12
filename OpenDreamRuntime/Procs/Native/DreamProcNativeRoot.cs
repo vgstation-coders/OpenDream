@@ -2731,17 +2731,31 @@ internal static class DreamProcNativeRoot {
 
     [DreamProc("text2file")]
     [DreamProcParameter("Text", Type = DreamValueTypeFlag.String)]
-    [DreamProcParameter("File", Type = DreamValueTypeFlag.String)]
+    [DreamProcParameter("File", Type = DreamValueTypeFlag.String | DreamValueTypeFlag.DreamResource)]
     public static DreamValue NativeProc_text2file(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        // Like BYOND, a value that isn't text writes only the line ending
         if (!bundle.GetArgument(0, "Text").TryGetValueAsString(out var text)) {
             text = string.Empty;
         }
 
-        if (!bundle.GetArgument(1, "File").TryGetValueAsString(out var file)) {
+        DreamValue fileArg = bundle.GetArgument(1, "File");
+        string? file;
+        if (fileArg.TryGetValueAsDreamResource(out var resource)) {
+            file = resource.ResourcePath;
+        } else if (!fileArg.TryGetValueAsString(out file)) {
             return new DreamValue(0);
         }
 
-        return new DreamValue(bundle.ResourceManager.SaveTextToFile(file, text) ? 1 : 0);
+        if (file == null)
+            return new DreamValue(0);
+
+        // BYOND appends the text and a line ending, even if the text already ends in one.
+        // It writes the file in text mode, so on Windows every "\n" is written as "\r\n", even one after a "\r".
+        text = StringFormatDecoder.RemoveFormatting(text) + "\n";
+        if (OperatingSystem.IsWindows())
+            text = text.Replace("\n", "\r\n");
+
+        return new DreamValue(bundle.ResourceManager.AppendTextToFile(file, text) ? 1 : 0);
     }
 
     [DreamProc("text2num")]
