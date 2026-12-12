@@ -57,6 +57,18 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
         DreamMapManager.SetTurfAppearance(this, newAppearance);
     }
 
+    public override void OperatorOutput(DreamValue b) {
+        // Like BYOND, output reaches the players whose mobs stand on this turf,
+        // but not those whose mobs are inside something on it
+        if (Cell == null!)
+            return;
+
+        foreach (var movable in Contents.Movables) {
+            if (movable is DreamObjectMob mob)
+                mob.Connection?.OutputDreamValue(b);
+        }
+    }
+
     protected override void HandleDeletion() {
         Contents.DecRef();
         Contents.Delete();

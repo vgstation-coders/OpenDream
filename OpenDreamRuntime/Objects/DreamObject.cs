@@ -599,9 +599,11 @@ public class DreamObject {
     }
 
     // << statement
-    public virtual void OperatorOutput(DreamValue b) {
-        throw new InvalidOperationException($"Cannot output {b} to {this}");
-    }
+    /// <summary>
+    /// Output to an object that doesn't override this, such as a datum or an obj, goes nowhere without an error, as in
+    /// BYOND. That includes an obj holding a player's mob.
+    /// </summary>
+    public virtual void OperatorOutput(DreamValue b) { }
 
     // []
     [MustDisposeResource]
