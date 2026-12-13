@@ -511,7 +511,7 @@ public sealed partial class AtomManager {
     public ImmutableAppearance MustGetAppearance(DreamObject atom) {
         return atom switch {
             DreamObjectArea area => area.Appearance,
-            DreamObjectTurf turf => turf.Appearance,
+            DreamObjectTurf turf => turf.OwnAppearance,
             DreamObjectMovable movable => movable.SpriteComponent.Appearance!,
             DreamObjectImage image => image.IsMutableAppearance ? AppearanceSystem!.AddAppearance(image.MutableAppearance!, registerAppearance: false) : image.SpriteComponent!.Appearance!,
             _ => throw new Exception($"Cannot get appearance of {atom}")
@@ -524,7 +524,7 @@ public sealed partial class AtomManager {
     public bool TryGetAppearance(DreamObject atom, [NotNullWhen(true)] out ImmutableAppearance? appearance) {
         appearance = atom switch {
             DreamObjectArea area => area.Appearance,
-            DreamObjectTurf turf => turf.Appearance,
+            DreamObjectTurf turf => turf.OwnAppearance,
             DreamObjectMovable { SpriteComponent.Appearance: { } movableAppearance } => movableAppearance,
             DreamObjectImage image => image.IsMutableAppearance
                 ? AppearanceSystem!.AddAppearance(image.MutableAppearance!, registerAppearance: false)
@@ -588,7 +588,7 @@ public sealed partial class AtomManager {
             appearance = MustGetAppearance(atom).ToMutable();
         } else if (atom is DreamObjectTurf turf) {
             targetEntity = EntityUid.Invalid;
-            appearance = turf.Appearance.ToMutable();
+            appearance = turf.OwnAppearance.ToMutable();
         } else if (atom is DreamObjectArea area) {
             return;
             //TODO: animate area appearance

@@ -7,7 +7,17 @@ namespace OpenDreamRuntime.Objects.Types;
 public sealed class DreamObjectTurf : DreamObjectAtom {
     public readonly int X, Y, Z;
     public readonly TurfContentsList Contents;
+    /// <summary>
+    /// The appearance clients draw: <see cref="OwnAppearance"/> with the area's appearance as an overlay
+    /// </summary>
     public ImmutableAppearance Appearance;
+
+    /// <summary>
+    /// The turf's appearance as DM code sees it, without its area's appearance. In BYOND, the area isn't one of the
+    /// turf's overlays, and isn't copied along with its appearance.
+    /// </summary>
+    public ImmutableAppearance OwnAppearance;
+
     public IDreamMapManager.Cell Cell;
     public bool IsDense;
 
@@ -18,6 +28,7 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
 
         Cell = default!; // NEEDS to be set by DreamMapManager after creation
         Appearance = default!; // This will be set by DreamMapManager
+        OwnAppearance = default!;
         Contents = new TurfContentsList(ObjectTree.List.ObjectDefinition, this);
     }
 
@@ -51,10 +62,8 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
         if (Cell == null!)
             return;
 
-        using var newAppearance = Appearance.ToMutable();
-
-        newAppearance.Overlays.Remove(oldArea.Appearance);
-        DreamMapManager.SetTurfAppearance(this, newAppearance);
+        // Draw the new area over our own appearance in place of the old one
+        DreamMapManager.SetTurfAppearance(this, OwnAppearance);
     }
 
     public override void OperatorOutput(DreamValue b) {

@@ -203,6 +203,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     public void SetTurfAppearance(DreamObjectTurf turf, ImmutableAppearance appearance) {
         var oldAppearance = (ImmutableAppearance?)turf.Appearance;
         appearance.EnabledMouseEvents = _atomManager.GetEnabledMouseEvents(turf);
+        turf.OwnAppearance = appearance; // What DM code sees. Clients are sent it with the area drawn over it.
 
         if (turf.Cell.Area.Appearance != _appearanceSystem.DefaultAppearance) {
             if (!appearance.Overlays.Contains(turf.Cell.Area.Appearance)) {
