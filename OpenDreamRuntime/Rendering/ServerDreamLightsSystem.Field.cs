@@ -1,8 +1,10 @@
+using System.IO;
 using System.Linq;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
+using OpenDreamShared.Resources;
 using Robust.Shared.Configuration;
 using Robust.Shared.Map.Components;
 using SixLabors.ImageSharp.PixelFormats;
@@ -277,7 +279,7 @@ public sealed partial class ServerDreamLightsSystem {
 
         try {
             var dmi = icon.DMI;
-            using var image = Image.Load<Rgba32>(icon.ResourceData);
+            using var image = DMIParser.LoadImage(new MemoryStream(icon.ResourceData));
             var size = new Vector2i(dmi.Width, dmi.Height);
 
             foreach (var state in dmi.States.Values) {

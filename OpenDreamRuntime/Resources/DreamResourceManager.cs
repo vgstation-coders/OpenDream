@@ -109,11 +109,12 @@ public sealed partial class DreamResourceManager {
                 case ".dmi":
                 case ".png":
                 case ".bmp":
+                case ".gif":
+                case ".jpg":
+                case ".jpeg":
                     resource = new IconResource(resourceId, resourcePath, resourcePath);
                     break;
-                case ".jpg":
                 case ".rsi": // RT-specific, not in BYOND
-                case ".gif":
                     // TODO implement other icon file types
                     goto default;
 

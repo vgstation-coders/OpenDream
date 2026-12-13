@@ -7,6 +7,9 @@ using System.Linq;
 using System.Text;
 using OpenDreamShared.Dream;
 using System.Globalization;
+using SixLabors.ImageSharp;
+using SixLabors.ImageSharp.Formats.Gif;
+using SixLabors.ImageSharp.PixelFormats;
 
 namespace OpenDreamShared.Resources;
 
@@ -267,9 +270,89 @@ public static class DMIParser {
             return ParseDMIBmp(stream);
         } else if (VerifyPng(stream)) {
             return ParseDMIPng(stream);
+        } else if (VerifyGif(stream) || VerifyJpeg(stream)) {
+            return ParseOtherImage(stream);
         } else {
             throw new Exception("Provided stream was not a valid image format (invalid magic bytes)");
         }
+    }
+
+    /// <summary>
+    /// Decodes an icon file's pixels, laid out the way <see cref="ParseDMI"/> describes them.<br/>
+    /// A GIF's frames are put side by side in a grid, as a DMI's would be.
+    /// </summary>
+    public static Image<Rgba32> LoadImage(Stream stream) {
+        stream.Seek(0, SeekOrigin.Begin);
+        var image = Image.Load<Rgba32>(stream);
+        if (image.Frames.Count == 1)
+            return image;
+
+        // An animated GIF
+        using (image) {
+            var frameCount = image.Frames.Count;
+            var (columns, rows) = GetFrameGrid(frameCount);
+            var width = image.Width;
+            var height = image.Height;
+            var sheet = new Image<Rgba32>(columns * width, rows * height);
+            var pixels = new Rgba32[width * height];
+
+            for (int i = 0; i < frameCount; i++) {
+                image.Frames[i].CopyPixelDataTo(pixels);
+
+                var left = (i % columns) * width;
+                var top = (i / columns) * height;
+                sheet.ProcessPixelRows(accessor => {
+                    for (int y = 0; y < height; y++)
+                        pixels.AsSpan(y * width, width).CopyTo(accessor.GetRowSpan(top + y).Slice(left, width));
+                });
+            }
+
+            return sheet;
+        }
+    }
+
+    /// <summary>
+    /// Describes a GIF or JPEG, which BYOND also takes as an icon: one unnamed state facing south, with a frame for
+    /// each of the GIF's frames
+    /// </summary>
+    private static ParsedDMIDescription ParseOtherImage(Stream stream) {
+        stream.Seek(0, SeekOrigin.Begin);
+        var info = Image.Identify(stream);
+        var frameCount = Math.Max(info.FrameMetadataCollection.Count, 1);
+        if (frameCount == 1)
+            return ParsedDMIDescription.CreateSingleFrame(info.Width, info.Height);
+
+        var (columns, _) = GetFrameGrid(frameCount);
+        var frames = new ParsedDMIFrame[frameCount];
+        for (int i = 0; i < frameCount; i++) {
+            // In hundredths of a second. Like browsers, take none (or one) as a tenth of a second.
+            var delay = info.FrameMetadataCollection[i].GetGifMetadata().FrameDelay;
+            if (delay <= 1)
+                delay = 10;
+
+            frames[i] = new ParsedDMIFrame {
+                X = (i % columns) * info.Width,
+                Y = (i / columns) * info.Height,
+                Delay = TimeSpan.FromMilliseconds(delay * 10)
+            };
+        }
+
+        var state = new ParsedDMIState(string.Empty);
+        state.Directions.Add(AtomDirection.South, frames);
+
+        var description = new ParsedDMIDescription { Width = info.Width, Height = info.Height };
+        description.States.Add(state.Name, state);
+        return description;
+    }
+
+    /// <summary>
+    /// How many frames across and down a GIF's frames are laid out in, keeping the image square enough to fit in a
+    /// texture
+    /// </summary>
+    private static (int Columns, int Rows) GetFrameGrid(int frameCount) {
+        var columns = (int)Math.Ceiling(Math.Sqrt(frameCount));
+        var rows = (frameCount + columns - 1) / columns;
+        return (columns, rows);
     }
 
     private static ParsedDMIDescription ParseDMIBmp(Stream stream) {
@@ -527,6 +610,16 @@ public static class DMIParser {
         }
 
         return true;
+    }
+
+    private static bool VerifyGif(Stream stream) {
+        stream.Seek(0, SeekOrigin.Begin);
+        return stream.ReadByte() == 'G' && stream.ReadByte() == 'I' && stream.ReadByte() == 'F' && stream.ReadByte() == '8';
+    }
+
+    private static bool VerifyJpeg(Stream stream) {
+        stream.Seek(0, SeekOrigin.Begin);
+        return stream.ReadByte() == 0xFF && stream.ReadByte() == 0xD8 && stream.ReadByte() == 0xFF;
     }
 
     private static bool VerifyBmp(Stream stream) {
