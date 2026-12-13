@@ -7,6 +7,7 @@ namespace OpenDreamRuntime.Objects.Types;
 public sealed class DreamObjectTurf : DreamObjectAtom {
     public readonly int X, Y, Z;
     public readonly TurfContentsList Contents;
+
     /// <summary>
     /// The appearance clients draw: <see cref="OwnAppearance"/> with the area's appearance as an overlay
     /// </summary>
