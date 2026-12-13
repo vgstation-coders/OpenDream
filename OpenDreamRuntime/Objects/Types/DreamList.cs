@@ -1767,8 +1767,9 @@ public sealed class AreaContentsList(DreamObjectDefinition listDef, DreamObjectA
     }
 
     public override void Remove(DreamValue value) {
+        // Removing something that isn't in the list, such as null, does nothing
         if (!value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf))
-            throw new DMException($"Cannot remove {value} from area contents");
+            return;
 
         turf.Cell.Area = DreamMapManager.DefaultArea;
     }
@@ -1877,8 +1878,9 @@ public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObje
     }
 
     public override void Remove(DreamValue value) {
+        // Removing something that isn't in the list, such as null, does nothing
         if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
-            throw new DMException($"Cannot remove {value} from movable contents");
+            return;
         if (movable.Loc != owner)
             return; // This object wasn't in our contents to begin with
 
