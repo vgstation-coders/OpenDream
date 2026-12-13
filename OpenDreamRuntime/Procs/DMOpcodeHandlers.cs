@@ -1996,7 +1996,8 @@ namespace OpenDreamRuntime.Procs {
             using var d = state.Pop();
             using var l = state.Pop();
 
-            if (!l.TryGetValueAsDreamObject<DreamObjectAtom>(out var loc)) {
+            // A deleted atom is null, and its movable entity is gone, so it has no position to step from
+            if (!l.TryGetValueAsDreamObject<DreamObjectAtom>(out var loc) || loc.Deleted) {
                 state.Push(DreamValue.Null);
                 return ProcStatus.Continue;
             }
