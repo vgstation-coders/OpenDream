@@ -18,7 +18,3 @@
 	box.contents -= inside
 	ASSERT(isnull(inside.loc))
 
-	var/area/A = locate(/area)
-	if(A)
-		A.contents -= null
-		A.contents -= "not an atom"
