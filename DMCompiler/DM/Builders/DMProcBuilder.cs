@@ -131,19 +131,15 @@ internal sealed class DMProcBuilder(DMCompiler compiler, DMObject dmObject, DMPr
             return;
 
         DMASTProcStatement? target, via;
-        switch (statement) {
-            case DMASTProcStatementIf statementIf:
-                target = statementIf.Body.Statements.FirstOrDefault();
-                via = target;
-                break;
-            case not null when next is DMASTProcStatementSpawn spawn:
-                target = spawn.Body.Statements.FirstOrDefault();
-                via = spawn;
-                break;
-            default:
-                target = next;
-                via = next;
-                break;
+        if (statement is DMASTProcStatementIf statementIf) {
+            target = statementIf.Body.Statements.FirstOrDefault();
+            via = target;
+        } else if (next is DMASTProcStatementSpawn spawn) {
+            target = spawn.Body.Statements.FirstOrDefault();
+            via = spawn;
+        } else {
+            target = next;
+            via = next;
         }
 
         if (target == null)
