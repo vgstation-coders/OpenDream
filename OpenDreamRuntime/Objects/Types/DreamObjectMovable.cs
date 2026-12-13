@@ -197,6 +197,11 @@ public class DreamObjectMovable : DreamObjectAtom {
     }
 
     public void SetLoc(DreamObjectAtom? loc) {
+        // An area as loc puts the atom on the area's first turf, which becomes its loc, as BYOND does.
+        // An area with no turfs stays the loc, and the atom is off the map.
+        if (loc is DreamObjectArea area)
+            loc = GetFirstTurf(area) ?? (DreamObjectAtom)area;
+
         var oldLoc = Loc;
 
         loc?.IncRef();
@@ -213,19 +218,6 @@ public class DreamObjectMovable : DreamObjectAtom {
         var stopsLight = ServerDreamLightsSystem.StopsLight(SpriteComponent.Appearance);
         if (stopsLight && oldMapCell != null)
             EntityManager.System<ServerDreamLightsSystem>().TurfContentsChanged(oldMapCell.Turf.X, oldMapCell.Turf.Y, oldMapCell.Turf.Z);
-
-        if (loc is DreamObjectArea area) { // Puts the atom on the area's first turf
-            loc = null; // Nullspace if we can't find a turf
-
-            // The area's first turf in world order: lowest z, then lowest y, then lowest x
-            DreamObjectTurf? first = null;
-            foreach (var t in area.Turfs) {
-                if (first == null || t.Z < first.Z || (t.Z == first.Z && (t.Y < first.Y || (t.Y == first.Y && t.X < first.X))))
-                    first = t;
-            }
-
-            loc = first;
-        }
 
         switch (loc) {
             case DreamObjectTurf turf:
@@ -244,6 +236,11 @@ public class DreamObjectMovable : DreamObjectAtom {
                 if (oldLoc is null)
                     IncRef();
                 break;
+            case DreamObjectArea: // An area with no turfs
+                TransformSystem.SetParent(Entity, MapManager.GetMapOrInvalid(MapId.Nullspace));
+                if (oldLoc is null)
+                    IncRef();
+                break;
             case null:
                 TransformSystem.SetParent(Entity, MapManager.GetMapOrInvalid(MapId.Nullspace));
                 if (oldLoc is not null)
@@ -252,6 +249,17 @@ public class DreamObjectMovable : DreamObjectAtom {
             default:
                 throw new ArgumentException($"Invalid loc {loc}");
         }
+    }
+
+    // The area's first turf in world order: lowest z, then lowest y, then lowest x
+    private static DreamObjectTurf? GetFirstTurf(DreamObjectArea area) {
+        DreamObjectTurf? first = null;
+        foreach (var t in area.Turfs) {
+            if (first == null || t.Z < first.Z || (t.Z == first.Z && (t.Y < first.Y || (t.Y == first.Y && t.X < first.X))))
+                first = t;
+        }
+
+        return first;
     }
 
     private void SetScreenLoc(string? screenLoc) {
