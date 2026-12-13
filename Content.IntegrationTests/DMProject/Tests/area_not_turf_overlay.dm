@@ -5,17 +5,15 @@
 	color = "#00ff00"
 /obj/area_not_turf_overlay_mark
 
-/proc/RunTest()
-	if(world.maxx < 3)
-		world.maxx = 3
-	if(world.maxy < 3)
-		world.maxy = 3
-	if(world.maxz < 1)
-		world.maxz = 1
-	var/area/area_not_turf_overlay/A = new
-	var/area/area_not_turf_overlay/other/B = new
-	var/turf/T = locate(1, 1, 1)
-	var/turf/T2 = locate(2, 1, 1)
+/datum/unit_test/area_not_turf_overlay/RunTest()
+	// A z-level of our own, so the turfs we move into our areas don't change other tests' map
+	world.maxz = world.maxz + 1 // Not world.maxz++, which crashes BYOND 516
+	var/z = world.maxz
+	var/area/area_not_turf_overlay/A = areas_by_type[/area/area_not_turf_overlay]
+	var/area/area_not_turf_overlay/other/B = areas_by_type[/area/area_not_turf_overlay/other]
+	var/turf/T = locate(1, 1, z)
+	var/turf/T2 = locate(2, 1, z)
+	var/area/home = T.loc
 	A.contents += T
 	B.contents += T2
 	ASSERT(T.overlays.len == 0)
@@ -36,3 +34,7 @@
 
 	T.overlays.Cut()
 	ASSERT(T.overlays.len == 0)
+
+	home.contents += T
+	home.contents += T2
+	world.maxz = world.maxz - 1
