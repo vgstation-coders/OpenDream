@@ -1161,7 +1161,9 @@ internal class DMExpressionBuilder(ExpressionContext ctx, DMExpressionBuilder.Sc
         }
 
         // The final value in prevPath is our expression's path!
-        return new Dereference(ObjectTree, deref.Location, prevPath, expr, operations);
+        return new Dereference(ObjectTree, deref.Location, prevPath, expr, operations) {
+            Source = deref
+        };
     }
 
     private DMExpression BuildLocate(DMASTLocate locate, DreamPath? inferredPath) {
