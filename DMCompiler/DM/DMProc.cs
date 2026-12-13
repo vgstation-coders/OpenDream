@@ -64,6 +64,18 @@ internal sealed class DMProc {
         }
     }
 
+    /// <summary>
+    /// A dereference whose base (everything before its last operation) is stored in or read from a hidden local.
+    /// See <see cref="DMProcBuilder"/>'s handling of consecutive statements that use the same base.
+    /// </summary>
+    public sealed record DereferenceBase(DMASTDereference Dereference, DMReference Local);
+
+    /// <summary>The next dereference of this AST node stores its base in a hidden local</summary>
+    public DereferenceBase? StashedDereferenceBase;
+
+    /// <summary>The next dereference of this AST node reads its base from a hidden local instead of evaluating it</summary>
+    public DereferenceBase? ReusedDereferenceBase;
+
     public string Name => _astDefinition?.Name ?? "<init>";
     public bool IsVerb { get; set; }
     public bool IsFinal => _astDefinition?.IsFinal ?? false;

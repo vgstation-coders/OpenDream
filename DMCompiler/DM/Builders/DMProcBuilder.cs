@@ -1,3 +1,4 @@
+using System.Linq;
 using DMCompiler.Bytecode;
 using DMCompiler.Compiler;
 using DMCompiler.Compiler.DM;
@@ -58,11 +59,159 @@ internal sealed class DMProcBuilder(DMCompiler compiler, DMObject dmObject, DMPr
             return;
         }
 
-        foreach (DMASTProcStatement statement in block.Statements) {
+        var statements = block.Statements;
+        for (int i = 0; i < statements.Length; i++) {
+            var statement = statements[i];
+            var next = (i + 1 < statements.Length) ? statements[i + 1] : null;
+
             proc.DebugSource(statement.Location);
+
+            var reused = TakeReusedDereferenceBase(statement);
+            PlanReusedDereferenceBase(statement, next);
             ProcessStatement(statement);
+
+            proc.ReusedDereferenceBase = null;
+            proc.StashedDereferenceBase = null;
+
+            // Don't hold on to the object once nothing will use it
+            if (reused != null && _reuseTarget == null) {
+                proc.PushNull();
+                proc.Assign(reused.Local);
+                proc.Pop();
+            }
         }
     }
+
+    #region Reused dereference bases
+
+    // BYOND doesn't evaluate a dereference's base again when the previous statement called a proc on the same base.
+    // In "occupant.forceMove(T)" followed by "occupant.reset_view()", the second statement calls reset_view() on the
+    // object forceMove() was called on, even if forceMove() set occupant to null. vgstation13 relies on this.
+    //
+    // What BYOND 516 does, as found by testing:
+    // - Only a statement whose first dereference is a proc call ("a.b.f()") makes its base ("a.b") reusable.
+    // - The statement that runs right after it reuses that base if its first dereference has the same base, written
+    //   the same way: "a.b.g()", "a.b.v", "a.b.v = x", "x = a.b.g()", "var/x = a.b.g()", "return a.b.g()",
+    //   "if(a.b.g())", "!a.b.g()" and "a.b.g() && x" do. "src.a.b.g()", "a.b.c.g()", "a.b?.g()", "x && a.b.g()" and
+    //   "f(a.b)" don't.
+    // - "Right after" is the next statement in the block, the first statement in an if's body after its condition, or
+    //   the first statement in the body of a spawn() that comes next. An else branch, the statement after a block,
+    //   a while condition and the next iteration of a loop don't reuse it.
+    //
+    // The base is kept in a hidden local, which is only done when the next statement will read it.
+
+    private const string ReusedDereferenceBaseLocal = "<reused dereference base>";
+
+    // The statement that will read the hidden local, and the statement it's reached through (itself, or a spawn)
+    private DMASTProcStatement? _reuseTarget, _reuseVia;
+    private DMProc.DereferenceBase? _reuse;
+
+    private DMProc.DereferenceBase? TakeReusedDereferenceBase(DMASTProcStatement statement) {
+        if (_reuseTarget == statement) {
+            var reused = _reuse;
+
+            proc.ReusedDereferenceBase = reused;
+            _reuseTarget = _reuseVia = null;
+            _reuse = null;
+            return reused;
+        }
+
+        // Control reached something else first, so the base won't be reused
+        if (_reuseVia != statement) {
+            _reuseTarget = _reuseVia = null;
+            _reuse = null;
+        }
+
+        return null;
+    }
+
+    private void PlanReusedDereferenceBase(DMASTProcStatement statement, DMASTProcStatement? next) {
+        var stashed = GetLeadingDereference(statement);
+        if (stashed?.Operations[^1] is not DMASTDereference.CallOperation)
+            return;
+
+        DMASTProcStatement? target, via;
+        switch (statement) {
+            case DMASTProcStatementIf statementIf:
+                target = statementIf.Body.Statements.FirstOrDefault();
+                via = target;
+                break;
+            case not null when next is DMASTProcStatementSpawn spawn:
+                target = spawn.Body.Statements.FirstOrDefault();
+                via = spawn;
+                break;
+            default:
+                target = next;
+                via = next;
+                break;
+        }
+
+        if (target == null)
+            return;
+
+        var reused = GetLeadingDereference(target);
+        if (reused == null || GetDereferenceBaseKey(reused) != GetDereferenceBaseKey(stashed))
+            return;
+
+        if (proc.GetLocalVariable(ReusedDereferenceBaseLocal) == null)
+            proc.TryAddLocalVariable(ReusedDereferenceBaseLocal, null, DMValueType.Anything);
+
+        var local = proc.GetLocalVariableReference(ReusedDereferenceBaseLocal, statement.Location);
+
+        proc.StashedDereferenceBase = new(stashed, local);
+        _reuse = new(reused, local);
+        _reuseTarget = target;
+        _reuseVia = via;
+    }
+
+    /// <summary>The dereference a statement starts with, if BYOND could reuse its base</summary>
+    private static DMASTDereference? GetLeadingDereference(DMASTProcStatement statement) {
+        return statement switch {
+            DMASTProcStatementExpression statementExpression => GetLeadingDereference(statementExpression.Expression),
+            DMASTProcStatementVarDeclaration { IsGlobal: false, IsConst: false } varDeclaration => GetLeadingDereference(varDeclaration.Value),
+            DMASTProcStatementReturn statementReturn => GetLeadingDereference(statementReturn.Value),
+            DMASTProcStatementIf statementIf => GetLeadingDereference(statementIf.Condition),
+            _ => null
+        };
+    }
+
+    private static DMASTDereference? GetLeadingDereference(DMASTExpression? expression) {
+        return expression switch {
+            DMASTDereference deref => GetDereferenceBaseKey(deref) != null ? deref : null,
+            DMASTAssign or DMASTAppend or DMASTRemove or DMASTCombine or DMASTMask or DMASTLogicalAndAssign or
+                DMASTLogicalOrAssign or DMASTMultiplyAssign or DMASTDivideAssign or DMASTLeftShiftAssign or
+                DMASTRightShiftAssign or DMASTXorAssign or DMASTModulusAssign or DMASTModulusModulusAssign
+                => GetLeadingDereference(((DMASTBinary)expression).RHS) ?? GetLeadingDereference(((DMASTBinary)expression).LHS),
+            DMASTAnd and => GetLeadingDereference(and.LHS),
+            DMASTOr or => GetLeadingDereference(or.LHS),
+            DMASTNot not => GetLeadingDereference(not.Value),
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// The dereference's base as written ("a.b" for "a.b.f()"), or null if it isn't a var with fields of it
+    /// </summary>
+    private static string? GetDereferenceBaseKey(DMASTDereference deref) {
+        if (deref.Expression is not DMASTIdentifier identifier)
+            return null;
+
+        var last = deref.Operations[^1];
+        if (last.Safe || last is not (DMASTDereference.FieldOperation or DMASTDereference.CallOperation))
+            return null;
+
+        var key = identifier.Identifier;
+        for (int i = 0; i < deref.Operations.Length - 1; i++) {
+            if (deref.Operations[i] is not DMASTDereference.FieldOperation { Safe: false } field)
+                return null;
+
+            key += (field.NoSearch ? ":" : ".") + field.Identifier;
+        }
+
+        return key;
+    }
+
+    #endregion
 
     private void ProcessStatement(DMASTProcStatement statement) {
         switch (statement) {

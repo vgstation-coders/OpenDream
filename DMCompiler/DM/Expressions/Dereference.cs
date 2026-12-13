@@ -2,6 +2,7 @@ using DMCompiler.Bytecode;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using DMCompiler.Compiler;
+using DMCompiler.Compiler.DM.AST;
 
 namespace DMCompiler.DM.Expressions;
 
@@ -52,6 +53,12 @@ internal class Dereference : LValue {
 
     private readonly DMExpression _expression;
     private readonly Operation[] _operations;
+
+    /// <summary>
+    /// The AST node this was built from, which <see cref="DMProc.StashedDereferenceBase"/> and
+    /// <see cref="DMProc.ReusedDereferenceBase"/> refer to
+    /// </summary>
+    public DMASTDereference? Source { get; init; }
 
     public Dereference(DMObjectTree objectTree, Location location, DreamPath? path, DMExpression expression, Operation[] operations)
         : base(location, null) {
@@ -139,14 +146,34 @@ internal class Dereference : LValue {
         }
     }
 
+    /// <summary>
+    /// Pushes the value our last operation acts on: the base expression with every operation but the last performed on it
+    /// </summary>
+    private void EmitPushLastOperand(ExpressionContext ctx, string endLabel, ShortCircuitMode shortCircuitMode) {
+        if (Source != null && ctx.Proc.ReusedDereferenceBase is { } reused && ReferenceEquals(reused.Dereference, Source)) {
+            // BYOND uses the object the previous statement called a proc on, without reading the vars again
+            ctx.Proc.ReusedDereferenceBase = null;
+            ctx.Proc.PushReferenceValue(reused.Local);
+        } else {
+            _expression.EmitPushValue(ctx);
+
+            for (int i = 0; i < _operations.Length - 1; i++) {
+                EmitOperation(ctx, _operations[i], endLabel, shortCircuitMode);
+            }
+        }
+
+        if (Source != null && ctx.Proc.StashedDereferenceBase is { } stashed && ReferenceEquals(stashed.Dereference, Source)) {
+            // Keep it for the next statement, which uses the same base
+            ctx.Proc.StashedDereferenceBase = null;
+            ctx.Proc.Assign(stashed.Local);
+        }
+    }
+
     public override void EmitPushValue(ExpressionContext ctx) {
         string endLabel = ctx.Proc.NewLabelName();
 
-        _expression.EmitPushValue(ctx);
-
-        foreach (var operation in _operations) {
-            EmitOperation(ctx, operation, endLabel, ShortCircuitMode.KeepNull);
-        }
+        EmitPushLastOperand(ctx, endLabel, ShortCircuitMode.KeepNull);
+        EmitOperation(ctx, _operations[^1], endLabel, ShortCircuitMode.KeepNull);
 
         ctx.Proc.AddLabel(endLabel);
     }
@@ -157,12 +184,7 @@ internal class Dereference : LValue {
 
     public override DMReference EmitReference(ExpressionContext ctx, string endLabel,
         ShortCircuitMode shortCircuitMode = ShortCircuitMode.KeepNull) {
-        _expression.EmitPushValue(ctx);
-
-        // Perform all except for our last operation
-        for (int i = 0; i < _operations.Length - 1; i++) {
-            EmitOperation(ctx, _operations[i], endLabel, shortCircuitMode);
-        }
+        EmitPushLastOperand(ctx, endLabel, shortCircuitMode);
 
         var operation = _operations[^1];
 
