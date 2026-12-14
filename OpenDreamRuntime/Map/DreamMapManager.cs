@@ -203,6 +203,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     public void SetTurfAppearance(DreamObjectTurf turf, ImmutableAppearance appearance) {
         var oldAppearance = (ImmutableAppearance?)turf.Appearance;
         appearance.EnabledMouseEvents = _atomManager.GetEnabledMouseEvents(turf);
+        turf.OwnAppearance = appearance; // What DM code sees. Clients are sent it with the area drawn over it.
 
         if (turf.Cell.Area.Appearance != _appearanceSystem.DefaultAppearance) {
             if (!appearance.Overlays.Contains(turf.Cell.Area.Appearance)) {
@@ -357,14 +358,8 @@ public sealed partial class DreamMapManager : IDreamMapManager {
                 for (var x = 1; x <= oldSize.X; x++) {
                     for (var y = 1; y <= oldSize.Y; y++) {
                         if (x > size.X || y > size.Y) {
-                            var deleteCell = oldCells[x - 1, y - 1];
-                            deleteCell.Turf.DecRef();
-                            deleteCell.Turf.Delete();
+                            DeleteCell(oldCells[x - 1, y - 1]);
                             _mapSystem.SetTile(existingLevel.Grid, new Vector2i(x, y), Tile.Empty);
-                            foreach (var movableToDelete in deleteCell.Movables) {
-                                movableToDelete.DecRef();
-                                movableToDelete.Delete();
-                            }
                         } else {
                             existingLevel.Cells[x - 1, y - 1] = oldCells[x - 1, y - 1];
                         }
@@ -397,11 +392,33 @@ public sealed partial class DreamMapManager : IDreamMapManager {
 
             UpdateTiles();
         } else if (levels < Levels) {
-            _levels.RemoveRange(levels, Levels - levels);
+            // Delete the levels' maps before removing them, as Levels counts them
             for (int z = Levels; z > levels; z--) {
+                foreach (var cell in _levels[z - 1].Cells)
+                    DeleteCell(cell);
+
                 _mapSystem.DeleteMap(new MapId(z));
             }
+
+            _levels.RemoveRange(levels, Levels - levels);
         }
+    }
+
+    /// <summary>
+    /// Deletes a cell's turf and everything on it, for when the map shrinks
+    /// </summary>
+    private static void DeleteCell(Cell cell) {
+        cell.Area.Turfs.Remove(cell.Turf);
+        cell.Area.ResetCoordinateCache();
+
+        // Deleting a movable takes it off the cell
+        foreach (var movable in cell.Movables.ToArray()) {
+            movable.DecRef();
+            movable.Delete();
+        }
+
+        cell.Turf.DecRef();
+        cell.Turf.Delete();
     }
 
     private bool IsInvalidCoordinate(Vector2i pos, int z) {
