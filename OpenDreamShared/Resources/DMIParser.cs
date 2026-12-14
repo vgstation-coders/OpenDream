@@ -8,7 +8,6 @@ using System.Text;
 using OpenDreamShared.Dream;
 using System.Globalization;
 using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Gif;
 using SixLabors.ImageSharp.PixelFormats;
 
 namespace OpenDreamShared.Resources;

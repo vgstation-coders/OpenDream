@@ -6,8 +6,8 @@ using SixLabors.ImageSharp.PixelFormats;
 namespace OpenDreamRuntime.Resources;
 
 public sealed class IconResource : DreamResource {
-    public Image<Rgba32> Texture => _texture ??= DMIParser.LoadImage(new MemoryStream(ResourceData));
-    public DMIParser.ParsedDMIDescription DMI => _dmi ??= DMIParser.ParseDMI(new MemoryStream(ResourceData));
+    public Image<Rgba32> Texture => _texture ??= DMIParser.LoadImage(new MemoryStream(ResourceData!));
+    public DMIParser.ParsedDMIDescription DMI => _dmi ??= DMIParser.ParseDMI(new MemoryStream(ResourceData!));
 
     private Image<Rgba32>? _texture;
     private DMIParser.ParsedDMIDescription? _dmi;
