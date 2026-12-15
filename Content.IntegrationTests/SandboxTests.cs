@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Linq;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using Robust.Shared.ContentPack;
@@ -17,6 +18,10 @@ namespace Content.IntegrationTests;
 /// and exits if any of them uses an API the sandbox doesn't allow. The other integration tests
 /// load content through TestingModLoader, which skips that check, so without this test a forbidden
 /// call only shows up when a player's client refuses to start.
+///
+/// Run it without code coverage. Collecting coverage (dotnet test --collect) rewrites the test's copies of the
+/// assemblies and adds coverlet's hit tracker, which uses file, thread and AppDomain APIs the sandbox forbids,
+/// so the check would fail on code clients never get. CI runs these tests in a step of their own, without coverage.
 /// </remarks>
 [TestFixture]
 public sealed class SandboxTests : ContentIntegrationTest {
@@ -25,6 +30,9 @@ public sealed class SandboxTests : ContentIntegrationTest {
     [TestCase(typeof(OpenDreamClient.EntryPoint))]
     public async Task ClientAssemblyPassesSandbox(Type entryPoint) {
         var assembly = entryPoint.Assembly;
+        Assert.That(assembly.GetTypes().Any(type => type.Namespace == "Coverlet.Core.Instrumentation.Tracker"), Is.False,
+            $"{assembly.GetName().Name} has been instrumented for code coverage, which the sandbox rejects. Run this test without --collect.");
+
         var client = StartClient();
         await client.WaitIdleAsync();
 

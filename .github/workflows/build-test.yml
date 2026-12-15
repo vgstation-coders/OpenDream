@@ -47,11 +47,18 @@ jobs:
       run: |
         $env:COMPlus_gcServer=1
         dotnet test --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults Content.Tests/Content.Tests.csproj -v n
+    # The client sandbox check runs without code coverage, and the coverage run below leaves it out.
+    # Collecting coverage rewrites the test's copies of the content assemblies and adds coverlet's hit tracker,
+    # which uses file, thread and AppDomain APIs the sandbox forbids, so the check would fail on code clients never get.
+    - name: Content.IntegrationTests (Client Sandbox)
+      shell: pwsh
+      run: |
+        dotnet test --no-build Content.IntegrationTests/Content.IntegrationTests.csproj --filter "FullyQualifiedName~Content.IntegrationTests.SandboxTests" -v n
     - name: Content.IntegrationTests
       shell: pwsh
       run: |
         $env:COMPlus_gcServer=1
-        dotnet test --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults Content.IntegrationTests/Content.IntegrationTests.csproj -v n
+        dotnet test --no-build --collect:"XPlat Code Coverage" --results-directory ./TestResults Content.IntegrationTests/Content.IntegrationTests.csproj --filter "FullyQualifiedName!~Content.IntegrationTests.SandboxTests" -v n
 
     - name: Upload Coverage to CodeCov
       uses: codecov/codecov-action@v5
