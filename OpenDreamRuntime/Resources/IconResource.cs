@@ -21,17 +21,17 @@ public sealed class IconResource : DreamResource {
                 return data;
 
             if (_convertedFrom != data) { // Converted again if the file is reloaded
-                _converted = OtherIconFormats.ConvertToDmi(data);
+                field = OtherIconFormats.ConvertToDmi(data);
                 _convertedFrom = data;
             }
 
-            return _converted;
+            return field;
         }
     }
 
     private Image<Rgba32>? _texture;
     private DMIParser.ParsedDMIDescription? _dmi;
-    private byte[]? _converted, _convertedFrom;
+    private byte[]? _convertedFrom;
 
     public IconResource(int id, string? filePath, string? resourcePath) : base(id, filePath, resourcePath) { }
 
