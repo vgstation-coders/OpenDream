@@ -358,7 +358,7 @@ public sealed partial class DreamReplayRecorder {
 
             byte[]? data;
             try {
-                data = resource.ResourceData;
+                data = resource.ClientData; // What the client would have loaded
             } catch (Exception e) {
                 _sawmill.Warning($"Couldn't read resource {resourceId} ({resource.ResourcePath}) for the replay: {e.Message}");
                 continue;

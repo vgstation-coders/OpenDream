@@ -1,10 +1,8 @@
-using System.IO;
 using System.Linq;
 using OpenDreamRuntime.Resources;
 using OpenDreamShared;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
-using OpenDreamShared.Resources;
 using Robust.Shared.Configuration;
 using Robust.Shared.Map.Components;
 using SixLabors.ImageSharp.PixelFormats;
@@ -274,12 +272,12 @@ public sealed partial class ServerDreamLightsSystem {
     private Dictionary<(string? State, AtomDirection Direction), Vector3> FindFloorTints(int iconId) {
         var tints = new Dictionary<(string? State, AtomDirection Direction), Vector3>();
         if (!_resourceManager.TryLoadResource(iconId, out var resource) || resource is not IconResource icon ||
-            icon.ResourceData == null)
+            icon.ClientData is not { } iconData)
             return tints;
 
         try {
             var dmi = icon.DMI;
-            using var image = DMIParser.LoadImage(new MemoryStream(icon.ResourceData));
+            using var image = Image.Load<Rgba32>(iconData); // ClientData, so a GIF's frames are laid out as its DMI says
             var size = new Vector2i(dmi.Width, dmi.Height);
 
             foreach (var state in dmi.States.Values) {

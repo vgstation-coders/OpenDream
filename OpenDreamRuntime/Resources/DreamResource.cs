@@ -35,6 +35,11 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
 
     private byte[]? _resourceDataBacking;
 
+    /// <summary>
+    /// What a client gets when it loads this resource. Usually the file itself.
+    /// </summary>
+    public virtual byte[]? ClientData => ResourceData;
+
     #if TOOLS
     private ProfilerMemory? _tracyMemoryId;
     #endif

@@ -6,6 +6,7 @@
         <Nullable>enable</Nullable>
         <NoWarn>NU1507</NoWarn>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     </PropertyGroup>
 
     <ItemGroup>
@@ -22,5 +23,6 @@
 
     <ItemGroup>
       <ProjectReference Include="..\RobustToolbox\Robust.Packaging\Robust.Packaging.csproj" />
+      <PackageReference Include="SixLabors.ImageSharp" />
     </ItemGroup>
 </Project>

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using NUnit.Framework;
+using OpenDreamPackaging;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Resources;
 using SixLabors.ImageSharp;
@@ -10,7 +11,8 @@ using SixLabors.ImageSharp.PixelFormats;
 namespace Content.Tests;
 
 /// <summary>
-/// GIFs and JPEGs used as icons, which BYOND takes as well as DMIs (vgstation13's lobby splash screens are mostly GIFs)
+/// GIFs and JPEGs used as icons, which BYOND takes as well as DMIs (vgstation13's lobby splash screens are mostly GIFs).
+/// The server converts them to DMIs, and these read the result the way a client does.
 /// </summary>
 [TestFixture]
 public sealed class OtherIconFormatsTests {
@@ -18,7 +20,7 @@ public sealed class OtherIconFormatsTests {
         new(255, 0, 0), new(0, 255, 0), new(0, 0, 255), new(255, 255, 0), new(255, 0, 255)
     ];
 
-    private static MemoryStream MakeGif(int width, int height, params int[] delays) {
+    private static byte[] MakeGif(int width, int height, params int[] delays) {
         using var image = new Image<Rgba32>(width, height, FrameColors[0]);
         image.Frames.RootFrame.Metadata.GetGifMetadata().FrameDelay = delays[0];
 
@@ -28,16 +30,27 @@ public sealed class OtherIconFormatsTests {
             image.Frames.AddFrame(frame.Frames.RootFrame);
         }
 
-        var stream = new MemoryStream();
+        using var stream = new MemoryStream();
         image.SaveAsGif(stream);
-        return stream;
+        return stream.ToArray();
+    }
+
+    /// <summary>
+    /// Converts an icon and reads it back as a client does (OpenDreamClient's DMIResource)
+    /// </summary>
+    private static (DMIParser.ParsedDMIDescription Description, Image<Rgba32> Image) ConvertAndRead(byte[] file) {
+        Assert.That(OtherIconFormats.IsGifOrJpeg(file));
+
+        var dmi = OtherIconFormats.ConvertToDmi(file);
+        var description = DMIParser.ParseDMI(new MemoryStream(dmi));
+        var image = Image.Load<Rgba32>(dmi);
+        return (description, image);
     }
 
     [Test]
     public void AnimatedGifIsOneStateWithAFramePerGifFrame() {
-        using var stream = MakeGif(6, 4, 5, 20, 0, 1, 7);
-        var description = DMIParser.ParseDMI(stream);
-        using var image = DMIParser.LoadImage(stream);
+        var (description, image) = ConvertAndRead(MakeGif(6, 4, 5, 20, 0, 1, 7));
+        using var _ = image;
 
         Assert.That(description.Width, Is.EqualTo(6));
         Assert.That(description.Height, Is.EqualTo(4));
@@ -64,15 +77,15 @@ public sealed class OtherIconFormatsTests {
 
     [Test]
     public void StillGifIsOneFrame() {
-        using var stream = MakeGif(5, 3, 0);
-        var description = DMIParser.ParseDMI(stream);
-        using var image = DMIParser.LoadImage(stream);
+        var (description, image) = ConvertAndRead(MakeGif(5, 3, 0));
+        using var _ = image;
 
         Assert.That(description.Width, Is.EqualTo(5));
         Assert.That(description.Height, Is.EqualTo(3));
         Assert.That(description.States[string.Empty].GetFrames(AtomDirection.South), Has.Length.EqualTo(1));
         Assert.That(image.Width, Is.EqualTo(5));
         Assert.That(image.Height, Is.EqualTo(3));
+        Assert.That(image[4, 2], Is.EqualTo(FrameColors[0]));
     }
 
     [Test]
@@ -81,13 +94,22 @@ public sealed class OtherIconFormatsTests {
         using var stream = new MemoryStream();
         source.SaveAsJpeg(stream);
 
-        var description = DMIParser.ParseDMI(stream);
-        using var image = DMIParser.LoadImage(stream);
+        var (description, image) = ConvertAndRead(stream.ToArray());
+        using var _ = image;
 
         Assert.That(description.Width, Is.EqualTo(7));
         Assert.That(description.Height, Is.EqualTo(9));
         Assert.That(description.States[string.Empty].GetFrames(AtomDirection.South), Has.Length.EqualTo(1));
         Assert.That(image.Width, Is.EqualTo(7));
         Assert.That(image.Height, Is.EqualTo(9));
+    }
+
+    [Test]
+    public void PngIsNotConverted() {
+        using var source = new Image<Rgba32>(2, 2, FrameColors[2]);
+        using var stream = new MemoryStream();
+        source.SaveAsPng(stream);
+
+        Assert.That(OtherIconFormats.IsGifOrJpeg(stream.ToArray()), Is.False);
     }
 }

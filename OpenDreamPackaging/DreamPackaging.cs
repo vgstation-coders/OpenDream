@@ -43,7 +43,11 @@ public static class DreamPackaging {
             var path = $"Rsc/{i + 1}";
             var diskPath = Path.Combine(dreamRootDir, resource);
 
-            inputPass.InjectFileFromDisk(path, diskPath);
+            // A GIF or JPEG icon goes to clients as a DMI, which is all they can decode
+            if (OtherIconFormats.TryConvertFile(diskPath, out var dmi))
+                inputPass.InjectFileFromMemory(path, dmi);
+            else
+                inputPass.InjectFileFromDisk(path, diskPath);
         }
 
         if (extraResources == null)
