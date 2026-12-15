@@ -71,7 +71,7 @@ public sealed class DMIResource : DreamResource {
 
         dmiStream.Seek(0, SeekOrigin.Begin);
 
-        Image<Rgba32> image = DMIParser.LoadImage(dmiStream);
+        Image<Rgba32> image = Image.Load<Rgba32>(dmiStream);
         foreach (ref var pixel in image.GetPixelSpan()) {
             if (pixel.A == 0)
                 pixel = default; // BYOND ignores its color, but a color matrix could make it visible
@@ -132,7 +132,7 @@ public sealed class DMIResource : DreamResource {
             _frameShapes = new Dictionary<Vector2i, FrameShape>();
 
             using var dmiStream = new MemoryStream(Data);
-            using var image = DMIParser.LoadImage(dmiStream);
+            using var image = Image.Load<Rgba32>(dmiStream);
             foreach (var state in Description.States.Values) {
                 foreach (var parsedFrames in state.Directions.Values) {
                     foreach (var parsedFrame in parsedFrames) {
@@ -199,7 +199,7 @@ public sealed class DMIResource : DreamResource {
             return _textureWithoutBlack;
 
         using var dmiStream = new MemoryStream(Data);
-        using var image = DMIParser.LoadImage(dmiStream);
+        using var image = Image.Load<Rgba32>(dmiStream);
         foreach (ref var pixel in image.GetPixelSpan()) {
             if (pixel is { R: 0, G: 0, B: 0 })
                 pixel.A = 0;
@@ -245,7 +245,7 @@ public sealed class DMIResource : DreamResource {
     private Rgba32[] GetImagePixels() {
         if (_pixels == null) {
             using var dmiStream = new MemoryStream(Data);
-            using var image = DMIParser.LoadImage(dmiStream);
+            using var image = Image.Load<Rgba32>(dmiStream);
 
             _pixels = image.GetPixelSpan().ToArray();
         }
@@ -519,7 +519,7 @@ public sealed class DMIResource : DreamResource {
 
         dmiStream.Seek(0, SeekOrigin.Begin);
 
-        Image<Rgba32> image = DMIParser.LoadImage(dmiStream);
+        Image<Rgba32> image = Image.Load<Rgba32>(dmiStream);
         var state = description.GetStateOrDefault(stateName);
         if (!(state?.Directions.TryGetValue(AtomDirection.South, out var frames) ?? false))
             return null;
