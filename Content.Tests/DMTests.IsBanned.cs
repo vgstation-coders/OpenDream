@@ -141,12 +141,12 @@ public sealed partial class DMTests {
     /// Does what the server's network manager does with a new connection
     /// </summary>
     /// <returns>What the player is told, if they're refused</returns>
-    private string? Connect(string key, string address) {
+    private string? Connect(string name, string address, NetUserId? userId = null) {
         var args = new NetConnectingArgs(
-            new NetUserData(new NetUserId(Guid.NewGuid()), key),
+            new NetUserData(userId ?? new NetUserId(Guid.NewGuid()), name),
             new IPEndPoint(IPAddress.Parse(address), 1234),
             LoginType.Guest);
-        var task = _dreamMan.RefuseIfBanned(args);
+        var task = _dreamMan.HandleConnecting(args);
 
         for (var i = 0; i < 100 && !task.IsCompleted; i++) {
             _gameTiming.CurTick = new GameTick(_gameTiming.CurTick.Value + 1); // For the procs that sleep

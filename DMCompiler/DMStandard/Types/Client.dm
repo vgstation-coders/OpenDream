@@ -38,6 +38,8 @@
 	var/ckey as text|null|opendream_nocompiletimeset
 	var/connection as opendream_readonly|opendream_nocompiletimeset
 	var/computer_id = 0 as opendream_readonly|opendream_nocompiletimeset
+	var/opendream_user_id as opendream_readonly|opendream_nocompiletimeset // Not in BYOND: the ID of the player's account, see /world/proc/opendream_key()
+	var/opendream_account_created as opendream_readonly|opendream_nocompiletimeset // Not in BYOND: the day the player's account was made, "YYYY-MM-DD", or null if it isn't known
 	var/tick_lag = 0 as opendream_unimplemented
 	var/authenticate = TRUE as opendream_unimplemented|opendream_readonly // TODO: auth.mode CVar
 

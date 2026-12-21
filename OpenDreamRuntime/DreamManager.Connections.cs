@@ -35,6 +35,9 @@ public sealed partial class DreamManager {
     private readonly Dictionary<NetUserId, DreamConnection> _connections = new();
     private readonly Dictionary<string, NetUserId> _guestIds = new();
 
+    /// <summary>The keys that /world/opendream_key() gave players who are connecting, until they're in</summary>
+    private readonly Dictionary<NetUserId, string> _keysAtConnect = new();
+
     public IEnumerable<DreamConnection> Connections => _connections.Values;
 
     public ushort? ActiveTopicPort {
@@ -56,7 +59,7 @@ public sealed partial class DreamManager {
 
     private void InitializeConnectionManager() {
         _netManager.AssignUserIdCallback = AssignGuestIdTask;
-        _netManager.Connecting += RefuseIfBanned;
+        _netManager.Connecting += HandleConnecting;
         _playerManager.PlayerStatusChanged += OnPlayerStatusChanged;
 
         _netManager.RegisterNetMessage<MsgUpdateStatPanels>();
@@ -122,21 +125,84 @@ public sealed partial class DreamManager {
     }
 
     /// <summary>
-    /// Asks /world/IsBanned() about a player who is connecting, before they get a client, and refuses them if it says so
+    /// Asks /world/opendream_key() for the key of a player who is connecting, then /world/IsBanned() about them
+    /// under it, before they get a client. Refuses them if either says so.
     /// </summary>
-    public async Task RefuseIfBanned(NetConnectingArgs args) {
-        // The server may be full already, or the world may still be waiting for the debugger to start it.
-        // BYOND doesn't ask about anyone playing from the server's own computer either.
-        if (args.IsDenied || !Initialized || IPAddress.IsLoopback(args.IP.Address))
+    public async Task HandleConnecting(NetConnectingArgs args) {
+        _keysAtConnect.Remove(args.UserId);
+
+        // The server may be full already, or the world may still be waiting for the debugger to start it
+        if (args.IsDenied || !Initialized)
             return;
 
-        var address = DreamConnection.GetAddressText(args.IP.Address);
-        var refusal = await GetBanRefusal(args.UserName, address);
-        if (refusal == null)
+        var key = await GetKey(args.UserId, args.UserName);
+        if (key == null) {
+            args.Deny("The server couldn't look up your account. Try again later.");
             return;
+        }
 
-        _sawmill.Info($"Denied access to '{args.UserName}' connecting from {address}");
-        args.Deny(refusal);
+        if (key != args.UserName)
+            _sawmill.Info($"'{args.UserName}' plays as '{key}'");
+
+        var ckey = DreamProcNativeHelpers.Ckey(key);
+        foreach (var (userId, connection) in _connections) {
+            if (userId != args.UserId && connection.Session != null && DreamProcNativeHelpers.Ckey(connection.Key) == ckey) {
+                _sawmill.Info($"Denied access to '{args.UserName}': '{connection.Key}' is already connected");
+                args.Deny($"Someone is already playing as {key}.");
+                return;
+            }
+        }
+
+        // BYOND doesn't ask about anyone playing from the server's own computer
+        if (!IPAddress.IsLoopback(args.IP.Address)) {
+            var address = DreamConnection.GetAddressText(args.IP.Address);
+            var refusal = await GetBanRefusal(key, address);
+            if (refusal != null) {
+                _sawmill.Info($"Denied access to '{key}' connecting from {address}");
+                args.Deny(refusal);
+                return;
+            }
+        }
+
+        _keysAtConnect[args.UserId] = key;
+    }
+
+    /// <summary>
+    /// Calls /world/opendream_key(), which may sleep
+    /// </summary>
+    /// <returns>The player's key, or null if they have none</returns>
+    private Task<string?> GetKey(NetUserId userId, string userName) {
+        var key = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        DreamThread.Run("opendream_key", async state => {
+            try {
+                using var result = await state.Call(WorldInstance.GetProc("opendream_key"), WorldInstance, null,
+                    new DreamValue(userId.ToString()),
+                    new DreamValue(userName));
+
+                key.SetResult(ReadKey(result, userName));
+            } finally {
+                // An error that ends the whole thread leaves no return value, so the player has no key. Falling back
+                // to their account's name would hand them the key of whoever else has that name.
+                if (key.TrySetResult(null))
+                    _sawmill.Warning($"Denied access to '{userName}': /world/opendream_key() ended without returning");
+            }
+
+            return DreamValue.Null;
+        }).Dispose();
+
+        return key.Task;
+    }
+
+    /// <summary>
+    /// Reads the return value of /world/opendream_key(), which must be text that has a ckey
+    /// </summary>
+    private string? ReadKey(DreamValue key, string userName) {
+        if (key.TryGetValueAsString(out var text) && DreamProcNativeHelpers.Ckey(text) != string.Empty)
+            return text;
+
+        _sawmill.Warning($"Denied access to '{userName}': /world/opendream_key() gave them the key {key}, which can't be one");
+        return null;
     }
 
     /// <summary>
@@ -206,7 +272,7 @@ public sealed partial class DreamManager {
     private static partial Regex HtmlTagRegex();
 
     private void ShutdownConnectionManager() {
-        _netManager.Connecting -= RefuseIfBanned;
+        _netManager.Connecting -= HandleConnecting;
         _worldTopicSocket!.Dispose();
         _worldTopicCancellationToken!.Cancel();
     }
@@ -402,10 +468,15 @@ public sealed partial class DreamManager {
                 break;
 
             case SessionStatus.InGame: {
-                if (!_connections.TryGetValue(e.Session.UserId, out var connection)) {
-                    connection = new DreamConnection(e.Session.Name);
+                if (!_keysAtConnect.Remove(e.Session.UserId, out var key))
+                    key = e.Session.Name;
 
-                    _connections.Add(e.Session.UserId, connection);
+                // Someone whose key has changed since they were last here, such as by linking their account to
+                // another key, comes back as a new player. Their old connection has already been disconnected.
+                if (!_connections.TryGetValue(e.Session.UserId, out var connection) || connection.Key != key) {
+                    connection = new DreamConnection(key, e.Session.UserId);
+
+                    _connections[e.Session.UserId] = connection;
                 }
 
                 connection.HandleConnection(e.Session);

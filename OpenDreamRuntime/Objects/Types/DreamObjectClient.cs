@@ -1,3 +1,4 @@
+using System.Globalization;
 using DMCompiler.Bytecode;
 using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Procs.Native;
@@ -76,6 +77,14 @@ public sealed class DreamObjectClient : DreamObject {
                 return true;
             case "computer_id":
                 value = new(DreamConnection.GetComputerId(Connection.Key));
+                return true;
+            case "opendream_user_id":
+                value = new(Connection.UserId.ToString());
+                return true;
+            case "opendream_account_created":
+                value = Connection.AccountCreated is { } created
+                    ? new(created.ToUniversalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+                    : DreamValue.Null;
                 return true;
             case "address":
                 // TODO: Session could be null if this is gotten from /mob/Logout() or /client/Del()

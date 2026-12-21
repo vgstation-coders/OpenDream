@@ -14,6 +14,7 @@ using OpenDreamRuntime.Resources;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Network.Messages;
 using Robust.Shared.Enums;
+using Robust.Shared.Network;
 using Robust.Shared.Player;
 using SpaceWizards.Sodium;
 
@@ -44,6 +45,12 @@ public sealed partial class DreamConnection {
     [ViewVariables] public ICommonSession? Session { get; private set; }
     [ViewVariables] public DreamObjectClient? Client { get; private set; }
     [ViewVariables] public string Key { get; }
+
+    /// <summary>The ID of the player's account, for client.opendream_user_id</summary>
+    [ViewVariables] public NetUserId UserId { get; }
+
+    /// <summary>When the player's account was made, if the auth server said, for client.opendream_account_created</summary>
+    [ViewVariables] public DateTime? AccountCreated { get; private set; }
 
     [ViewVariables] public DreamObjectMob? Mob {
         get => _mob;
@@ -125,9 +132,10 @@ public sealed partial class DreamConnection {
         }
     }
 
-    public DreamConnection(string key) {
+    public DreamConnection(string key, NetUserId userId = default) {
         IoCManager.InjectDependencies(this);
         Key = key;
+        UserId = userId;
 
         _entitySystemManager.TryGetEntitySystem(out _screenOverlaySystem);
         _entitySystemManager.TryGetEntitySystem(out _clientImagesSystem);
@@ -158,6 +166,7 @@ public sealed partial class DreamConnection {
 
     public void HandleConnection(ICommonSession session) {
         Session = session;
+        AccountCreated = session.Channel.UserData.CreatedTime;
 
         // A replay viewer following this player starts their screen and images over
         _replayRecorder.RecordClientReset(session);

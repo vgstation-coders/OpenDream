@@ -243,3 +243,19 @@ var/global/args_evaluated = ""
 		background.master.contents -= src
 		background.master.contents += src
 	box.show_to(usr)
+
+//Used by GameTests.Keys.cs: the keys some players play as, by their account's name
+var/global/list/test_keys = list()
+var/global/list/test_key_user_ids = list()
+
+/world/opendream_key(user_id, name)
+	test_key_user_ids[name] = user_id
+	if(name in test_keys)
+		return test_keys[name]
+	return ..()
+
+/proc/set_test_key(name, key)
+	test_keys[name] = key
+
+/proc/get_test_key_user_id(name)
+	return test_key_user_ids[name]

@@ -73,6 +73,13 @@
 		set opendream_unsupported = "OpenDream does not have a premium tier"
 	proc/IsBanned(key,address,computer_id,type)
 
+	// Not in BYOND: asked when a player connects, before IsBanned(), for the key they play as.
+	// user_id is their account's ID, which stays the same when they rename the account, and name is the account's name.
+	// A player given no key, as when an override has a runtime error before it returns one, can't join.
+	// Remove OPENDREAM_KEY_HOOK_EXISTS if this is ever removed
+	proc/opendream_key(user_id, name)
+		return name
+
 	proc/Error(exception)
 
 	proc/Reboot()
