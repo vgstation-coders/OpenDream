@@ -277,6 +277,21 @@ public sealed partial class DreamManager {
         _worldTopicCancellationToken!.Cancel();
     }
 
+    /// <summary>
+    /// A world topic as the log shows it: each parameter's name, with its value replaced by "…".
+    /// Values can be passwords and keys that games keep out of their own logs.
+    /// </summary>
+    public static string TopicForLog(string topic) {
+        var parts = topic.Split('&');
+        for (int i = 0; i < parts.Length; i++) {
+            int equals = parts[i].IndexOf('=');
+            if (equals >= 0)
+                parts[i] = parts[i][..equals] + "=…";
+        }
+
+        return string.Join('&', parts);
+    }
+
     private async Task ConsumeAndHandleWorldTopicSocket(Socket remote, CancellationToken cancellationToken) {
         var topicId = ++_topicsProcessed;
         try {
@@ -319,7 +334,7 @@ public sealed partial class DreamManager {
                     }
 
                     var remoteAddress = (remote.RemoteEndPoint as IPEndPoint)!.Address.ToString();
-                    _sawmill.Debug($"World Topic #{topicId}: '{remoteAddress}' -> '{topic}'");
+                    _sawmill.Debug($"World Topic #{topicId}: '{remoteAddress}' -> '{TopicForLog(topic)}'");
                     var tcs = new TaskCompletionSource<DreamValue>();
                     DreamThread.Run("Topic Handler", async state => {
                         var topicProc = WorldInstance.GetProc("Topic");
