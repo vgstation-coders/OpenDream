@@ -257,11 +257,31 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private void RxUpdateStatPanels(MsgUpdateStatPanels message) {
-        DefaultInfo?.UpdateStatPanels(message);
+        foreach (var info in InfoControls)
+            info.UpdateStatPanels(message);
     }
 
     private void RxSelectStatPanel(MsgSelectStatPanel message) {
-        DefaultInfo?.SelectStatPanel(message.StatPanel);
+        foreach (var info in InfoControls)
+            info.SelectStatPanel(message.StatPanel);
+    }
+
+    /// <summary>
+    /// The info controls that show the stat or verb panels: the default one, and any other a skin gives
+    /// show-stat-panels or show-verb-panels, which aren't BYOND attributes. BYOND fills only the default one.
+    /// </summary>
+    public IEnumerable<ControlInfo> InfoControls {
+        get {
+            if (DefaultInfo != null)
+                yield return DefaultInfo;
+
+            foreach (var window in Windows.Values) {
+                foreach (var control in window.ChildControls) {
+                    if (control is ControlInfo info && info != DefaultInfo && info.ShowsPanelsOfItsOwn)
+                        yield return info;
+                }
+            }
+        }
     }
 
     private void RxOutput(MsgOutput pOutput) {
@@ -1330,6 +1350,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         DefaultWindow?.UIElement.Orphan();
         DefaultWindow = null;
+        DreamStylesheet.SetTheme(_uiManager, null); // The main menu has the default look
         DefaultOutput = null;
         DefaultInfo = null;
         DefaultMap = null;
@@ -1365,6 +1386,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     private void LoadInterface(InterfaceDescriptor descriptor) {
         InterfaceDescriptor = descriptor;
 
+        var defaultWindow = descriptor.WindowDescriptors.FirstOrDefault(window => window.IsDefault.Value);
+        DreamStylesheet.SetTheme(_uiManager, defaultWindow?.Theme.Value);
+
         foreach (MacroSetDescriptor macroSet in descriptor.MacroSetDescriptors) {
             LoadDescriptor(macroSet);
         }
@@ -1394,6 +1418,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         if (DefaultWindow == null)
             throw new Exception("Given DMF did not have a default window");
+
+        // Verbs that came before the interface go in its info controls now
+        if (_entitySystemManager.TryGetEntitySystem(out ClientVerbSystem? verbSystem))
+            verbSystem.RefreshVerbs();
 
         LoadSavedParams();
 
@@ -1493,6 +1521,7 @@ public interface IDreamInterfaceManager {
     public ControlWindow? DefaultWindow { get; }
     public ControlOutput? DefaultOutput { get; }
     public ControlInfo? DefaultInfo { get; }
+    public IEnumerable<ControlInfo> InfoControls { get; }
     public ControlMap? DefaultMap { get; }
     public ViewRange View { get; }
     public bool ShowPopupMenus { get; }

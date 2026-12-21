@@ -54,6 +54,14 @@ public partial class ControlDescriptor : ElementDescriptor {
     public DMFPropertyString FontStyle = new("");
     [DataField("on-size")]
     public DMFPropertyString OnSize = new("");
+
+    /// <summary>
+    /// Not a BYOND attribute: style classes, separated by spaces, that the client's theme draws the control with.
+    /// The "nanotrasen" theme has OpenLeft, OpenRight, OpenBoth and Small for buttons, and Heading, Title, Subtext,
+    /// Panel and Stripes for labels.
+    /// </summary>
+    [DataField("style-class")]
+    public DMFPropertyString StyleClass = new("");
 }
 
 public sealed partial class WindowDescriptor : ControlDescriptor {
@@ -97,6 +105,13 @@ public sealed partial class WindowDescriptor : ControlDescriptor {
     public DMFPropertyBool IsPane = new(false);
     [DataField("on-status")]
     public DMFPropertyString OnStatus = new("");
+
+    /// <summary>
+    /// Not a BYOND attribute: the look of the whole client, read from the default window.
+    /// "nanotrasen" is a dark theme like Space Station 14's. Anything else is the default, BYOND-like look.
+    /// </summary>
+    [DataField("theme")]
+    public DMFPropertyString Theme = new("");
 
     public readonly List<ControlDescriptor> ControlDescriptors;
 
@@ -195,7 +210,13 @@ public sealed partial class ControlDescriptorChild : ControlDescriptor {
     [DataField("right")]
     public DMFPropertyString Right = new("");
 
-
+    /// <summary>
+    /// Not a BYOND attribute: in a splitter with panes over each other (is-vert=false), the top pane is only as tall as
+    /// the drawers of an info control in it need, and never more than <see cref="Splitter"/> percent.
+    /// Opening drawers pushes the bottom pane down this way.
+    /// </summary>
+    [DataField("fit-left")]
+    public DMFPropertyBool FitLeft = new(false);
 }
 
 public sealed partial class ControlDescriptorInput : ControlDescriptor {
@@ -226,6 +247,13 @@ public sealed partial class ControlDescriptorButton : ControlDescriptor {
     public DMFPropertyString Image = new("");
     [DataField("command")]
     public DMFPropertyString Command = new("");
+
+    /// <summary>
+    /// Not a BYOND attribute: a client setting this checkbox shows and changes, instead of running a command.
+    /// One of <c>view3d</c>, <c>light-shadows</c> or <c>mute-unfocused</c>.
+    /// </summary>
+    [DataField("setting")]
+    public DMFPropertyString Setting = new("");
 }
 
 public sealed partial class ControlDescriptorOutput : ControlDescriptor {
@@ -271,6 +299,27 @@ public sealed partial class ControlDescriptorInfo : ControlDescriptor {
     [DataField("on-hide")]
     public DMFPropertyString OnHideCommand = new("");
 
+    /// <summary>
+    /// Not a BYOND attribute: whether this control shows the game's stat panels. Unset is yes for the default info
+    /// control. An info control that isn't the default shows panels only if the skin sets this or show-verb-panels,
+    /// which lets a skin show the stat panels in one place and the verb panels in another.
+    /// </summary>
+    [DataField("show-stat-panels")]
+    public DMFPropertyBool? ShowStatPanels;
+
+    /// <summary>
+    /// Not a BYOND attribute: whether this control shows the verb panels, as <see cref="ShowStatPanels"/> does stat panels
+    /// </summary>
+    [DataField("show-verb-panels")]
+    public DMFPropertyBool? ShowVerbPanels;
+
+    /// <summary>
+    /// Not a BYOND attribute: "tabs" (the default) shows one panel at a time under a row of tabs.
+    /// "drawers" shows a row of buttons, one for each verb panel, that open the panels as boxes under it,
+    /// as many at a time as the player likes. Drawers have no stat panels. Set when the skin is loaded.
+    /// </summary>
+    [DataField("panel-style")]
+    public DMFPropertyString PanelStyle = new("tabs");
 }
 
 public sealed partial class ControlDescriptorMap : ControlDescriptor {
@@ -383,6 +432,13 @@ public sealed partial class ControlDescriptorBar : ControlDescriptor {
     public DMFPropertyNum Value = new(0f); //position of the progress bar
     [DataField("on-change")]
     public DMFPropertyString OnChange = new("");
+
+    /// <summary>
+    /// Not a BYOND attribute: a client setting this slider shows and changes, from 0 to 100.
+    /// <c>volume</c> is the client's master volume.
+    /// </summary>
+    [DataField("setting")]
+    public DMFPropertyString Setting = new("");
 }
 
 

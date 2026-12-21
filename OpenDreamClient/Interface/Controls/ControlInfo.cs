@@ -52,7 +52,7 @@ internal sealed class StatPanel : InfoPanel {
         private string _name = string.Empty;
         private string _value = string.Empty;
         private string? _atomRef;
-        private Color _textColor = Color.Black;
+        private Color _textColor = DreamStylesheet.DefaultTextColor;
 
         public StatEntry(ControlInfo owner, IEntitySystemManager entitySystemManager) {
             _owner = owner;
@@ -68,8 +68,8 @@ internal sealed class StatPanel : InfoPanel {
             ValueCell.OnKeyBindDown += OnKeyBindDown;
             ValueCell.OnMouseEntered += _ => _owner.Window?.SetStatus(_atomRef != null ? _valueText.ToString() : string.Empty);
             ValueCell.OnMouseExited += _ => _owner.Window?.SetStatus(string.Empty);
-            if (_owner.InfoDescriptor.TextColor.Value != Color.Black) {
-                _textColor = _owner.InfoDescriptor.TextColor.Value;
+            if (DreamStylesheet.SkinTextColor(_owner.InfoDescriptor.TextColor.Value) is { } skinColor) {
+                _textColor = skinColor;
             }
         }
 
@@ -106,8 +106,8 @@ internal sealed class StatPanel : InfoPanel {
             _nameText.Clear();
             _valueText.Clear();
 
-            // Use the default color and font
-            _nameText.PushColor(_textColor);
+            // Use the default color and font. The dark theme greys the names, as Space Station 14 does.
+            _nameText.PushColor(DreamStylesheet.IsNanotrasen ? NanotrasenStylesheet.SubtextColor : _textColor);
             _valueText.PushColor(_textColor);
             _nameText.PushTag(new MarkupNode("font", null, null));
             _valueText.PushTag(new MarkupNode("font", null, null));
@@ -161,7 +161,7 @@ internal sealed class StatPanel : InfoPanel {
 
     public override void UpdateElementDescriptor(ControlDescriptorInfo descriptor) {
         base.UpdateElementDescriptor(descriptor);
-        var textColor = (descriptor.TextColor.Value != Color.Transparent) ? descriptor.TextColor.Value : Color.Black;
+        var textColor = DreamStylesheet.SkinTextColor(descriptor.TextColor.Value) ?? DreamStylesheet.DefaultTextColor;
         foreach (var entry in _entries) {
             entry.SetTextColor(textColor);
         }
@@ -204,15 +204,33 @@ internal sealed partial class VerbPanel : InfoPanel {
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     private readonly ClientVerbSystem? _verbSystem;
 
-    private readonly VerbPanelGrid _grid;
+    /// <summary>The verb buttons: a <see cref="VerbPanelGrid"/> in a tab, or a <see cref="WrapContainer"/> in a drawer</summary>
+    private readonly Container _grid;
     private readonly Dictionary<string, Button> _verbButtons = new();
+    private readonly bool _inDrawer;
 
     private Color _highlightColor;
-    private Color _textColor;
+    private Color? _textColor;
 
-    public VerbPanel(string name) : base(name) {
+    /// <summary>How many verbs the panel has</summary>
+    public int VerbCount => _verbButtons.Count;
+
+    /// <param name="name">The panel's name, which is the category of its verbs</param>
+    /// <param name="inDrawer">Whether it goes in a drawer, where the drawers scroll rather than each panel</param>
+    public VerbPanel(string name, bool inDrawer = false) : base(name) {
         IoCManager.InjectDependencies(this);
         _entitySystemManager.TryGetEntitySystem(out _verbSystem);
+        _inDrawer = inDrawer;
+
+        if (inDrawer) {
+            _grid = new WrapContainer {
+                SeparationOverride = 5,
+                CrossSeparationOverride = 5
+            };
+
+            AddChild(_grid);
+            return;
+        }
 
         var scrollContainer = new ScrollContainer {
             HScrollEnabled = false
@@ -231,7 +249,7 @@ internal sealed partial class VerbPanel : InfoPanel {
         base.UpdateElementDescriptor(descriptor);
 
         _highlightColor = descriptor.HighlightColor.Value;
-        _textColor = (descriptor.TextColor.Value != Color.Transparent) ? descriptor.TextColor.Value : Color.Black;
+        _textColor = DreamStylesheet.SkinTextColor(descriptor.TextColor.Value);
 
         foreach (var child in _grid.Children) {
             if (child is not Button button)
@@ -261,26 +279,34 @@ internal sealed partial class VerbPanel : InfoPanel {
         foreach (var (_, _, verbInfo) in panelVerbs) {
             if (!_verbButtons.ContainsKey(verbInfo.Name)) {
                 var verbButton = new Button {
-                    Margin = new Thickness(2, 2, 2, 1),
                     Text = verbInfo.Name
                 };
 
                 verbButton.Label.AddStyleClass(StyleClassDMFVerb);
-                verbButton.Label.Margin = new Thickness(3, 0, 9, 0); // Fits about as many verbs as BYOND does
                 verbButton.Label.FontColorOverride = _textColor;
-                verbButton.StyleBoxOverride = new StyleBoxEmpty();
 
-                verbButton.OnButtonDown += _ => {
-                    _verbSystem?.ExecuteVerb(verbInfo.GetCommandName(), []);
-                };
+                if (_inDrawer) {
+                    // A button of the theme's, which lights up on hover itself
+                    verbButton.MinHeight = 30;
+                    verbButton.Label.Margin = new Thickness(4, 0);
+                    verbButton.OnPressed += _ => _verbSystem?.ExecuteVerb(verbInfo.GetCommandName(), []);
+                } else {
+                    verbButton.Margin = new Thickness(2, 2, 2, 1);
+                    verbButton.Label.Margin = new Thickness(3, 0, 9, 0); // Fits about as many verbs as BYOND does
+                    verbButton.StyleBoxOverride = new StyleBoxEmpty();
 
-                verbButton.OnMouseEntered += _ => {
-                    verbButton.Label.FontColorOverride = _highlightColor;
-                };
+                    verbButton.OnButtonDown += _ => {
+                        _verbSystem?.ExecuteVerb(verbInfo.GetCommandName(), []);
+                    };
 
-                verbButton.OnMouseExited += _ => {
-                    verbButton.Label.FontColorOverride = _textColor;
-                };
+                    verbButton.OnMouseEntered += _ => {
+                        verbButton.Label.FontColorOverride = _highlightColor;
+                    };
+
+                    verbButton.OnMouseExited += _ => {
+                        verbButton.Label.FontColorOverride = _textColor;
+                    };
+                }
 
                 _verbButtons[verbInfo.Name] = verbButton;
                 _grid.AddChild(verbButton);
@@ -314,6 +340,217 @@ internal sealed class InfoTabContainer : TabContainer {
     }
 }
 
+/// <summary>
+/// An info control's panels as drawers, which isn't BYOND behaviour: a row of buttons, one for each verb panel,
+/// and the panels the player opened with them as boxes in a column under it.
+/// </summary>
+internal sealed class InfoDrawers : BoxContainer {
+    /// <summary>The most buttons on one row of the bar, few enough to fit names like "Special Verbs"</summary>
+    private const int MaxColumns = 3;
+
+    private sealed class Drawer(VerbPanel panel, Button toggle, Control box, Label count) {
+        public readonly VerbPanel Panel = panel;
+        public readonly Button Toggle = toggle;
+        public readonly Control Box = box;
+        public readonly Label Count = count;
+    }
+
+    /// <summary>Raised when drawers open, close, or change size, which can change how tall the drawers are</summary>
+    public event Action? OnContentChanged;
+
+    private readonly GridContainer _bar;
+    private readonly BoxContainer _list;
+    private readonly SortedDictionary<string, Drawer> _drawers = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _open = new();
+    private string _shownKey = string.Empty;
+
+    public InfoDrawers() {
+        Orientation = LayoutOrientation.Vertical;
+        SeparationOverride = 10;
+
+        _bar = new GridContainer {
+            HSeparationOverride = 5,
+            VSeparationOverride = 5
+        };
+
+        _list = new BoxContainer {
+            Orientation = LayoutOrientation.Vertical,
+            SeparationOverride = 10
+        };
+
+        AddChild(_bar);
+        AddChild(new ScrollContainer {
+            HScrollEnabled = false,
+            VerticalExpand = true,
+            Children = { _list }
+        });
+    }
+
+    public void Add(VerbPanel panel) {
+        var name = panel.PanelName;
+        var toggle = new Button {
+            Text = name,
+            ToggleMode = true,
+            MinHeight = 36,
+            HorizontalExpand = true,
+            ClipText = true,
+            StyleClasses = { NanotrasenStylesheet.StyleClassLarge }
+        };
+
+        var count = new Label {
+            VAlign = Label.VAlignMode.Center,
+            Margin = new Thickness(10, 0, 0, 0),
+            StyleClasses = { NanotrasenStylesheet.StyleClassHeadingCount }
+        };
+
+        var close = new TextureButton {
+            Scale = new Vector2(0.55f),
+            VerticalAlignment = VAlignment.Center,
+            HorizontalAlignment = HAlignment.Right,
+            HorizontalExpand = true,
+            StyleClasses = { NanotrasenStylesheet.StyleClassCloseButton }
+        };
+
+        var box = new BoxContainer {
+            Orientation = LayoutOrientation.Vertical,
+            Visible = false,
+            Children = {
+                new PanelContainer {
+                    MinHeight = 34,
+                    StyleClasses = { NanotrasenStylesheet.StyleClassHeading },
+                    Children = {
+                        new BoxContainer {
+                            Orientation = LayoutOrientation.Horizontal,
+                            Children = {
+                                new Label {
+                                    Text = name,
+                                    VAlign = Label.VAlignMode.Center,
+                                    StyleClasses = { NanotrasenStylesheet.StyleClassTitle }
+                                },
+                                count,
+                                close
+                            }
+                        }
+                    }
+                },
+                new PanelContainer {
+                    MinHeight = 2,
+                    StyleClasses = { NanotrasenStylesheet.StyleClassDivider }
+                },
+                new PanelContainer {
+                    StyleClasses = { NanotrasenStylesheet.StyleClassPanel },
+                    Children = {
+                        panel
+                    }
+                }
+            }
+        };
+
+        panel.Margin = new Thickness(10, 10, 10, 14);
+
+        var drawer = new Drawer(panel, toggle, box, count);
+        toggle.OnToggled += args => SetOpen(name, args.Pressed);
+        close.OnPressed += _ => SetOpen(name, false);
+
+        _drawers.Add(name, drawer);
+        Rebuild();
+    }
+
+    /// <summary>
+    /// Shows the buttons of the panels that have verbs, and how many each has
+    /// </summary>
+    public void UpdateCounts() {
+        foreach (var drawer in _drawers.Values) {
+            var count = drawer.Panel.VerbCount;
+            drawer.Count.Text = count == 1 ? "1 verb" : $"{count} verbs";
+        }
+
+        Rebuild();
+    }
+
+    private void SetOpen(string name, bool open) {
+        if (!_drawers.TryGetValue(name, out var drawer))
+            return;
+
+        if (open)
+            _open.Add(name);
+        else
+            _open.Remove(name);
+
+        drawer.Toggle.Pressed = open;
+        drawer.Box.Visible = open && drawer.Panel.VerbCount > 0;
+        OnContentChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Lays the bar and the open drawers out again, in the order of their names.
+    /// The bar's buttons have Space Station 14's shapes: open on the sides that meet another button.
+    /// </summary>
+    private void Rebuild() {
+        var shown = _drawers.Values.Where(drawer => drawer.Panel.VerbCount > 0).ToList();
+        var columns = Math.Clamp(shown.Count, 1, MaxColumns);
+
+        // Verbs refresh often, mostly without a panel coming or going
+        var shownKey = string.Join('\n', shown.Select(drawer => drawer.Panel.PanelName));
+        if (shownKey == _shownKey) {
+            foreach (var drawer in _drawers.Values)
+                drawer.Box.Visible = _open.Contains(drawer.Panel.PanelName) && drawer.Panel.VerbCount > 0;
+
+            OnContentChanged?.Invoke();
+            return;
+        }
+
+        _shownKey = shownKey;
+        _bar.Columns = columns;
+        _bar.RemoveAllChildren();
+        _list.RemoveAllChildren();
+        for (var i = 0; i < shown.Count; i++) {
+            var drawer = shown[i];
+            var column = i % columns;
+            var rowEnd = Math.Min(i - column + columns, shown.Count) - 1;
+            var first = column == 0;
+            var last = i == rowEnd;
+
+            drawer.Toggle.RemoveStyleClass(NanotrasenStylesheet.StyleClassOpenLeft);
+            drawer.Toggle.RemoveStyleClass(NanotrasenStylesheet.StyleClassOpenRight);
+            drawer.Toggle.RemoveStyleClass(NanotrasenStylesheet.StyleClassOpenBoth);
+            if (first && !last)
+                drawer.Toggle.AddStyleClass(NanotrasenStylesheet.StyleClassOpenRight);
+            else if (last && !first)
+                drawer.Toggle.AddStyleClass(NanotrasenStylesheet.StyleClassOpenLeft);
+            else if (!first && !last)
+                drawer.Toggle.AddStyleClass(NanotrasenStylesheet.StyleClassOpenBoth);
+
+            _bar.AddChild(drawer.Toggle);
+        }
+
+        foreach (var drawer in _drawers.Values) {
+            var open = _open.Contains(drawer.Panel.PanelName);
+            drawer.Toggle.Pressed = open;
+            drawer.Box.Visible = open && drawer.Panel.VerbCount > 0;
+            _list.AddChild(drawer.Box);
+        }
+
+        OnContentChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// How tall the bar and the open drawers are at a width, without scrolling
+    /// </summary>
+    public float GetContentHeight(float width) {
+        var size = new Vector2(width, float.PositiveInfinity);
+
+        _bar.Measure(size);
+        _list.Measure(size);
+
+        var height = _bar.DesiredSize.Y;
+        if (_list.Children.Any(child => child.Visible))
+            height += (SeparationOverride ?? 0) + _list.DesiredSize.Y;
+
+        return height;
+    }
+}
+
 public sealed partial class ControlInfo : InterfaceControl {
     public static readonly string StyleClassDMFInfo = "DMFInfo";
 
@@ -324,6 +561,9 @@ public sealed partial class ControlInfo : InterfaceControl {
 
     private PanelContainer _container;
     private TabContainer _tabControl;
+
+    /// <summary>The drawers, for a control with panel-style=drawers. Null if it has tabs.</summary>
+    private InfoDrawers? _drawers;
     private readonly Dictionary<string, StatPanel> _statPanels = new();
     private readonly SortedDictionary<string, VerbPanel> _verbPanels = new();
 
@@ -350,17 +590,48 @@ public sealed partial class ControlInfo : InterfaceControl {
         IoCManager.InjectDependencies(this);
     }
 
+    /// <summary>
+    /// Whether it shows the panels BYOND would only show in the default info control, because the skin said which
+    /// </summary>
+    public bool ShowsPanelsOfItsOwn => InfoDescriptor.ShowStatPanels != null || InfoDescriptor.ShowVerbPanels != null;
+
+    private bool ShowsStatPanels => (InfoDescriptor.ShowStatPanels?.Value ?? true) && _drawers == null;
+    private bool ShowsVerbPanels => InfoDescriptor.ShowVerbPanels?.Value ?? true;
+
     protected override Control CreateUIElement() {
+        _tabControl = new InfoTabContainer();
         _container = new PanelContainer {
-            Children = {
-                (_tabControl = new InfoTabContainer())
-            },
             StyleClasses = { StyleClassDMFInfo }
         };
+
+        if (InfoDescriptor.PanelStyle.Value.Equals("drawers", StringComparison.OrdinalIgnoreCase)) {
+            _drawers = new InfoDrawers();
+            _drawers.OnContentChanged += OnDrawersChanged;
+            _container.AddChild(_drawers);
+        } else {
+            _container.AddChild(_tabControl);
+        }
 
         _tabControl.OnTabChanged += OnSelectionChanged;
 
         return _container;
+    }
+
+    /// <summary>
+    /// How tall its drawers need it to be at a width. Null if it has tabs, which take whatever space they're given.
+    /// </summary>
+    public float? GetContentHeight(float width) {
+        return _drawers?.GetContentHeight(width);
+    }
+
+    /// <summary>
+    /// Has any splitter it's in lay out again, since one with fit-left sizes its pane to the drawers
+    /// </summary>
+    private void OnDrawersChanged() {
+        for (var parent = UIElement.Parent; parent != null; parent = parent.Parent) {
+            if (parent is Splitter)
+                parent.InvalidateMeasure();
+        }
     }
 
     protected override void UpdateElementDescriptor() {
@@ -369,9 +640,12 @@ public sealed partial class ControlInfo : InterfaceControl {
         _container.PanelOverride = (InfoDescriptor.TabBackgroundColor.Value != Color.Transparent)
             ? new StyleBoxFlat(InfoDescriptor.TabBackgroundColor.Value)
             : null;
-        _tabControl.PanelStyleBoxOverride = new StyleBoxInfoPanel((InfoDescriptor.BackgroundColor.Value != Color.Transparent)
-            ? InfoDescriptor.BackgroundColor.Value
-            : Color.White);
+
+        // The dark theme draws the panel itself, unless the skin colored it
+        if (InfoDescriptor.BackgroundColor.Value != Color.Transparent)
+            _tabControl.PanelStyleBoxOverride = new StyleBoxInfoPanel(InfoDescriptor.BackgroundColor.Value);
+        else
+            _tabControl.PanelStyleBoxOverride = DreamStylesheet.IsNanotrasen ? null : new StyleBoxInfoPanel(Color.White);
         _tabControl.TabFontColorOverride = (InfoDescriptor.TabTextColor.Value != Color.Transparent)
             ? InfoDescriptor.TabTextColor.Value
             : null;
@@ -408,6 +682,9 @@ public sealed partial class ControlInfo : InterfaceControl {
     }
 
     public void RefreshVerbs(ClientVerbSystem verbSystem) {
+        if (!ShowsVerbPanels)
+            return;
+
         IEnumerable<(int, ClientObjectReference, VerbSystem.VerbInfo)> verbs = verbSystem.GetExecutableVerbs();
 
         foreach (var (_, _, verb) in verbs) {
@@ -421,14 +698,22 @@ public sealed partial class ControlInfo : InterfaceControl {
         foreach (var panel in _verbPanels) {
             _verbPanels[panel.Key].RefreshVerbs(verbs);
         }
+
+        _drawers?.UpdateCounts();
     }
 
     public void SelectStatPanel(string statPanelName) {
+        if (_drawers != null)
+            return;
+
         _chosenPanel = statPanelName;
         ShowTopPanel();
     }
 
     public void UpdateStatPanels(MsgUpdateStatPanels pUpdateStatPanels) {
+        if (!ShowsStatPanels)
+            return;
+
         //Remove any panels the packet doesn't contain
         foreach (KeyValuePair<string, StatPanel> existingPanel in _statPanels) {
             if (!pUpdateStatPanels.StatPanels.ContainsKey(existingPanel.Key)) {
@@ -459,9 +744,15 @@ public sealed partial class ControlInfo : InterfaceControl {
     }
 
     public void CreateVerbPanel(string name) {
-        var panel = new VerbPanel(name);
+        var panel = new VerbPanel(name, inDrawer: _drawers != null);
         panel.UpdateElementDescriptor(InfoDescriptor);
         _verbPanels.Add(name, panel);
+        if (_drawers != null) {
+            _drawers.Add(panel);
+            UpdateShownByGame();
+            return;
+        }
+
         AddPanel(panel, _statPanels.Count + _verbPanels.Keys.TakeWhile(other => other != name).Count());
     }
 
@@ -540,6 +831,9 @@ public sealed partial class ControlInfo : InterfaceControl {
     /// Tells the server which panel to send the lines of
     /// </summary>
     private void SendTopPanel() {
+        if (!ShowsStatPanels) // Another info control has them, and says which is on top
+            return;
+
         _defaultPanelSent = true;
         _netManager.ClientSendMessage(new MsgSelectStatPanel { StatPanel = _topPanel!.PanelName });
     }

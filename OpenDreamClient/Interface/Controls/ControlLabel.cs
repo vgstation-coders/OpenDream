@@ -25,9 +25,7 @@ internal sealed class ControlLabel(ControlDescriptor controlDescriptor, ControlW
 
         ControlDescriptorLabel controlDescriptor = (ControlDescriptorLabel)ElementDescriptor;
         _label.Text = controlDescriptor.Text.AsRaw();
-        _label.FontColorOverride = (ControlDescriptor.TextColor.Value != Color.Transparent)
-            ? ControlDescriptor.TextColor.Value
-            : null;
+        _label.FontColorOverride = DreamStylesheet.SkinTextColor(ControlDescriptor.TextColor.Value);
 
         (_label.Align, _label.VAlign) = controlDescriptor.Align.AsRaw().ToLower(CultureInfo.InvariantCulture) switch {
             "center" => (Label.AlignMode.Center, Label.VAlignMode.Center),

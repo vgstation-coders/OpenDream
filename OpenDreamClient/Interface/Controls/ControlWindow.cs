@@ -116,11 +116,12 @@ public sealed partial class ControlWindow : InterfaceControl {
         var background = WindowDescriptor.BackgroundColor.Value;
         if (background == Color.Transparent) {
             _background.PanelOverride = null;
-            _menuContainer.PanelOverride = new StyleBoxFlat(Color.White);
+            // The dark theme styles its menu bar itself
+            _menuContainer.PanelOverride = DreamStylesheet.IsNanotrasen ? null : new StyleBoxFlat(Color.White);
             _menuContainer.Stylesheet = null;
             _menuTheme = null;
             _statusBar.PanelOverride = new StyleBoxFlat(DreamStylesheet.DefaultBackgroundColor);
-            _statusLabel.FontColorOverride = Color.Black;
+            _statusLabel.FontColorOverride = DreamStylesheet.IsNanotrasen ? null : Color.Black;
             return;
         }
 
@@ -142,6 +143,28 @@ public sealed partial class ControlWindow : InterfaceControl {
     }
 
     private (Color, Color)? _menuTheme;
+
+    /// <summary>
+    /// How tall this pane needs to be at a width for the drawers of its info controls, keeping the space the skin put
+    /// above and below them. Null if it has no drawers.
+    /// </summary>
+    public float? GetContentHeight(float width) {
+        float? height = null;
+
+        foreach (var control in ChildControls) {
+            if (control is not ControlInfo info || !info.UIElement.Visible)
+                continue;
+
+            var controlWidth = (control.Size.X == 0) ? width - control.Pos.X : width - (Size.X - control.Size.X);
+            if (info.GetContentHeight(Math.Max(0f, controlWidth)) is not { } contentHeight)
+                continue;
+
+            var below = (control.Size.Y == 0) ? 0 : Size.Y - (control.Pos.Y + control.Size.Y);
+            height = Math.Max(height ?? 0f, control.Pos.Y + contentHeight + Math.Max(0, below));
+        }
+
+        return height;
+    }
 
     /// <summary>
     /// Closes the window if it is a child window. No effect if it is either a default window or a pane

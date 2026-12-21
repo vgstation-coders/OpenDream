@@ -443,7 +443,8 @@ public sealed partial class ClientVerbSystem : VerbSystem {
             _verbs[i] = verb;
         }
 
-        _interfaceManager.DefaultInfo?.RefreshVerbs(this);
+        foreach (var info in _interfaceManager.InfoControls)
+            info.RefreshVerbs(this);
     }
 
     private void OnRegisterVerbEvent(RegisterVerbEvent e) {
@@ -453,10 +454,12 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
     private void OnUpdateClientVerbsEvent(UpdateClientVerbsEvent e) {
         _clientVerbs = e.VerbIds;
-        _interfaceManager.DefaultInfo?.RefreshVerbs(this);
+        foreach (var info in _interfaceManager.InfoControls)
+            info.RefreshVerbs(this);
     }
 
     public void RefreshVerbs() {
-        _interfaceManager.DefaultInfo?.RefreshVerbs(this);
+        foreach (var info in _interfaceManager.InfoControls)
+            info.RefreshVerbs(this);
     }
 }

@@ -11,7 +11,19 @@ using static Robust.Client.UserInterface.StylesheetHelpers;
 namespace OpenDreamClient.Interface;
 
 public static class DreamStylesheet {
-    public static Color DefaultBackgroundColor = Color.FromHex("#F0F0F0");
+    /// <summary>The theme attribute's value for <see cref="NanotrasenStylesheet"/></summary>
+    public const string ThemeNanotrasen = "nanotrasen";
+
+    private static readonly Color LightBackgroundColor = Color.FromHex("#F0F0F0");
+
+    /// <summary>Whether the skin picked the dark Nanotrasen theme instead of the default look</summary>
+    public static bool IsNanotrasen { get; private set; }
+
+    /// <summary>The background of panes and controls the skin gives no color</summary>
+    public static Color DefaultBackgroundColor => IsNanotrasen ? NanotrasenStylesheet.PaneColor : LightBackgroundColor;
+
+    /// <summary>The color of text the skin gives no color</summary>
+    public static Color DefaultTextColor => IsNanotrasen ? NanotrasenStylesheet.TextColor : Color.Black;
 
     /// <summary>
     /// Style class for an info control's tabs once the skin has given them a tab-background-color
@@ -29,6 +41,34 @@ public static class DreamStylesheet {
     public const string StyleClassStatusBar = "DMFStatusBar";
 
     private static StyleRule[] _baseRules = [];
+    private static StyleRule[]? _defaultRules, _nanotrasenRules;
+
+    /// <summary>
+    /// Switches the whole client to a skin's theme: "nanotrasen", or the default look for anything else.
+    /// Comes before the skin's controls are made, since some of them build stylesheets of their own on this one.
+    /// </summary>
+    public static void SetTheme(IUserInterfaceManager uiManager, string? theme) {
+        var nanotrasen = string.Equals(theme?.Trim(), ThemeNanotrasen, StringComparison.OrdinalIgnoreCase);
+        if (nanotrasen == IsNanotrasen && _baseRules.Length > 0)
+            return;
+
+        IsNanotrasen = nanotrasen;
+        _baseRules = nanotrasen
+            ? _nanotrasenRules ??= NanotrasenStylesheet.MakeRules()
+            : _defaultRules ??= MakeDefaultRules();
+        uiManager.Stylesheet = new Stylesheet(_baseRules);
+    }
+
+    /// <summary>
+    /// A text color from the skin, or null for the theme's own. The skin's text-color defaults to black,
+    /// which the dark theme takes for "no color": black text can't be read on it.
+    /// </summary>
+    public static Color? SkinTextColor(Color skinColor) {
+        if (skinColor == Color.Transparent || (IsNanotrasen && skinColor == Color.Black))
+            return null;
+
+        return skinColor;
+    }
 
     /// <summary>
     /// The default stylesheet with some rules added, for a control whose skin colors need styles RT has no overrides for
@@ -139,6 +179,12 @@ public static class DreamStylesheet {
     }
 
     public static Stylesheet Make() {
+        IsNanotrasen = false;
+        _baseRules = _defaultRules ??= MakeDefaultRules();
+        return new Stylesheet(_baseRules);
+    }
+
+    private static StyleRule[] MakeDefaultRules() {
         var res = IoCManager.Resolve<IResourceCache>();
         var textureCloseButton = res.GetResource<TextureResource>("/Textures/Interface/cross.svg.png").Texture;
         var notoSansFont = res.GetResource<FontResource>("/Fonts/NotoSans-Regular.ttf");
@@ -185,9 +231,9 @@ public static class DreamStylesheet {
             PaddingTop = 3 // Account for the active button's ContentMarginBottomOverride
         };
 
-        _baseRules = [
+        return [
             Element<WindowRoot>()
-                .Prop(UIRoot.StylePropBackground, DefaultBackgroundColor),
+                .Prop(UIRoot.StylePropBackground, LightBackgroundColor),
 
             Element<PanelContainer>().Class("MapBackground")
                 .Prop("panel", new StyleBoxFlat { BackgroundColor = Color. Black}),
@@ -200,7 +246,7 @@ public static class DreamStylesheet {
                 }),
 
             Element<PanelContainer>().Class(ControlInfo.StyleClassDMFInfo)
-                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(DefaultBackgroundColor)),
+                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(LightBackgroundColor)),
 
             // Default font.
             Element()
@@ -283,6 +329,8 @@ public static class DreamStylesheet {
             Element<Label>().Class(ControlButton.StyleClassDMFButton)
                 .Prop(Label.StylePropertyAlignMode, Label.AlignMode.Center)
                 .Prop(Label.StylePropertyFont, notoSansFont8),
+            Element<Label>().Class(ControlButton.StyleClassDMFButton).Class(ControlButton.StyleClassDMFCheckBox)
+                .Prop(Label.StylePropertyAlignMode, Label.AlignMode.Left),
 
             // Verbs in an info control
             Element<Label>().Class(VerbPanel.StyleClassDMFVerb)
@@ -353,7 +401,7 @@ public static class DreamStylesheet {
 
             // TabContainer
             Element<TabContainer>()
-                .Prop(TabContainer.StylePropertyPanelStyleBox, new StyleBoxInfoPanel(DefaultBackgroundColor))
+                .Prop(TabContainer.StylePropertyPanelStyleBox, new StyleBoxInfoPanel(LightBackgroundColor))
                 // Active tab style
                 .Prop(TabContainer.StylePropertyTabStyleBox, tabButtonActive)
                 // Inactive tab style
@@ -403,7 +451,5 @@ public static class DreamStylesheet {
                     ContentMarginBottomOverride = 2,
                 }),
         ];
-
-        return new Stylesheet(_baseRules);
     }
 }
