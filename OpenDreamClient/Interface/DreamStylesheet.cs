@@ -1,6 +1,7 @@
 using System.Linq;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamClient.Interface.Controls.UI;
+using OpenDreamShared.Interface.Descriptors;
 using Robust.Client.Graphics;
 using Robust.Client.ResourceManagement;
 using Robust.Client.UserInterface;
@@ -18,6 +19,13 @@ public static class DreamStylesheet {
 
     /// <summary>Whether the skin picked the dark Nanotrasen theme instead of the default look</summary>
     public static bool IsNanotrasen { get; private set; }
+
+    /// <summary>The theme's colors and fonts a default window sets with its theme-* attributes</summary>
+    public static ThemeSettings ThemeSettingsOf(WindowDescriptor window) {
+        return new ThemeSettings(window.ThemeButtonColor.Value, window.ThemeCheckedColor.Value,
+            window.ThemeBackgroundColor.Value, window.ThemeTextColor.Value, window.ThemeTitleColor.Value,
+            window.ThemeFont.Value, window.ThemeTitleFont.Value);
+    }
 
     /// <summary>The background of panes and controls the skin gives no color</summary>
     public static Color DefaultBackgroundColor => IsNanotrasen ? NanotrasenStylesheet.PaneColor : LightBackgroundColor;
@@ -52,8 +60,8 @@ public static class DreamStylesheet {
         if (nanotrasen == IsNanotrasen && _baseRules.Length > 0)
             return;
 
-        if (!nanotrasen && NanotrasenStylesheet.SetColors(Color.Transparent, Color.Transparent, Color.Transparent))
-            _nanotrasenRules = null; // The next skin with the theme starts from Space Station 14's colors
+        if (!nanotrasen && NanotrasenStylesheet.SetTheme(NanotrasenStylesheet.DefaultSettings))
+            _nanotrasenRules = null; // The next skin with the theme starts from Space Station 14's colors and fonts
 
         IsNanotrasen = nanotrasen;
         _baseRules = nanotrasen
@@ -63,11 +71,12 @@ public static class DreamStylesheet {
     }
 
     /// <summary>
-    /// Changes the colors of the "nanotrasen" theme, each to Space Station 14's for <see cref="Color.Transparent"/>
+    /// Changes the colors and fonts of the "nanotrasen" theme, each to Space Station 14's for
+    /// <see cref="Color.Transparent"/> or ""
     /// </summary>
     /// <returns>Whether the stylesheet changed, which controls with stylesheets of their own have to follow</returns>
-    public static bool SetThemeColors(IUserInterfaceManager uiManager, Color button, Color checkedColor, Color background) {
-        if (!NanotrasenStylesheet.SetColors(button, checkedColor, background))
+    public static bool SetThemeSettings(IUserInterfaceManager uiManager, ThemeSettings settings) {
+        if (!NanotrasenStylesheet.SetTheme(settings))
             return false;
 
         _nanotrasenRules = null;

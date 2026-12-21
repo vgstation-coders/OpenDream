@@ -125,6 +125,24 @@ public sealed partial class WindowDescriptor : ControlDescriptor {
     [DataField("theme-background-color")]
     public DMFPropertyColor ThemeBackgroundColor = new(Color.Transparent);
 
+    /// <summary>
+    /// Not BYOND attributes: the color of text on panes, and of titles, headings and the tab on top.
+    /// Text on buttons is white or black, whichever the button's color is darker or lighter than.
+    /// </summary>
+    [DataField("theme-text-color")]
+    public DMFPropertyColor ThemeTextColor = new(Color.Transparent);
+    [DataField("theme-title-color")]
+    public DMFPropertyColor ThemeTitleColor = new(Color.Transparent);
+
+    /// <summary>
+    /// Not BYOND attributes: the families of fonts installed on the player's system to use for text and for titles
+    /// (in bold), such as "Arial" and "Tahoma". Space Station 14's are used where they're empty or not installed.
+    /// </summary>
+    [DataField("theme-font")]
+    public DMFPropertyString ThemeFont = new("");
+    [DataField("theme-title-font")]
+    public DMFPropertyString ThemeTitleFont = new("");
+
     public readonly List<ControlDescriptor> ControlDescriptors;
 
     public WindowDescriptor(string id, List<ControlDescriptor>? controlDescriptors = null) {

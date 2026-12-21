@@ -28,12 +28,17 @@ public sealed class DMFResource : DreamResource {
 
         foreach (WindowDescriptor windowDescriptor in interfaceDescriptor.WindowDescriptors) {
             foreach (ControlDescriptor controlDescriptor in windowDescriptor.ControlDescriptors) {
-                if (controlDescriptor is ControlDescriptorButton button) {
-                    if (!string.IsNullOrEmpty(button.Image.AsRaw())) {
-                        //we must queue these rather than load them directly, because otherwise IDs are wrong
-                        //can't load a resource in the middle of loading a resource
-                        IoCManager.Resolve<DreamResourceManager>().QueueResourceLoad(button.Image.AsRaw().Replace("\\","/"));
-                    }
+                // Images of buttons and labels
+                var image = controlDescriptor switch {
+                    ControlDescriptorButton button => button.Image.AsRaw(),
+                    ControlDescriptorLabel label => label.Image.AsRaw(),
+                    _ => null
+                };
+
+                if (!string.IsNullOrEmpty(image)) {
+                    //we must queue these rather than load them directly, because otherwise IDs are wrong
+                    //can't load a resource in the middle of loading a resource
+                    IoCManager.Resolve<DreamResourceManager>().QueueResourceLoad(image.Replace("\\","/"));
                 }
             }
         }

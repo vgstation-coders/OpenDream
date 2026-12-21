@@ -154,14 +154,13 @@ public sealed partial class ControlWindow : InterfaceControl {
     }
 
     /// <summary>
-    /// For the default window: the theme's colors, which the skin or the player can change from Space Station 14's
+    /// For the default window: the theme's colors and fonts, which the skin or the player can change from Space Station 14's
     /// </summary>
     private void UpdateThemeColors() {
         if (!WindowDescriptor.IsDefault.Value)
             return;
 
-        var changed = DreamStylesheet.SetThemeColors(_uiMgr, WindowDescriptor.ThemeButtonColor.Value,
-            WindowDescriptor.ThemeCheckedColor.Value, WindowDescriptor.ThemeBackgroundColor.Value);
+        var changed = DreamStylesheet.SetThemeSettings(_uiMgr, DreamStylesheet.ThemeSettingsOf(WindowDescriptor));
 
         if (changed && InterfaceManager.DefaultWindow == this) {
             InterfaceManager.ApplyTheme();

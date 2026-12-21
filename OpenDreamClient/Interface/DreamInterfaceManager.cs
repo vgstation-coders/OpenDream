@@ -1450,8 +1450,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         var defaultWindow = descriptor.WindowDescriptors.FirstOrDefault(window => window.IsDefault.Value);
         DreamStylesheet.SetTheme(_uiManager, defaultWindow?.Theme.Value);
         if (defaultWindow != null) {
-            DreamStylesheet.SetThemeColors(_uiManager, defaultWindow.ThemeButtonColor.Value,
-                defaultWindow.ThemeCheckedColor.Value, defaultWindow.ThemeBackgroundColor.Value);
+            DreamStylesheet.SetThemeSettings(_uiManager, DreamStylesheet.ThemeSettingsOf(defaultWindow));
         }
 
         foreach (MacroSetDescriptor macroSet in descriptor.MacroSetDescriptors) {

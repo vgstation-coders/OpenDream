@@ -23,16 +23,22 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
     protected override void UpdateElementDescriptor() {
         base.UpdateElementDescriptor();
 
+        // With no color of its own, it's white, or the theme's darkest shade of its panes (the lightest, if they're light)
         _textBox.StyleBoxOverride = new StyleBoxFlat((ControlDescriptor.BackgroundColor.Value != Color.Transparent)
             ? ControlDescriptor.BackgroundColor.Value
-            : Color.White);
+            : DreamStylesheet.IsNanotrasen ? NanotrasenStylesheet.DarkColor : Color.White);
         _styleSheet = new StyleSheet(((ControlDescriptorOutput)ControlDescriptor).Style.Value);
+    }
+
+    public override void ApplyTheme() {
+        if (ControlDescriptor.BackgroundColor.Value == Color.Transparent)
+            UpdateElementDescriptor(); // Its background is the theme's
     }
 
     public override void Output(string value, string? data) {
         var msg = new FormattedMessage(2);
 
-        msg.PushColor(ControlDescriptor.TextColor.Value);
+        msg.PushColor(DreamStylesheet.SkinTextColor(ControlDescriptor.TextColor.Value) ?? DreamStylesheet.DefaultTextColor);
         msg.PushTag(new MarkupNode("font", null, null)); // Use the default font and font size
         var hasLinks = HtmlParser.ParseForLabel(value.Replace("\t", "    "), msg, _styleSheet, ((ControlDescriptorOutput)ControlDescriptor).LinkColor.Value);
         msg.Pop();

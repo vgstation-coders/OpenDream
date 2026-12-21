@@ -1,5 +1,7 @@
 using System.Globalization;
 using OpenDreamClient.Interface.Controls.UI;
+using OpenDreamClient.Resources;
+using OpenDreamClient.Resources.ResourceTypes;
 using OpenDreamShared.Interface.Descriptors;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
@@ -12,6 +14,10 @@ internal sealed class ControlLabel(ControlDescriptor controlDescriptor, ControlW
 
     /// <summary>What it shows in place of its text with show-connection, which isn't a BYOND attribute</summary>
     private ConnectionStatus? _connection;
+
+    /// <summary>Its image, behind its text, and the path it was loaded from</summary>
+    private TextureRect? _image;
+    private string _imagePath = string.Empty;
 
     protected override Control CreateUIElement() {
         _label = new Label {
@@ -32,6 +38,7 @@ internal sealed class ControlLabel(ControlDescriptor controlDescriptor, ControlW
         _label.Text = controlDescriptor.Text.AsRaw();
         _label.FontColorOverride = DreamStylesheet.SkinTextColor(ControlDescriptor.TextColor.Value);
         UpdateConnection(controlDescriptor);
+        UpdateImage(controlDescriptor);
 
         (_label.Align, _label.VAlign) = controlDescriptor.Align.AsRaw().ToLower(CultureInfo.InvariantCulture) switch {
             "center" => (Label.AlignMode.Center, Label.VAlignMode.Center),
@@ -60,6 +67,49 @@ internal sealed class ControlLabel(ControlDescriptor controlDescriptor, ControlW
                 _ => Control.VAlignment.Center
             };
         }
+    }
+
+    /// <summary>
+    /// Shows the image behind the text: at its own size in the middle (image-mode=center), filling the label
+    /// (stretch, keeping its shape with keep-aspect), or repeated across it (tile)
+    /// </summary>
+    private void UpdateImage(ControlDescriptorLabel descriptor) {
+        var path = descriptor.Image.AsRaw().Replace('\\', '/');
+        if (string.IsNullOrEmpty(path)) {
+            _image?.Orphan();
+            _image = null;
+            _imagePath = string.Empty;
+            return;
+        }
+
+        if (_image == null) {
+            _image = new TextureRect {
+                HorizontalExpand = true,
+                VerticalExpand = true
+            };
+
+            _container.AddChild(_image);
+            _image.SetPositionInParent(0); // Behind the text
+        }
+
+        _image.Stretch = descriptor.ImageMode.AsRaw().ToLowerInvariant() switch {
+            "center" => TextureRect.StretchMode.KeepCentered,
+            "tile" => TextureRect.StretchMode.Tile,
+            _ => descriptor.KeepAspect.Value ? TextureRect.StretchMode.KeepAspectCentered : TextureRect.StretchMode.Scale
+        };
+
+        if (path == _imagePath)
+            return;
+
+        _imagePath = path;
+        var image = _image;
+        var resourceManager = IoCManager.Resolve<IDreamResourceManager>();
+        resourceManager.LookupResourceAsync(path,
+            resourceId => resourceManager.LoadResourceAsync<DMIResource>(resourceId, dmi => {
+                if (_image == image && _imagePath == path)
+                    image.Texture = dmi.Texture;
+            }),
+            () => Logger.GetSawmill("opendream.interface").Warning($"Label \"{Id.Value}\" has an image that doesn't exist: {path}"));
     }
 
     private void UpdateConnection(ControlDescriptorLabel descriptor) {

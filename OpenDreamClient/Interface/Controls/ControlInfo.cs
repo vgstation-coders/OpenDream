@@ -425,9 +425,10 @@ internal sealed class InfoVerbMenu : BoxContainer {
         };
 
         _heading.OnPressed += _ => OpenMenu();
+        // The stylesheet draws it in the title's color, faded until the mouse is over the heading
         _heading.OnMouseEntered += _ => _menuIcon.Modulate = Color.White;
-        _heading.OnMouseExited += _ => _menuIcon.Modulate = NanotrasenStylesheet.SubtextColor;
-        _menuIcon.Modulate = NanotrasenStylesheet.SubtextColor;
+        _heading.OnMouseExited += _ => _menuIcon.Modulate = Color.White.WithAlpha(0.6f);
+        _menuIcon.Modulate = Color.White.WithAlpha(0.6f);
 
         _panelList = new BoxContainer {
             Orientation = LayoutOrientation.Vertical

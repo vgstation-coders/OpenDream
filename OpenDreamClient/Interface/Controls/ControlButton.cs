@@ -85,6 +85,12 @@ internal sealed partial class ControlButton(ControlDescriptor controlDescriptor,
         button.ToggleMode = isPushBox;
         button.Pressed = isPushBox && isChecked;
 
+        // The theme's text on the checked color, where the label is under an icon and can't be styled by its button's state
+        if (button.Pressed)
+            _label.AddStyleClass(NanotrasenStylesheet.StyleClassCheckedLabel);
+        else
+            _label.RemoveStyleClass(NanotrasenStylesheet.StyleClassCheckedLabel);
+
         if (DreamStylesheet.IsNanotrasen) {
             // The theme draws the button and its checked look, in the skin's color if it gave one
             button.StyleBoxOverride = (ButtonDescriptor.BackgroundColor.Value != Color.Transparent)
