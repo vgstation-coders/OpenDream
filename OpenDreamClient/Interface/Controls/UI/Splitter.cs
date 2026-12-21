@@ -108,19 +108,6 @@ public sealed class Splitter : Container {
 
     public LockMode Lock { get; set; } = LockMode.None;
 
-    /// <summary>
-    /// For the CHILD control's fit-left, which isn't a BYOND attribute: given the panes' size across the split,
-    /// how big the left (or top) pane wants to be along it, or null for no size of its own.
-    /// It gets that much, up to <see cref="SplitterPercentage"/>.
-    /// </summary>
-    public Func<float, float?>? FitLeft {
-        get;
-        set {
-            field = value;
-            InvalidateMeasure();
-        }
-    }
-
     public StyleBox? DragStyleBoxOverride {
         get => _drag.StyleBoxOverride;
         set => _drag.StyleBoxOverride = value;
@@ -252,17 +239,12 @@ public sealed class Splitter : Container {
         if (_left == null && _right == null)
             return (default, default, default);
 
-        var percentage = SplitterPercentage;
-        var axisSize = Vertical ? available.X : available.Y;
-        if (FitLeft?.Invoke(Vertical ? available.Y : available.X) is { } wanted && axisSize > 0f)
-            percentage = Math.Min(percentage, (wanted + splitterWidth / 2) / axisSize);
-
         var leftSize = Vertical
-            ? available with { X = MathF.Max(0f, available.X * percentage - splitterWidth/2) }
-            : available with { Y = MathF.Max(0f, available.Y * percentage - splitterWidth/2) };
+            ? available with { X = MathF.Max(0f, available.X * SplitterPercentage - splitterWidth/2) }
+            : available with { Y = MathF.Max(0f, available.Y * SplitterPercentage - splitterWidth/2) };
         var rightSize = Vertical
-            ? available with { X = MathF.Max(0f, available.X * (1f - percentage) - splitterWidth/2) }
-            : available with { Y = MathF.Max(0f, available.Y * (1f - percentage) - splitterWidth/2) };
+            ? available with { X = MathF.Max(0f, available.X * (1f - SplitterPercentage) - splitterWidth/2) }
+            : available with { Y = MathF.Max(0f, available.Y * (1f - SplitterPercentage) - splitterWidth/2) };
         var dragSize = ShowSplitter
             ? Vertical
                 ? available with { X = splitterWidth }

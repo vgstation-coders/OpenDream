@@ -9,6 +9,12 @@ public sealed class DreamCompiledJson {
     public ProcDefinitionJson? GlobalInitProc { get; set; }
     public List<DreamMapJson>? Maps { get; set; }
     public string? Interface { get; set; }
+
+    /// <summary>
+    /// Not BYOND behaviour: skins other than <see cref="Interface"/> that players can pick, from the game's other included
+    /// .dmf files. Relative to the output file, as <see cref="Interface"/> is.
+    /// </summary>
+    public string[]? AlternateInterfaces { get; set; }
     public required DreamTypeJson[] Types { get; set; }
     public required ProcDefinitionJson[] Procs { get; set; }
 

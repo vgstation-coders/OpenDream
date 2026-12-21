@@ -116,6 +116,12 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
         return Rope.Collapse(textEdit.TextRope).Replace("\r", "");
     }
 
+    public override void ApplyTheme() {
+        base.ApplyTheme();
+        if (_multiLineBox != null)
+            UpdateMultiLineStyle();
+    }
+
     private void UpdateMultiLineStyle() {
         var backgroundColor = ControlDescriptor.BackgroundColor.Value;
         if (backgroundColor == Color.Transparent)

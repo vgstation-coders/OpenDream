@@ -1,3 +1,4 @@
+using System.Numerics;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamClient.Interface.Controls.UI;
 using Robust.Client.Graphics;
@@ -15,21 +16,37 @@ namespace OpenDreamClient.Interface;
 /// </summary>
 public static class NanotrasenStylesheet {
     // Space Station 14's palettes, as its Oklab shifts of each base color come out
-    public static readonly Color ButtonColor = Color.FromHex("#424665");
-    public static readonly Color ButtonHoverColor = Color.FromHex("#4f5376");
-    public static readonly Color ButtonPressedColor = Color.FromHex("#136128"); // Pressed and checked buttons are green
-    public static readonly Color ButtonDisabledColor = Color.FromHex("#2a2d45");
+    private static readonly Color DefaultButtonColor = Color.FromHex("#424665");
+    private static readonly Color DefaultButtonHoverColor = Color.FromHex("#4f5376");
+    private static readonly Color DefaultButtonPressedColor = Color.FromHex("#136128"); // Pressed and checked buttons are green
+    private static readonly Color DefaultButtonDisabledColor = Color.FromHex("#2a2d45");
+    private static readonly Color DefaultGoodColor = Color.FromHex("#297339");
+    private static readonly Color DefaultPaneColor = Color.FromHex("#2b2c3b");
+    private static readonly Color DefaultPanelColor = Color.FromHex("#252632");
+    private static readonly Color DefaultHeadingColor = Color.FromHex("#1f1f23");
+    private static readonly Color DefaultDividerColor = Color.FromHex("#444551");
+    private static readonly Color DefaultDarkColor = Color.FromHex("#171823");
+    private static readonly Color DefaultInputColor = Color.FromHex("#24242b");
+    private static readonly Color DefaultInputBorderColor = Color.FromHex("#3d4059");
+
+    // The colors a skin or player can change with the default window's theme-button-color, theme-checked-color and
+    // theme-background-color, and those worked out from each, shifted from it as Space Station 14's are from its own
+    public static Color ButtonColor { get; private set; } = DefaultButtonColor;
+    public static Color ButtonHoverColor { get; private set; } = DefaultButtonHoverColor;
+    public static Color ButtonDisabledColor { get; private set; } = DefaultButtonDisabledColor;
+    public static Color InputBorderColor { get; private set; } = DefaultInputBorderColor;
+    public static Color ButtonPressedColor { get; private set; } = DefaultButtonPressedColor;
+    public static Color GoodColor { get; private set; } = DefaultGoodColor;
+    public static Color PaneColor { get; private set; } = DefaultPaneColor;
+    public static Color PanelColor { get; private set; } = DefaultPanelColor;
+    public static Color HeadingColor { get; private set; } = DefaultHeadingColor;
+    public static Color DividerColor { get; private set; } = DefaultDividerColor;
+    public static Color DarkColor { get; private set; } = DefaultDarkColor;
+    public static Color InputColor { get; private set; } = DefaultInputColor;
+
     public static readonly Color DangerColor = Color.FromHex("#9a181c");
     public static readonly Color DangerHoverColor = Color.FromHex("#b62124");
-    public static readonly Color GoodColor = Color.FromHex("#297339");
     public static readonly Color GoldColor = Color.FromHex("#a88b5e");
-    public static readonly Color PaneColor = Color.FromHex("#2b2c3b");
-    public static readonly Color PanelColor = Color.FromHex("#252632");
-    public static readonly Color HeadingColor = Color.FromHex("#1f1f23");
-    public static readonly Color DividerColor = Color.FromHex("#444551");
-    public static readonly Color DarkColor = Color.FromHex("#171823");
-    public static readonly Color InputColor = Color.FromHex("#24242b");
-    public static readonly Color InputBorderColor = Color.FromHex("#3d4059");
     public static readonly Color OutlineColor = Color.FromHex("#494949");
     public static readonly Color TextColor = Color.White;
     public static readonly Color SubtextColor = Color.FromHex("#a9a9a9");
@@ -44,6 +61,7 @@ public static class NanotrasenStylesheet {
     public const string StyleClassDanger = "Danger";
     public const string StyleClassHeading = "Heading";
     public const string StyleClassPanel = "Panel";
+    public const string StyleClassPane = "Pane";
     public const string StyleClassDivider = "Divider";
     public const string StyleClassTitle = "Title";
     public const string StyleClassSubtext = "Subtext";
@@ -52,8 +70,8 @@ public static class NanotrasenStylesheet {
     /// <summary>A radio button's box, on the <see cref="CheckBox"/> an info control makes for one</summary>
     public const string StyleClassRadio = "DMFRadio";
 
-    /// <summary>The close button on a heading, such as a drawer's</summary>
-    public const string StyleClassCloseButton = "NanotrasenClose";
+    /// <summary>The icon of a heading that opens a menu, such as a verb menu's</summary>
+    public const string StyleClassMenuIcon = "NanotrasenMenuIcon";
 
     /// <summary>A label in a heading that says how many things are under it</summary>
     public const string StyleClassHeadingCount = "NanotrasenHeadingCount";
@@ -63,6 +81,48 @@ public static class NanotrasenStylesheet {
 
     private const float SmallChamfer = 7f;
     private const float LargeChamfer = 10f;
+
+    /// <summary>
+    /// Changes the theme's colors, each to Space Station 14's for <see cref="Color.Transparent"/>.
+    /// The stylesheet has to be made again for them to show.
+    /// </summary>
+    /// <param name="button">Buttons, which are lighter on hover</param>
+    /// <param name="checkedColor">Buttons while pressed or checked, and the fill of bars and sliders</param>
+    /// <param name="background">The panes, with the panels, headings and inputs on them</param>
+    /// <returns>Whether any changed</returns>
+    public static bool SetColors(Color button, Color checkedColor, Color background) {
+        var before = (ButtonColor, ButtonPressedColor, PaneColor);
+        ButtonColor = (button == Color.Transparent) ? DefaultButtonColor : button.WithAlpha(1f);
+        ButtonPressedColor = (checkedColor == Color.Transparent) ? DefaultButtonPressedColor : checkedColor.WithAlpha(1f);
+        PaneColor = (background == Color.Transparent) ? DefaultPaneColor : background.WithAlpha(1f);
+        if (before == (ButtonColor, ButtonPressedColor, PaneColor))
+            return false;
+
+        ButtonHoverColor = Shift(ButtonColor, DefaultButtonColor, DefaultButtonHoverColor);
+        ButtonDisabledColor = Shift(ButtonColor, DefaultButtonColor, DefaultButtonDisabledColor);
+        InputBorderColor = Shift(ButtonColor, DefaultButtonColor, DefaultInputBorderColor);
+        GoodColor = Shift(ButtonPressedColor, DefaultButtonPressedColor, DefaultGoodColor);
+        PanelColor = Shift(PaneColor, DefaultPaneColor, DefaultPanelColor);
+        HeadingColor = Shift(PaneColor, DefaultPaneColor, DefaultHeadingColor);
+        DividerColor = Shift(PaneColor, DefaultPaneColor, DefaultDividerColor);
+        DarkColor = Shift(PaneColor, DefaultPaneColor, DefaultDarkColor);
+        InputColor = Shift(PaneColor, DefaultPaneColor, DefaultInputColor);
+        return true;
+    }
+
+    /// <summary>
+    /// A color as far from a base color, in Oklab, as one of Space Station 14's colors is from the base it shifted
+    /// </summary>
+    private static Color Shift(Color color, Color defaultBase, Color defaultShifted) {
+        static Vector4 Lab(Color srgb) => Color.ToLab(Color.FromSrgb(srgb));
+
+        var lab = Lab(color) + (Lab(defaultShifted) - Lab(defaultBase));
+        lab.X = Math.Clamp(lab.X, 0f, 1f);
+        lab.W = 1f;
+
+        var linear = Color.FromLab(lab); // Can fall outside what a screen shows
+        return Color.ToSrgb(new Color(Math.Clamp(linear.R, 0f, 1f), Math.Clamp(linear.G, 0f, 1f), Math.Clamp(linear.B, 0f, 1f)));
+    }
 
     public static StyleRule[] MakeRules() {
         var res = IoCManager.Resolve<IResourceCache>();
@@ -126,12 +186,9 @@ public static class NanotrasenStylesheet {
             Element().Class(DefaultWindow.StyleClassWindowCloseButton).Pseudo(TextureButton.StylePseudoClassHover)
                 .Prop(Control.StylePropertyModulateSelf, CloseHoverColor),
 
-            // A drawer's close button
-            Element<TextureButton>().Class(StyleClassCloseButton)
-                .Prop(TextureButton.StylePropertyTexture, textureClose)
-                .Prop(Control.StylePropertyModulateSelf, CloseColor),
-            Element<TextureButton>().Class(StyleClassCloseButton).Pseudo(TextureButton.StylePseudoClassHover)
-                .Prop(Control.StylePropertyModulateSelf, CloseHoverColor),
+            // A verb menu's heading
+            Element<TextureRect>().Class(StyleClassMenuIcon)
+                .Prop(TextureRect.StylePropertyTexture, Tex("/Textures/Interface/Nanotrasen/menu.png")),
 
             // Text on the DMF's controls
             Element<Label>().Class(ControlButton.StyleClassDMFButton)
@@ -147,6 +204,9 @@ public static class NanotrasenStylesheet {
                 .Prop(Label.StylePropertyFont, font9)
                 .Prop(Label.StylePropertyFontColor, SubtextColor),
             Element<Label>().Class(StyleClassHeadingCount)
+                .Prop(Label.StylePropertyFont, font9)
+                .Prop(Label.StylePropertyFontColor, SubtextColor),
+            Element<Label>().Class(ConnectionStatus.StyleClassConnectionText)
                 .Prop(Label.StylePropertyFont, font9)
                 .Prop(Label.StylePropertyFontColor, SubtextColor),
 
@@ -297,6 +357,8 @@ public static class NanotrasenStylesheet {
                     CutCorners = StyleBoxChamfer.Corners.BottomLeft,
                     ChamferSize = LargeChamfer
                 }),
+            Element<PanelContainer>().Class(StyleClassPane)
+                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(PaneColor)),
             Element<PanelContainer>().Class(StyleClassDivider)
                 .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(DividerColor)),
             Element<PanelContainer>().Class(StyleClassStripes)

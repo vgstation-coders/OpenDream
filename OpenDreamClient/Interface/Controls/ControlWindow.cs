@@ -98,6 +98,7 @@ public sealed partial class ControlWindow : InterfaceControl {
             }
         }
 
+        UpdateThemeColors();
         UpdateColors();
 
         if(!WindowDescriptor.IsPane.Value)
@@ -115,7 +116,10 @@ public sealed partial class ControlWindow : InterfaceControl {
     private void UpdateColors() {
         var background = WindowDescriptor.BackgroundColor.Value;
         if (background == Color.Transparent) {
-            _background.PanelOverride = null;
+            // The dark theme's panes have its color, which the player can change, rather than whatever is behind them
+            _background.PanelOverride = (DreamStylesheet.IsNanotrasen && WindowDescriptor.IsPane.Value)
+                ? new StyleBoxFlat(DreamStylesheet.DefaultBackgroundColor)
+                : null;
             // The dark theme styles its menu bar itself
             _menuContainer.PanelOverride = DreamStylesheet.IsNanotrasen ? null : new StyleBoxFlat(Color.White);
             _menuContainer.Stylesheet = null;
@@ -144,26 +148,25 @@ public sealed partial class ControlWindow : InterfaceControl {
 
     private (Color, Color)? _menuTheme;
 
+    public override void ApplyTheme() {
+        _menuTheme = null; // Its stylesheet is made again from the theme's
+        UpdateColors();
+    }
+
     /// <summary>
-    /// How tall this pane needs to be at a width for the drawers of its info controls, keeping the space the skin put
-    /// above and below them. Null if it has no drawers.
+    /// For the default window: the theme's colors, which the skin or the player can change from Space Station 14's
     /// </summary>
-    public float? GetContentHeight(float width) {
-        float? height = null;
+    private void UpdateThemeColors() {
+        if (!WindowDescriptor.IsDefault.Value)
+            return;
 
-        foreach (var control in ChildControls) {
-            if (control is not ControlInfo info || !info.UIElement.Visible)
-                continue;
+        var changed = DreamStylesheet.SetThemeColors(_uiMgr, WindowDescriptor.ThemeButtonColor.Value,
+            WindowDescriptor.ThemeCheckedColor.Value, WindowDescriptor.ThemeBackgroundColor.Value);
 
-            var controlWidth = (control.Size.X == 0) ? width - control.Pos.X : width - (Size.X - control.Size.X);
-            if (info.GetContentHeight(Math.Max(0f, controlWidth)) is not { } contentHeight)
-                continue;
-
-            var below = (control.Size.Y == 0) ? 0 : Size.Y - (control.Pos.Y + control.Size.Y);
-            height = Math.Max(height ?? 0f, control.Pos.Y + contentHeight + Math.Max(0, below));
+        if (changed && InterfaceManager.DefaultWindow == this) {
+            InterfaceManager.ApplyTheme();
+            InterfaceManager.SaveParams(this); // If the skin saves them, they're kept even if the client crashes
         }
-
-        return height;
     }
 
     /// <summary>

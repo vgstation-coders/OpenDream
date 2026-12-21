@@ -57,8 +57,8 @@ public partial class ControlDescriptor : ElementDescriptor {
 
     /// <summary>
     /// Not a BYOND attribute: style classes, separated by spaces, that the client's theme draws the control with.
-    /// The "nanotrasen" theme has OpenLeft, OpenRight, OpenBoth and Small for buttons, and Heading, Title, Subtext,
-    /// Panel and Stripes for labels.
+    /// The "nanotrasen" theme has OpenLeft, OpenRight, OpenBoth, Large and Danger for buttons, and Heading, Panel, Pane,
+    /// Divider, Title, Subtext and Stripes for labels.
     /// </summary>
     [DataField("style-class")]
     public DMFPropertyString StyleClass = new("");
@@ -112,6 +112,18 @@ public sealed partial class WindowDescriptor : ControlDescriptor {
     /// </summary>
     [DataField("theme")]
     public DMFPropertyString Theme = new("");
+
+    /// <summary>
+    /// Not BYOND attributes: colors for the "nanotrasen" theme, read from the default window, in place of Space Station 14's.
+    /// The color of buttons, of buttons while pressed or checked (and the fill of bars), and of panes. Shades for hover,
+    /// headings, panels and the like are worked out from them. "none" is Space Station 14's color.
+    /// </summary>
+    [DataField("theme-button-color")]
+    public DMFPropertyColor ThemeButtonColor = new(Color.Transparent);
+    [DataField("theme-checked-color")]
+    public DMFPropertyColor ThemeCheckedColor = new(Color.Transparent);
+    [DataField("theme-background-color")]
+    public DMFPropertyColor ThemeBackgroundColor = new(Color.Transparent);
 
     public readonly List<ControlDescriptor> ControlDescriptors;
 
@@ -210,13 +222,7 @@ public sealed partial class ControlDescriptorChild : ControlDescriptor {
     [DataField("right")]
     public DMFPropertyString Right = new("");
 
-    /// <summary>
-    /// Not a BYOND attribute: in a splitter with panes over each other (is-vert=false), the top pane is only as tall as
-    /// the drawers of an info control in it need, and never more than <see cref="Splitter"/> percent.
-    /// Opening drawers pushes the bottom pane down this way.
-    /// </summary>
-    [DataField("fit-left")]
-    public DMFPropertyBool FitLeft = new(false);
+
 }
 
 public sealed partial class ControlDescriptorInput : ControlDescriptor {
@@ -315,8 +321,9 @@ public sealed partial class ControlDescriptorInfo : ControlDescriptor {
 
     /// <summary>
     /// Not a BYOND attribute: "tabs" (the default) shows one panel at a time under a row of tabs.
-    /// "drawers" shows a row of buttons, one for each verb panel, that open the panels as boxes under it,
-    /// as many at a time as the player likes. Drawers have no stat panels. Set when the skin is loaded.
+    /// "menu" shows one verb panel at a time under a heading that names it, which opens a menu of the others.
+    /// Its verbs are in two columns in alphabetical order, whatever their case, and scroll. A menu has no stat panels.
+    /// Set when the skin is loaded.
     /// </summary>
     [DataField("panel-style")]
     public DMFPropertyString PanelStyle = new("tabs");
@@ -372,6 +379,13 @@ public sealed partial class ControlDescriptorLabel : ControlDescriptor {
     public DMFPropertyString ImageMode = new("stretch");
     [DataField("keep-aspect")]
     public DMFPropertyBool KeepAspect = new(false);
+
+    /// <summary>
+    /// Not a BYOND attribute: the label shows the connection to the server in place of its text: a dot from green to red
+    /// and the round trip in milliseconds, or "No response" when the server has sent nothing for a few seconds
+    /// </summary>
+    [DataField("show-connection")]
+    public DMFPropertyBool ShowConnection = new(false);
 }
 
 public sealed partial class ControlDescriptorGrid : ControlDescriptor {

@@ -89,6 +89,12 @@ public partial class InterfaceElement {
     protected virtual void UpdateElementDescriptor() {
     }
 
+    /// <summary>
+    /// Follows a change to the theme's colors, for an element that made a stylesheet of its own from the theme's
+    /// </summary>
+    public virtual void ApplyTheme() {
+    }
+
     public virtual void AddChild(ElementDescriptor descriptor) {
         throw new InvalidOperationException($"{this} cannot add a child");
     }

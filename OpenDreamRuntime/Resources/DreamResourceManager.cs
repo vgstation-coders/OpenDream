@@ -26,6 +26,17 @@ public sealed partial class DreamResourceManager {
     public DMFResource? InterfaceFile { get; private set; }
 
     /// <summary>
+    /// The skins players can pick, by <see cref="SkinPath"/>: the game's own (<see cref="InterfaceFile"/>) and any others
+    /// it included, which isn't BYOND behaviour
+    /// </summary>
+    public IReadOnlyDictionary<string, DMFResource> Skins => _skins;
+
+    /// <summary>The <see cref="SkinPath"/> of <see cref="InterfaceFile"/>, or null if the game has no interface</summary>
+    public string? DefaultSkin { get; private set; }
+
+    private readonly Dictionary<string, DMFResource> _skins = new();
+
+    /// <summary>
     /// Icons generated from /icon objects, by how the /icon was made
     /// </summary>
     public readonly GeneratedIconCache GeneratedIcons = new(GeneratedIconCacheSize);
@@ -51,7 +62,7 @@ public sealed partial class DreamResourceManager {
         _netManager.RegisterNetMessage<MsgLookupIcon3DResponse>();
     }
 
-    public void Initialize(string rootPath, string[] resources, string? interfaceFile) {
+    public void Initialize(string rootPath, string[] resources, string? interfaceFile, string[]? alternateInterfaces = null) {
         _resourceCache.Clear();
         _resourcePathToId.Clear();
         _fileCopies.Clear();
@@ -84,12 +95,33 @@ public sealed partial class DreamResourceManager {
         _statusHost.SetMagicAczProvider(_aczProvider);
         _statusHost.SetFullHybridAczProvider(_aczProvider);
 
+        _skins.Clear();
+        InterfaceFile = null;
+        DefaultSkin = null;
         if (!string.IsNullOrWhiteSpace(interfaceFile)) {
-            if (DoesFileExist(interfaceFile))
-                InterfaceFile = (DMFResource)LoadResource(interfaceFile);
-            else
-                throw new FileNotFoundException("Interface DMF not found at " + Path.Join(rootPath, interfaceFile));
+            InterfaceFile = LoadSkin(rootPath, interfaceFile);
+            DefaultSkin = SkinPath(interfaceFile);
         }
+
+        foreach (var alternate in alternateInterfaces ?? []) {
+            LoadSkin(rootPath, alternate);
+        }
+    }
+
+    /// <summary>
+    /// How a skin is named to clients: its path in the game's folder, with forward slashes wherever it was compiled
+    /// </summary>
+    public static string SkinPath(string interfaceFile) {
+        return interfaceFile.Replace('\\', '/');
+    }
+
+    private DMFResource LoadSkin(string rootPath, string interfaceFile) {
+        if (!DoesFileExist(interfaceFile))
+            throw new FileNotFoundException("Interface DMF not found at " + Path.Join(rootPath, interfaceFile));
+
+        var skin = (DMFResource)LoadResource(interfaceFile);
+        _skins[SkinPath(interfaceFile)] = skin;
+        return skin;
     }
 
     public bool DoesFileExist(string? resourcePath) {

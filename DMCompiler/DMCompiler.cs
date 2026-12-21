@@ -94,7 +94,7 @@ public class DMCompiler {
             List<DreamMapJson> maps = ConvertMaps(this, preprocessor.IncludedMaps);
 
             if (_errorCount == 0) {
-                compiledDream = CompileToJson(maps, preprocessor.IncludedInterface, outputFile);
+                compiledDream = CompileToJson(maps, preprocessor.IncludedInterfaces, outputFile);
                 var output = SaveJson(compiledDream, outputFile);
 
                 if (_errorCount == 0) {
@@ -341,14 +341,19 @@ public class DMCompiler {
         return maps;
     }
 
-    private DreamCompiledJson? CompileToJson(List<DreamMapJson> maps, string? interfaceFile, string outputFile) {
-        if (!string.IsNullOrWhiteSpace(interfaceFile) &&
-                Path.GetDirectoryName(Path.GetFullPath(outputFile)) is { } interfaceDirectory) {
-            interfaceFile = Path.GetRelativePath(interfaceDirectory, interfaceFile);
-            DMObjectTree.Resources.Add(interfaceFile); // Ensure the DMF is included in the list of resources
-        } else {
-            interfaceFile = string.Empty;
+    /// <param name="interfaceFiles">The included .dmf files: the game's skin first, then any others players can pick</param>
+    private DreamCompiledJson? CompileToJson(List<DreamMapJson> maps, List<string> interfaceFiles, string outputFile) {
+        var interfaces = new List<string>(interfaceFiles.Count);
+        if (Path.GetDirectoryName(Path.GetFullPath(outputFile)) is { } interfaceDirectory) {
+            foreach (var file in interfaceFiles) {
+                var relativePath = Path.GetRelativePath(interfaceDirectory, file);
+                DMObjectTree.Resources.Add(relativePath); // Ensure the DMF is included in the list of resources
+                interfaces.Add(relativePath);
+            }
         }
+
+        var interfaceFile = interfaces.Count > 0 ? interfaces[0] : string.Empty;
+        var alternateInterfaces = interfaces.Count > 1 ? interfaces.Skip(1).ToArray() : null;
 
         var optionalErrors = new Dictionary<WarningCode, ErrorLevel>();
         foreach (var (code, level) in _errorConfig) {
@@ -364,6 +369,7 @@ public class DMCompiler {
             Resources = DMObjectTree.Resources.ToArray(),
             Maps = maps,
             Interface = interfaceFile,
+            AlternateInterfaces = alternateInterfaces,
             Types = jsonRep.Item1,
             Procs = jsonRep.Item2,
             OptionalErrors = optionalErrors,

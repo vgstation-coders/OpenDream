@@ -250,6 +250,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _netManager.RegisterNetMessage<MsgFtp>(RxFtp);
         _netManager.RegisterNetMessage<MsgLoadInterface>(RxLoadInterface);
         _netManager.RegisterNetMessage<MsgAckLoadInterface>();
+        _netManager.RegisterNetMessage<MsgRequestSkin>();
         _netManager.RegisterNetMessage<MsgUpdateClientInfo>(RxUpdateClientInfo);
         _clyde.OnWindowFocused += OnWindowFocused;
         _client.RunLevelChanged += OnRunLevelChanged;
@@ -479,6 +480,20 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private void RxLoadInterface(MsgLoadInterface message) {
+        Skins = message.Skins;
+        CurrentSkin = message.Skin;
+
+        // The player may have picked another of the game's skins for this server, which the server sends instead.
+        // Asked only once, so a skin that won't come can't keep the client from joining.
+        if (!_skinRequested) {
+            ReadSavedParams();
+            if (GetSavedSkin() is { } savedSkin && savedSkin != message.Skin && message.Skins.Contains(savedSkin)) {
+                _skinRequested = true;
+                _netManager.ClientSendMessage(new MsgRequestSkin { Skin = savedSkin });
+                return;
+            }
+        }
+
         string? interfaceText = message.InterfaceText;
         if (interfaceText == null) {
             if (!_resourceManager.TryContentFileRead(DefaultInterfaceFile.CanonPath, out var defaultInterface)) {
@@ -527,8 +542,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         if (args.NewLevel is not (ClientRunLevel.Initialize or ClientRunLevel.Error))
             return;
 
-        // Left the server, or a replay. The next one has its own name.
+        // Left the server, or a replay. The next one has its own name, and is asked for the player's skin.
         _worldName = string.Empty;
+        _skinRequested = false;
         _clyde.MainWindow.Title = ControlWindow.DefaultMainTitle;
     }
 
@@ -749,6 +765,35 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         return null;
     }
 
+    /// <summary>
+    /// The skins the game has, the game's own first. More than one only if it included more than one .dmf.
+    /// </summary>
+    public IReadOnlyList<string> Skins { get; private set; } = [];
+
+    /// <summary>The skin that's loaded, one of <see cref="Skins"/>, or empty if the game has none</summary>
+    public string CurrentSkin { get; private set; } = string.Empty;
+
+    /// <summary>Whether the server was asked for the player's skin on this connection</summary>
+    private bool _skinRequested;
+
+    /// <summary>
+    /// Remembers the skin for this server and reconnects to load it. Reconnecting has the game set up the new skin,
+    /// as it does whenever a player joins.
+    /// </summary>
+    private void SwitchSkin(string skin) {
+        if (!Skins.Contains(skin)) {
+            ShowCommandProblem($"This game has no skin \"{skin}\". Its skins are {string.Join(", ", Skins)}.", null, true);
+            return;
+        }
+
+        if (_savedParamsFile == null) // In a replay
+            return;
+
+        SaveSkin(skin);
+        if (skin != CurrentSkin)
+            _stateManager.Reconnect();
+    }
+
     public void ShowCommandProblem(string problem, string? usage, bool inStatusBar) {
         DefaultOutput?.Output((usage == null ? problem : $"{problem}\n{usage}").Replace("&", "&amp;").Replace("<", "&lt;"), null);
 
@@ -783,6 +828,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
             case not null when fullCommand.StartsWith(".reconnect"):
                 _stateManager.Reconnect();
+                break;
+
+            case not null when fullCommand.StartsWith(".skin"):
+                // Not a BYOND command: switches to another of the game's skins, which it can have more than one of
+                SwitchSkin(fullCommand[".skin".Length..].Trim().Trim('"'));
                 break;
 
             case not null when fullCommand.StartsWith(".screenshot"):
@@ -1342,6 +1392,17 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         }
     }
 
+    /// <summary>
+    /// Has every window and control follow a change to the theme's colors
+    /// </summary>
+    public void ApplyTheme() {
+        foreach (var window in Windows.Values) {
+            window.ApplyTheme();
+            foreach (var control in window.ChildControls)
+                control.ApplyTheme();
+        }
+    }
+
     public void ClearInterface() {
         Reset();
 
@@ -1388,6 +1449,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         var defaultWindow = descriptor.WindowDescriptors.FirstOrDefault(window => window.IsDefault.Value);
         DreamStylesheet.SetTheme(_uiManager, defaultWindow?.Theme.Value);
+        if (defaultWindow != null) {
+            DreamStylesheet.SetThemeColors(_uiManager, defaultWindow.ThemeButtonColor.Value,
+                defaultWindow.ThemeCheckedColor.Value, defaultWindow.ThemeBackgroundColor.Value);
+        }
 
         foreach (MacroSetDescriptor macroSet in descriptor.MacroSetDescriptors) {
             LoadDescriptor(macroSet);
@@ -1538,6 +1603,11 @@ public interface IDreamInterfaceManager {
     /// Removes the interface, as when leaving a replay
     /// </summary>
     void ClearInterface();
+
+    /// <summary>
+    /// Has every window and control follow a change to the theme's colors
+    /// </summary>
+    void ApplyTheme();
 
     /// <summary>
     /// What <c>MsgUpdateClientInfo</c> sets: the icon size, view, whether popup menus show, the cursor icon, and world.name

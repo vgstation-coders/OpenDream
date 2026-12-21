@@ -45,6 +45,9 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
     public void LoadInterfaceFromSource(string source) {
     }
 
+    public void ApplyTheme() {
+    }
+
     public void ClearInterface() {
     }
 

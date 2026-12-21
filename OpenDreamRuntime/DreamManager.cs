@@ -164,7 +164,7 @@ public sealed partial class DreamManager {
 
         var rootPath = Path.GetFullPath(Path.GetDirectoryName(jsonPath)!);
         var resources = json.Resources ?? Array.Empty<string>();
-        _dreamResourceManager.Initialize(rootPath, resources, json.Interface);
+        _dreamResourceManager.Initialize(rootPath, resources, json.Interface, json.AlternateInterfaces);
         _view3DRules.Load();
 
         _refManager.Initialize();

@@ -22,9 +22,21 @@ internal sealed partial class DreamInterfaceManager {
     /// </summary>
     private static readonly HashSet<string> UnrestorableWindowParams = ["pos", "size", "is-minimized", "is-maximized"];
 
+    /// <summary>
+    /// The key of the client's own values, which no window has: a window's id can't be empty
+    /// </summary>
+    private const string ClientParamsKey = "";
+    private const string SkinParam = "skin";
+
     // Element key -> attribute -> raw value
     private readonly Dictionary<string, Dictionary<string, string>> _savedParams = new();
     private ResPath? _savedParamsFile;
+
+    /// <summary>
+    /// Set while saved values are put back. An element that saves itself when changed would otherwise
+    /// overwrite the values not put back yet with its defaults.
+    /// </summary>
+    private bool _applyingSavedParams;
 
     private void InitializeSavedParams() {
         _netManager.Disconnect += OnDisconnectSaveParams;
@@ -34,6 +46,30 @@ internal sealed partial class DreamInterfaceManager {
     /// Reads this server's saved values and applies them to the interface that was just loaded
     /// </summary>
     private void LoadSavedParams() {
+        ReadSavedParams();
+
+        _applyingSavedParams = true;
+        try {
+            foreach (var (key, element) in EnumerateSavableElements()) {
+                if (!_savedParams.TryGetValue(key, out var elementParams))
+                    continue;
+
+                foreach (var param in GetSavedParamNames(element)) {
+                    if (!elementParams.TryGetValue(param, out var value))
+                        continue;
+
+                    element.SetProperty(param, value);
+                }
+            }
+        } finally {
+            _applyingSavedParams = false;
+        }
+    }
+
+    /// <summary>
+    /// Reads this server's saved values, without applying them to anything
+    /// </summary>
+    private void ReadSavedParams() {
         _savedParams.Clear();
         _savedParamsFile = null;
 
@@ -65,24 +101,35 @@ internal sealed partial class DreamInterfaceManager {
             _sawmill.Warning($"Failed to read saved interface params from {_savedParamsFile}: {e.Message}");
             _savedParams.Clear();
         }
+    }
 
-        foreach (var (key, element) in EnumerateSavableElements()) {
-            if (!_savedParams.TryGetValue(key, out var elementParams))
-                continue;
+    /// <summary>
+    /// The skin the player picked for this server, from the values <see cref="ReadSavedParams"/> read
+    /// </summary>
+    private string? GetSavedSkin() {
+        return _savedParams.GetValueOrDefault(ClientParamsKey)?.GetValueOrDefault(SkinParam);
+    }
 
-            foreach (var param in GetSavedParamNames(element)) {
-                if (!elementParams.TryGetValue(param, out var value))
-                    continue;
-
-                element.SetProperty(param, value);
-            }
+    /// <summary>
+    /// Remembers the skin the player picked for this server
+    /// </summary>
+    private void SaveSkin(string skin) {
+        if (!_savedParams.TryGetValue(ClientParamsKey, out var clientParams)) {
+            clientParams = new();
+            _savedParams.Add(ClientParamsKey, clientParams);
         }
+
+        clientParams[SkinParam] = skin;
+        WriteSavedParams();
     }
 
     /// <summary>
     /// Records the current values of an element's saved-params and writes them to disk
     /// </summary>
     public void SaveParams(InterfaceElement element) {
+        if (_applyingSavedParams)
+            return;
+
         foreach (var (key, savable) in EnumerateSavableElements()) {
             if (savable != element)
                 continue;

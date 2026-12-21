@@ -43,6 +43,11 @@ public abstract class InterfaceControl : InterfaceElement {
 
     protected abstract Control CreateUIElement();
 
+    public override void ApplyTheme() {
+        if (UIElement is LineEdit { Stylesheet: not null })
+            UpdateElementDescriptor(); // Its text color's stylesheet is made from the theme's
+    }
+
     protected override void UpdateElementDescriptor() {
         UIElement.Name = ControlDescriptor.Id.Value;
 

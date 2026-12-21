@@ -204,10 +204,10 @@ internal sealed partial class VerbPanel : InfoPanel {
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     private readonly ClientVerbSystem? _verbSystem;
 
-    /// <summary>The verb buttons: a <see cref="VerbPanelGrid"/> in a tab, or a <see cref="WrapContainer"/> in a drawer</summary>
+    /// <summary>The verb buttons: a <see cref="VerbPanelGrid"/> in a tab, or a <see cref="GridContainer"/> in a menu</summary>
     private readonly Container _grid;
     private readonly Dictionary<string, Button> _verbButtons = new();
-    private readonly bool _inDrawer;
+    private readonly bool _inMenu;
 
     private Color _highlightColor;
     private Color? _textColor;
@@ -216,16 +216,19 @@ internal sealed partial class VerbPanel : InfoPanel {
     public int VerbCount => _verbButtons.Count;
 
     /// <param name="name">The panel's name, which is the category of its verbs</param>
-    /// <param name="inDrawer">Whether it goes in a drawer, where the drawers scroll rather than each panel</param>
-    public VerbPanel(string name, bool inDrawer = false) : base(name) {
+    /// <param name="inMenu">Whether it goes in an <see cref="InfoVerbMenu"/>, which scrolls the panel itself</param>
+    public VerbPanel(string name, bool inMenu = false) : base(name) {
         IoCManager.InjectDependencies(this);
         _entitySystemManager.TryGetEntitySystem(out _verbSystem);
-        _inDrawer = inDrawer;
+        _inMenu = inMenu;
 
-        if (inDrawer) {
-            _grid = new WrapContainer {
-                SeparationOverride = 5,
-                CrossSeparationOverride = 5
+        if (inMenu) {
+            // Two columns, filled one after the other, so the verbs read in order down each
+            _grid = new GridContainer {
+                Rows = 1,
+                HSeparationOverride = 5,
+                VSeparationOverride = 5,
+                HorizontalExpand = true
             };
 
             AddChild(_grid);
@@ -263,7 +266,7 @@ internal sealed partial class VerbPanel : InfoPanel {
         var panelVerbs = verbs
             .Where(v => v.Item3.GetCategoryOrDefault(DefaultVerbPanel) == PanelName)
             .DistinctBy(v => v.Item3.Name) // Any number of objects can have the same verb
-            .Order(VerbNameComparer.OrdinalInstance)
+            .Order(_inMenu ? VerbNameComparer.IgnoreCaseInstance : VerbNameComparer.OrdinalInstance)
             .ToArray();
 
         // Before adding any, so that those are put in the right place
@@ -285,9 +288,13 @@ internal sealed partial class VerbPanel : InfoPanel {
                 verbButton.Label.AddStyleClass(StyleClassDMFVerb);
                 verbButton.Label.FontColorOverride = _textColor;
 
-                if (_inDrawer) {
-                    // A button of the theme's, which lights up on hover itself
+                if (_inMenu) {
+                    // A button of the theme's, which lights up on hover itself. Names too long for a column are cut short.
                     verbButton.MinHeight = 30;
+                    verbButton.HorizontalExpand = true;
+                    verbButton.ClipText = true;
+                    verbButton.ToolTip = verbInfo.Name;
+                    verbButton.Label.Align = Label.AlignMode.Left;
                     verbButton.Label.Margin = new Thickness(4, 0);
                     verbButton.OnPressed += _ => _verbSystem?.ExecuteVerb(verbInfo.GetCommandName(), []);
                 } else {
@@ -315,6 +322,9 @@ internal sealed partial class VerbPanel : InfoPanel {
 
             gridIndex++;
         }
+
+        if (_grid is GridContainer menuGrid)
+            menuGrid.Rows = Math.Max(1, (panelVerbs.Length + 1) / 2);
     }
 }
 
@@ -341,213 +351,222 @@ internal sealed class InfoTabContainer : TabContainer {
 }
 
 /// <summary>
-/// An info control's panels as drawers, which isn't BYOND behaviour: a row of buttons, one for each verb panel,
-/// and the panels the player opened with them as boxes in a column under it.
+/// An info control's verb panels behind a menu, which isn't BYOND behaviour: a heading names the panel that's showing
+/// and opens a menu of them all, and under it are that panel's verbs in alphabetical order, scrolling if they don't fit.
 /// </summary>
-internal sealed class InfoDrawers : BoxContainer {
-    /// <summary>The most buttons on one row of the bar, few enough to fit names like "Special Verbs"</summary>
-    private const int MaxColumns = 3;
+internal sealed class InfoVerbMenu : BoxContainer {
+    private readonly SortedDictionary<string, VerbPanel> _panels = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ContainerButton _heading;
+    private readonly TextureRect _menuIcon;
+    private readonly Label _title;
+    private readonly Label _count;
+    private readonly ScrollContainer _scroll;
 
-    private sealed class Drawer(VerbPanel panel, Button toggle, Control box, Label count) {
-        public readonly VerbPanel Panel = panel;
-        public readonly Button Toggle = toggle;
-        public readonly Control Box = box;
-        public readonly Label Count = count;
-    }
+    /// <summary>
+    /// Every panel, with all but the one showing hidden. They stay in the tree: one that changed while out of it
+    /// wouldn't be laid out again when put back.
+    /// </summary>
+    private readonly BoxContainer _panelList;
 
-    /// <summary>Raised when drawers open, close, or change size, which can change how tall the drawers are</summary>
-    public event Action? OnContentChanged;
+    private readonly Popup _menu;
+    private readonly BoxContainer _menuList;
 
-    private readonly GridContainer _bar;
-    private readonly BoxContainer _list;
-    private readonly SortedDictionary<string, Drawer> _drawers = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _open = new();
-    private string _shownKey = string.Empty;
+    private VerbPanel? _shown;
 
-    public InfoDrawers() {
+    /// <summary>The panel the player or the game picked, which stays until it's gone</summary>
+    private string? _picked;
+
+    public InfoVerbMenu() {
         Orientation = LayoutOrientation.Vertical;
-        SeparationOverride = 10;
 
-        _bar = new GridContainer {
-            HSeparationOverride = 5,
-            VSeparationOverride = 5
+        _menuIcon = new TextureRect {
+            VerticalAlignment = VAlignment.Center,
+            Margin = new Thickness(0, 0, 10, 0),
+            StyleClasses = { NanotrasenStylesheet.StyleClassMenuIcon }
         };
 
-        _list = new BoxContainer {
-            Orientation = LayoutOrientation.Vertical,
-            SeparationOverride = 10
+        _title = new Label {
+            VAlign = Label.VAlignMode.Center,
+            StyleClasses = { NanotrasenStylesheet.StyleClassTitle }
         };
 
-        AddChild(_bar);
-        AddChild(new ScrollContainer {
-            HScrollEnabled = false,
-            VerticalExpand = true,
-            Children = { _list }
-        });
-    }
-
-    public void Add(VerbPanel panel) {
-        var name = panel.PanelName;
-        var toggle = new Button {
-            Text = name,
-            ToggleMode = true,
-            MinHeight = 36,
-            HorizontalExpand = true,
-            ClipText = true,
-            StyleClasses = { NanotrasenStylesheet.StyleClassLarge }
-        };
-
-        var count = new Label {
+        _count = new Label {
             VAlign = Label.VAlignMode.Center,
             Margin = new Thickness(10, 0, 0, 0),
             StyleClasses = { NanotrasenStylesheet.StyleClassHeadingCount }
         };
 
-        var close = new TextureButton {
-            Scale = new Vector2(0.55f),
-            VerticalAlignment = VAlignment.Center,
-            HorizontalAlignment = HAlignment.Right,
-            HorizontalExpand = true,
-            StyleClasses = { NanotrasenStylesheet.StyleClassCloseButton }
-        };
-
-        var box = new BoxContainer {
-            Orientation = LayoutOrientation.Vertical,
-            Visible = false,
+        _heading = new ContainerButton {
+            MinHeight = 34,
             Children = {
                 new PanelContainer {
-                    MinHeight = 34,
                     StyleClasses = { NanotrasenStylesheet.StyleClassHeading },
                     Children = {
                         new BoxContainer {
                             Orientation = LayoutOrientation.Horizontal,
-                            Children = {
-                                new Label {
-                                    Text = name,
-                                    VAlign = Label.VAlignMode.Center,
-                                    StyleClasses = { NanotrasenStylesheet.StyleClassTitle }
-                                },
-                                count,
-                                close
-                            }
+                            Children = { _menuIcon, _title, _count }
                         }
-                    }
-                },
-                new PanelContainer {
-                    MinHeight = 2,
-                    StyleClasses = { NanotrasenStylesheet.StyleClassDivider }
-                },
-                new PanelContainer {
-                    StyleClasses = { NanotrasenStylesheet.StyleClassPanel },
-                    Children = {
-                        panel
                     }
                 }
             }
         };
 
-        panel.Margin = new Thickness(10, 10, 10, 14);
+        _heading.OnPressed += _ => OpenMenu();
+        _heading.OnMouseEntered += _ => _menuIcon.Modulate = Color.White;
+        _heading.OnMouseExited += _ => _menuIcon.Modulate = NanotrasenStylesheet.SubtextColor;
+        _menuIcon.Modulate = NanotrasenStylesheet.SubtextColor;
 
-        var drawer = new Drawer(panel, toggle, box, count);
-        toggle.OnToggled += args => SetOpen(name, args.Pressed);
-        close.OnPressed += _ => SetOpen(name, false);
+        _panelList = new BoxContainer {
+            Orientation = LayoutOrientation.Vertical
+        };
 
-        _drawers.Add(name, drawer);
-        Rebuild();
+        _scroll = new ScrollContainer {
+            HScrollEnabled = false,
+            VerticalExpand = true,
+            Margin = new Thickness(10, 10, 6, 14),
+            Children = { _panelList }
+        };
+
+        AddChild(_heading);
+        AddChild(new PanelContainer {
+            MinHeight = 2,
+            StyleClasses = { NanotrasenStylesheet.StyleClassDivider }
+        });
+        AddChild(new PanelContainer {
+            VerticalExpand = true,
+            StyleClasses = { NanotrasenStylesheet.StyleClassPanel },
+            Children = { _scroll }
+        });
+
+        _menuList = new BoxContainer {
+            Orientation = LayoutOrientation.Vertical,
+            SeparationOverride = 2,
+            Margin = new Thickness(4)
+        };
+
+        _menu = new Popup {
+            Children = {
+                new PanelContainer {
+                    StyleClasses = { "ContextMenuBackground" },
+                    Children = {
+                        new ScrollContainer {
+                            HScrollEnabled = false,
+                            Children = { _menuList }
+                        }
+                    }
+                }
+            }
+        };
+
+        _menu.OnPopupHide += () => _menu.Orphan();
+    }
+
+    public void Add(VerbPanel panel) {
+        panel.Margin = new Thickness(0, 0, 4, 0); // Clear of the scroll bar
+        panel.Visible = false;
+        _panels.Add(panel.PanelName, panel);
+        _panelList.AddChild(panel);
+        Update();
     }
 
     /// <summary>
-    /// Shows the buttons of the panels that have verbs, and how many each has
+    /// Shows a panel the game picked with client.statpanel, if it's one of these and has verbs
     /// </summary>
-    public void UpdateCounts() {
-        foreach (var drawer in _drawers.Values) {
-            var count = drawer.Panel.VerbCount;
-            drawer.Count.Text = count == 1 ? "1 verb" : $"{count} verbs";
-        }
-
-        Rebuild();
-    }
-
-    private void SetOpen(string name, bool open) {
-        if (!_drawers.TryGetValue(name, out var drawer))
+    public void Pick(string name) {
+        if (!_panels.TryGetValue(name, out var panel) || panel.VerbCount == 0)
             return;
 
-        if (open)
-            _open.Add(name);
-        else
-            _open.Remove(name);
-
-        drawer.Toggle.Pressed = open;
-        drawer.Box.Visible = open && drawer.Panel.VerbCount > 0;
-        OnContentChanged?.Invoke();
+        _picked = panel.PanelName;
+        Update();
     }
 
     /// <summary>
-    /// Lays the bar and the open drawers out again, in the order of their names.
-    /// The bar's buttons have Space Station 14's shapes: open on the sides that meet another button.
+    /// Shows the panel that was picked, or the first with verbs if it's gone, and how many verbs it has
     /// </summary>
-    private void Rebuild() {
-        var shown = _drawers.Values.Where(drawer => drawer.Panel.VerbCount > 0).ToList();
-        var columns = Math.Clamp(shown.Count, 1, MaxColumns);
+    public void Update() {
+        var shown = (_picked != null && _panels.TryGetValue(_picked, out var picked) && picked.VerbCount > 0)
+            ? picked
+            : _panels.Values.FirstOrDefault(panel => panel.VerbCount > 0);
 
-        // Verbs refresh often, mostly without a panel coming or going
-        var shownKey = string.Join('\n', shown.Select(drawer => drawer.Panel.PanelName));
-        if (shownKey == _shownKey) {
-            foreach (var drawer in _drawers.Values)
-                drawer.Box.Visible = _open.Contains(drawer.Panel.PanelName) && drawer.Panel.VerbCount > 0;
+        if (shown != _shown) {
+            if (_shown != null)
+                _shown.Visible = false;
+            if (shown != null)
+                shown.Visible = true;
 
-            OnContentChanged?.Invoke();
+            _shown = shown;
+            _scroll.SetScrollValue(Vector2.Zero);
+        }
+
+        _title.Text = shown?.PanelName ?? VerbPanel.DefaultVerbPanel;
+        _count.Text = shown == null ? string.Empty : VerbCountText(shown.VerbCount);
+    }
+
+    private static string VerbCountText(int count) {
+        return count == 1 ? "1 verb" : $"{count} verbs";
+    }
+
+    /// <summary>
+    /// Opens the menu of panels under the heading, with the one that's showing checked
+    /// </summary>
+    private void OpenMenu() {
+        if (Root == null)
             return;
+
+        _menuList.RemoveAllChildren();
+        foreach (var panel in _panels.Values) {
+            if (panel.VerbCount == 0)
+                continue;
+
+            var name = panel.PanelName;
+            var entry = new ContainerButton {
+                ToggleMode = true,
+                Pressed = panel == _shown,
+                MinHeight = 30,
+                StyleClasses = { ContainerButton.StyleClassButton, NanotrasenStylesheet.StyleClassOpenBoth },
+                Children = {
+                    new BoxContainer {
+                        Orientation = LayoutOrientation.Horizontal,
+                        Children = {
+                            new Label {
+                                Text = name,
+                                HorizontalExpand = true,
+                                VAlign = Label.VAlignMode.Center
+                            },
+                            new Label {
+                                Text = VerbCountText(panel.VerbCount),
+                                VAlign = Label.VAlignMode.Center,
+                                StyleClasses = { NanotrasenStylesheet.StyleClassHeadingCount }
+                            }
+                        }
+                    }
+                }
+            };
+
+            entry.OnPressed += _ => {
+                _picked = name;
+                _menu.Close();
+                Update();
+            };
+
+            _menuList.AddChild(entry);
         }
 
-        _shownKey = shownKey;
-        _bar.Columns = columns;
-        _bar.RemoveAllChildren();
-        _list.RemoveAllChildren();
-        for (var i = 0; i < shown.Count; i++) {
-            var drawer = shown[i];
-            var column = i % columns;
-            var rowEnd = Math.Min(i - column + columns, shown.Count) - 1;
-            var first = column == 0;
-            var last = i == rowEnd;
+        if (_menuList.ChildCount == 0)
+            return;
 
-            drawer.Toggle.RemoveStyleClass(NanotrasenStylesheet.StyleClassOpenLeft);
-            drawer.Toggle.RemoveStyleClass(NanotrasenStylesheet.StyleClassOpenRight);
-            drawer.Toggle.RemoveStyleClass(NanotrasenStylesheet.StyleClassOpenBoth);
-            if (first && !last)
-                drawer.Toggle.AddStyleClass(NanotrasenStylesheet.StyleClassOpenRight);
-            else if (last && !first)
-                drawer.Toggle.AddStyleClass(NanotrasenStylesheet.StyleClassOpenLeft);
-            else if (!first && !last)
-                drawer.Toggle.AddStyleClass(NanotrasenStylesheet.StyleClassOpenBoth);
+        var position = _heading.GlobalPosition + new Vector2(0, _heading.Size.Y + 2);
+        var available = Root.Size.Y - position.Y - 10;
+        _menuList.Measure(new Vector2(_heading.Size.X, float.PositiveInfinity));
+        var height = Math.Min(_menuList.DesiredSize.Y + 2, Math.Max(available, 100f));
 
-            _bar.AddChild(drawer.Toggle);
-        }
-
-        foreach (var drawer in _drawers.Values) {
-            var open = _open.Contains(drawer.Panel.PanelName);
-            drawer.Toggle.Pressed = open;
-            drawer.Box.Visible = open && drawer.Panel.VerbCount > 0;
-            _list.AddChild(drawer.Box);
-        }
-
-        OnContentChanged?.Invoke();
+        Root.ModalRoot.AddChild(_menu);
+        _menu.Open(UIBox2.FromDimensions(position, new Vector2(_heading.Size.X, height)));
     }
 
-    /// <summary>
-    /// How tall the bar and the open drawers are at a width, without scrolling
-    /// </summary>
-    public float GetContentHeight(float width) {
-        var size = new Vector2(width, float.PositiveInfinity);
-
-        _bar.Measure(size);
-        _list.Measure(size);
-
-        var height = _bar.DesiredSize.Y;
-        if (_list.Children.Any(child => child.Visible))
-            height += (SeparationOverride ?? 0) + _list.DesiredSize.Y;
-
-        return height;
+    protected override void ExitedTree() {
+        base.ExitedTree();
+        _menu.Close();
     }
 }
 
@@ -562,8 +581,8 @@ public sealed partial class ControlInfo : InterfaceControl {
     private PanelContainer _container;
     private TabContainer _tabControl;
 
-    /// <summary>The drawers, for a control with panel-style=drawers. Null if it has tabs.</summary>
-    private InfoDrawers? _drawers;
+    /// <summary>The verb menu, for a control with panel-style=menu. Null if it has tabs.</summary>
+    private InfoVerbMenu? _verbMenu;
     private readonly Dictionary<string, StatPanel> _statPanels = new();
     private readonly SortedDictionary<string, VerbPanel> _verbPanels = new();
 
@@ -595,7 +614,7 @@ public sealed partial class ControlInfo : InterfaceControl {
     /// </summary>
     public bool ShowsPanelsOfItsOwn => InfoDescriptor.ShowStatPanels != null || InfoDescriptor.ShowVerbPanels != null;
 
-    private bool ShowsStatPanels => (InfoDescriptor.ShowStatPanels?.Value ?? true) && _drawers == null;
+    private bool ShowsStatPanels => (InfoDescriptor.ShowStatPanels?.Value ?? true) && _verbMenu == null;
     private bool ShowsVerbPanels => InfoDescriptor.ShowVerbPanels?.Value ?? true;
 
     protected override Control CreateUIElement() {
@@ -604,10 +623,9 @@ public sealed partial class ControlInfo : InterfaceControl {
             StyleClasses = { StyleClassDMFInfo }
         };
 
-        if (InfoDescriptor.PanelStyle.Value.Equals("drawers", StringComparison.OrdinalIgnoreCase)) {
-            _drawers = new InfoDrawers();
-            _drawers.OnContentChanged += OnDrawersChanged;
-            _container.AddChild(_drawers);
+        if (InfoDescriptor.PanelStyle.Value.Equals("menu", StringComparison.OrdinalIgnoreCase)) {
+            _verbMenu = new InfoVerbMenu();
+            _container.AddChild(_verbMenu);
         } else {
             _container.AddChild(_tabControl);
         }
@@ -615,23 +633,6 @@ public sealed partial class ControlInfo : InterfaceControl {
         _tabControl.OnTabChanged += OnSelectionChanged;
 
         return _container;
-    }
-
-    /// <summary>
-    /// How tall its drawers need it to be at a width. Null if it has tabs, which take whatever space they're given.
-    /// </summary>
-    public float? GetContentHeight(float width) {
-        return _drawers?.GetContentHeight(width);
-    }
-
-    /// <summary>
-    /// Has any splitter it's in lay out again, since one with fit-left sizes its pane to the drawers
-    /// </summary>
-    private void OnDrawersChanged() {
-        for (var parent = UIElement.Parent; parent != null; parent = parent.Parent) {
-            if (parent is Splitter)
-                parent.InvalidateMeasure();
-        }
     }
 
     protected override void UpdateElementDescriptor() {
@@ -658,6 +659,11 @@ public sealed partial class ControlInfo : InterfaceControl {
             panel.UpdateElementDescriptor(InfoDescriptor);
         foreach (var panel in _verbPanels.Values)
             panel.UpdateElementDescriptor(InfoDescriptor);
+    }
+
+    public override void ApplyTheme() {
+        _tabTheme = null; // Its stylesheet is made again from the theme's
+        UpdateTabTheme();
     }
 
     /// <summary>
@@ -699,12 +705,14 @@ public sealed partial class ControlInfo : InterfaceControl {
             _verbPanels[panel.Key].RefreshVerbs(verbs);
         }
 
-        _drawers?.UpdateCounts();
+        _verbMenu?.Update();
     }
 
     public void SelectStatPanel(string statPanelName) {
-        if (_drawers != null)
+        if (_verbMenu != null) {
+            _verbMenu.Pick(statPanelName);
             return;
+        }
 
         _chosenPanel = statPanelName;
         ShowTopPanel();
@@ -744,11 +752,11 @@ public sealed partial class ControlInfo : InterfaceControl {
     }
 
     public void CreateVerbPanel(string name) {
-        var panel = new VerbPanel(name, inDrawer: _drawers != null);
+        var panel = new VerbPanel(name, inMenu: _verbMenu != null);
         panel.UpdateElementDescriptor(InfoDescriptor);
         _verbPanels.Add(name, panel);
-        if (_drawers != null) {
-            _drawers.Add(panel);
+        if (_verbMenu != null) {
+            _verbMenu.Add(panel);
             UpdateShownByGame();
             return;
         }
@@ -870,14 +878,17 @@ public sealed partial class ControlInfo : InterfaceControl {
     }
 }
 
-internal sealed class VerbNameComparer(bool ordinal) : IComparer<(int, ClientObjectReference, VerbSystem.VerbInfo)> {
+internal sealed class VerbNameComparer(StringComparison comparison) : IComparer<(int, ClientObjectReference, VerbSystem.VerbInfo)> {
     // Verbs are displayed alphabetically with uppercase coming first (BYOND behavior)
-    public static VerbNameComparer OrdinalInstance = new(true);
+    public static VerbNameComparer OrdinalInstance = new(StringComparison.Ordinal);
 
     // Verbs are displayed alphabetically according to the user's culture
-    public static VerbNameComparer CultureInstance = new(false);
+    public static VerbNameComparer CultureInstance = new(StringComparison.CurrentCulture);
+
+    // Verbs are displayed alphabetically whatever their case, as a verb menu has them (not BYOND behavior)
+    public static VerbNameComparer IgnoreCaseInstance = new(StringComparison.OrdinalIgnoreCase);
 
     public int Compare((int, ClientObjectReference, VerbSystem.VerbInfo) a,
         (int, ClientObjectReference, VerbSystem.VerbInfo) b) =>
-        string.Compare(a.Item3.Name, b.Item3.Name, ordinal ? StringComparison.Ordinal : StringComparison.CurrentCulture);
+        string.Compare(a.Item3.Name, b.Item3.Name, comparison);
 }

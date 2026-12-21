@@ -38,7 +38,6 @@ internal sealed class ControlChild(ControlDescriptor controlDescriptor, ControlW
         _splitter.ShowSplitter = ChildDescriptor.ShowSplitter.Value;
         _splitter.Vertical = ChildDescriptor.IsVert.Value;
         _splitter.SplitterPercentage = ChildDescriptor.Splitter.Value / 100f;
-        _splitter.FitLeft = (ChildDescriptor.FitLeft.Value && !ChildDescriptor.IsVert.Value) ? GetLeftContentHeight : null;
         _splitter.Lock = ChildDescriptor.Lock.Value.ToLowerInvariant() switch {
             "left" or "top" => Splitter.LockMode.Left,
             "right" or "bottom" => Splitter.LockMode.Right,
@@ -54,15 +53,6 @@ internal sealed class ControlChild(ControlDescriptor controlDescriptor, ControlW
             PatchMarginRight = 1,
             PatchMarginBottom = 1
         };
-    }
-
-    /// <summary>
-    /// How tall the drawers in the top pane need it to be, for fit-left
-    /// </summary>
-    private float? GetLeftContentHeight(float width) {
-        return InterfaceManager.Windows.TryGetValue(ChildDescriptor.Left.Value, out var leftWindow)
-            ? leftWindow.GetContentHeight(width)
-            : null;
     }
 
     public override void Shutdown() {

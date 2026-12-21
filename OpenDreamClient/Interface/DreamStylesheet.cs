@@ -52,11 +52,31 @@ public static class DreamStylesheet {
         if (nanotrasen == IsNanotrasen && _baseRules.Length > 0)
             return;
 
+        if (!nanotrasen && NanotrasenStylesheet.SetColors(Color.Transparent, Color.Transparent, Color.Transparent))
+            _nanotrasenRules = null; // The next skin with the theme starts from Space Station 14's colors
+
         IsNanotrasen = nanotrasen;
         _baseRules = nanotrasen
             ? _nanotrasenRules ??= NanotrasenStylesheet.MakeRules()
             : _defaultRules ??= MakeDefaultRules();
         uiManager.Stylesheet = new Stylesheet(_baseRules);
+    }
+
+    /// <summary>
+    /// Changes the colors of the "nanotrasen" theme, each to Space Station 14's for <see cref="Color.Transparent"/>
+    /// </summary>
+    /// <returns>Whether the stylesheet changed, which controls with stylesheets of their own have to follow</returns>
+    public static bool SetThemeColors(IUserInterfaceManager uiManager, Color button, Color checkedColor, Color background) {
+        if (!NanotrasenStylesheet.SetColors(button, checkedColor, background))
+            return false;
+
+        _nanotrasenRules = null;
+        if (!IsNanotrasen)
+            return false;
+
+        _baseRules = _nanotrasenRules = NanotrasenStylesheet.MakeRules();
+        uiManager.Stylesheet = new Stylesheet(_baseRules);
+        return true;
     }
 
     /// <summary>

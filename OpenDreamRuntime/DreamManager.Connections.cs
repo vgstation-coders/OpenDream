@@ -33,6 +33,9 @@ public sealed partial class DreamManager {
     private const int MaxRefusalLength = 1000;
 
     private readonly Dictionary<NetUserId, DreamConnection> _connections = new();
+
+    /// <summary>The skin each player was sent, when the game has more than one</summary>
+    private readonly Dictionary<NetUserId, string> _playerSkins = new();
     private readonly Dictionary<string, NetUserId> _guestIds = new();
 
     public IEnumerable<DreamConnection> Connections => _connections.Values;
@@ -87,6 +90,7 @@ public sealed partial class DreamManager {
         _netManager.RegisterNetMessage<MsgUpload>(RxUpload);
         _netManager.RegisterNetMessage<MsgLoadInterface>();
         _netManager.RegisterNetMessage<MsgAckLoadInterface>(RxAckLoadInterface);
+        _netManager.RegisterNetMessage<MsgRequestSkin>(RxRequestSkin);
         _netManager.RegisterNetMessage<MsgSound>();
         _netManager.RegisterNetMessage<MsgUpdateClientInfo>();
         _netManager.RegisterNetMessage<MsgAllAppearances>();
@@ -359,6 +363,37 @@ public sealed partial class DreamManager {
         connection.HandleMsgTopic(message);
     }
 
+    /// <summary>
+    /// Sends a player one of the game's skins: the one they picked, or the game's own for one it doesn't have
+    /// </summary>
+    private void SendSkin(ICommonSession session, string? skin = null) {
+        if (skin == null || !_dreamResourceManager.Skins.TryGetValue(skin, out var interfaceFile)) {
+            skin = _dreamResourceManager.DefaultSkin;
+            interfaceFile = _dreamResourceManager.InterfaceFile;
+        }
+
+        if (skin != null)
+            _playerSkins[session.UserId] = skin;
+        else
+            _playerSkins.Remove(session.UserId);
+
+        session.Channel.SendMessage(new MsgLoadInterface {
+            InterfaceText = interfaceFile?.ReadAsString(),
+            Skin = skin ?? string.Empty,
+            Skins = _dreamResourceManager.Skins.Keys
+                .OrderBy(path => path != _dreamResourceManager.DefaultSkin) // The game's own first
+                .ToArray()
+        });
+    }
+
+    private void RxRequestSkin(MsgRequestSkin message) {
+        var player = _playerManager.GetSessionByChannel(message.MsgChannel);
+        if (player.Status == SessionStatus.InGame)
+            return; // Skins are picked while joining. A player changes theirs by reconnecting.
+
+        SendSkin(player, message.Skin);
+    }
+
     private void RxAckLoadInterface(MsgAckLoadInterface message) {
         // Once the client loaded the interface, move them to in-game.
         var player = _playerManager.GetSessionByChannel(message.MsgChannel);
@@ -393,11 +428,7 @@ public sealed partial class DreamManager {
     private void OnPlayerStatusChanged(object? sender, SessionStatusEventArgs e) {
         switch (e.NewStatus) {
             case SessionStatus.Connected:
-                var msgLoadInterface = new MsgLoadInterface {
-                    InterfaceText = _dreamResourceManager.InterfaceFile?.ReadAsString()
-                };
-
-                e.Session.Channel.SendMessage(msgLoadInterface);
+                SendSkin(e.Session);
                 _view3DRules.SendTo(e.Session.Channel);
                 break;
 
@@ -413,6 +444,7 @@ public sealed partial class DreamManager {
             }
 
             case SessionStatus.Disconnected: {
+                _playerSkins.Remove(e.Session.UserId);
                 if (_connections.TryGetValue(e.Session.UserId, out var connection))
                     connection.HandleDisconnection();
 
@@ -432,14 +464,14 @@ public sealed partial class DreamManager {
     }
 
     public void HotReloadInterface() {
-        _dreamResourceManager.InterfaceFile?.ReloadFromDisk();
-
-        var msgLoadInterface = new MsgLoadInterface {
-            InterfaceText = _dreamResourceManager.InterfaceFile?.ReadAsString()
-        };
+        foreach (var skin in _dreamResourceManager.Skins.Values)
+            skin.ReloadFromDisk();
 
         foreach (var connection in _connections.Values) {
-            connection.Session?.Channel.SendMessage(msgLoadInterface);
+            if (connection.Session is not { } session)
+                continue;
+
+            SendSkin(session, _playerSkins.GetValueOrDefault(session.UserId));
         }
     }
 

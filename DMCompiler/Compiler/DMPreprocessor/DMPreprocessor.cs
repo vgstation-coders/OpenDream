@@ -13,7 +13,12 @@ namespace DMCompiler.Compiler.DMPreprocessor;
 public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) : IEnumerable<Token> {
     private readonly DMPreprocessorParser _dmPreprocessorParser = new(compiler);
     public readonly List<string> IncludedMaps = new(8);
-    public string? IncludedInterface;
+
+    /// <summary>
+    /// Every interface file included, in order. The first is the game's skin. Any others are skins players can pick
+    /// instead, which isn't BYOND behaviour: BYOND takes one.
+    /// </summary>
+    public readonly List<string> IncludedInterfaces = new(1);
 
     //Every include pushes a new lexer that gets popped once the included file is finished
     private readonly Stack<DMPreprocessorLexer> _lexerStack =  new(8); // Capacity Note: TG peaks at 4 at time of writing
@@ -222,17 +227,7 @@ public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) :
                 IncludedMaps.Add(filePath);
                 break;
             case ".dmf":
-                if (IncludedInterface != null) {
-                    if(IncludedInterface == filePath) {
-                        compiler.Emit(WarningCode.FileAlreadyIncluded, includedFrom ?? Location.Internal, $"Interface \"{filePath}\" was already included");
-                        break;
-                    }
-
-                    compiler.Emit(WarningCode.InvalidInclusion, includedFrom ?? Location.Internal, $"Attempted to include a second interface file ({filePath}) while one was already included ({IncludedInterface})");
-                    break;
-                }
-
-                IncludedInterface = filePath;
+                IncludedInterfaces.Add(filePath); // Including it twice was caught above
                 break;
             case ".dms":
                 // Webclient interface file. Probably never gonna be supported.
