@@ -281,12 +281,13 @@ public sealed partial class ControlWindow : InterfaceControl {
     }
 
     public void UpdateAnchors() {
+        var layouts = new List<AnchoredLayout>(ChildControls.Count);
+
         for (int i = 0; i < ChildControls.Count; i++) {
             InterfaceControl control = ChildControls[i];
             if (!control.Anchor1.HasValue)
                 continue;
 
-            var element = control.UIElement;
             var anchor1 = control.Anchor1.Value.Vector;
             var anchor2 = control.Anchor2?.Vector;
             if (anchor2 is { } a2 && (a2.X < anchor1.X || a2.Y < anchor1.Y)) {
@@ -304,13 +305,98 @@ public sealed partial class ControlWindow : InterfaceControl {
             var (position, size) = CalculateAnchoredLayout(control.Pos.Vector, control.Size.Vector,
                 anchor1, anchor2, anchorSpace, _canvas.Size);
 
-            LayoutContainer.SetMarginLeft(element, position.X);
-            LayoutContainer.SetMarginTop(element, position.Y);
-            if (size is { } newSize) {
+            layouts.Add(new AnchoredLayout(control, position, size));
+        }
+
+        foreach (var layout in layouts) {
+            if (layout.Control is ControlChild { FitsMap: true } child)
+                FitMap(layouts, layout, child);
+        }
+
+        foreach (var layout in layouts) {
+            var element = layout.Control.UIElement;
+
+            LayoutContainer.SetMarginLeft(element, layout.Position.X);
+            LayoutContainer.SetMarginTop(element, layout.Position.Y);
+            if (layout.Size is { } newSize) {
                 element.SetWidth = newSize.X;
                 element.SetHeight = newSize.Y;
             }
         }
+    }
+
+    /// <summary>Where an anchored control goes, and its size if it has one</summary>
+    private sealed class AnchoredLayout(InterfaceControl control, Vector2 position, Vector2? size) {
+        public readonly InterfaceControl Control = control;
+        public Vector2 Position = position;
+        public Vector2? Size = size;
+    }
+
+    /// <summary>
+    /// Narrows (or shortens) a fit-map CHILD to the shape of its map's view, and gives the space it doesn't use to the
+    /// controls beside it: the ones whose edges meet its edges. With some on both sides, each side gets half.
+    /// With none, it keeps the space, and the map puts black bars around its view as it would.
+    /// </summary>
+    private static void FitMap(List<AnchoredLayout> layouts, AnchoredLayout fitting, ControlChild child) {
+        if (fitting.Size is not { } size || child.MapViewSize is not { } view)
+            return;
+
+        var spareWidth = size.X - size.Y * view.X / view.Y;
+        if (spareWidth >= 1) {
+            GiveSpace(layouts, fitting, spareWidth, horizontal: true);
+            return;
+        }
+
+        var spareHeight = size.Y - size.X * view.Y / view.X;
+        if (spareHeight >= 1)
+            GiveSpace(layouts, fitting, spareHeight, horizontal: false);
+    }
+
+    private static void GiveSpace(List<AnchoredLayout> layouts, AnchoredLayout fitting, float spare, bool horizontal) {
+        // Along is the direction it shrinks in, and across the other one
+        float Along(Vector2 vector) => horizontal ? vector.X : vector.Y;
+        float Across(Vector2 vector) => horizontal ? vector.Y : vector.X;
+        Vector2 AlongBy(float amount) => horizontal ? new(amount, 0) : new(0, amount);
+
+        var size = fitting.Size!.Value;
+        var start = Along(fitting.Position);
+        var end = start + Along(size);
+        var acrossStart = Across(fitting.Position);
+        var acrossEnd = acrossStart + Across(size);
+
+        var before = new List<AnchoredLayout>();
+        var after = new List<AnchoredLayout>();
+        foreach (var other in layouts) {
+            if (other == fitting || other.Size is not { } otherSize || !other.Control.UIElement.Visible)
+                continue;
+
+            // Beside it, not past one of its other edges
+            var otherAcrossStart = Across(other.Position);
+            if (otherAcrossStart >= acrossEnd || otherAcrossStart + Across(otherSize) <= acrossStart)
+                continue;
+
+            var otherStart = Along(other.Position);
+            if (MathF.Abs(otherStart + Along(otherSize) - start) < 1)
+                before.Add(other);
+            else if (MathF.Abs(otherStart - end) < 1)
+                after.Add(other);
+        }
+
+        if (before.Count == 0 && after.Count == 0)
+            return;
+
+        var toBefore = (after.Count == 0) ? spare : (before.Count == 0) ? 0 : spare / 2;
+        var toAfter = spare - toBefore;
+
+        foreach (var other in before)
+            other.Size += AlongBy(toBefore);
+        foreach (var other in after) {
+            other.Position -= AlongBy(toAfter);
+            other.Size += AlongBy(toAfter);
+        }
+
+        fitting.Position += AlongBy(toBefore);
+        fitting.Size = size - AlongBy(spare);
     }
 
     /// <summary>

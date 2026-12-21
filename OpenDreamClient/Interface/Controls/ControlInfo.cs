@@ -27,6 +27,19 @@ internal class InfoPanel : Control {
     }
 }
 
+/// <summary>
+/// A pane shown as a tab among the stat panels (pane-tabs)
+/// </summary>
+internal sealed class PaneTab : InfoPanel {
+    public readonly string PaneId;
+
+    public PaneTab(string paneId, string title, Control pane) : base(title) {
+        PaneId = paneId;
+        pane.Orphan(); // A pane is shown in one place at a time, like in a CHILD
+        AddChild(pane);
+    }
+}
+
 internal sealed class StatPanel : InfoPanel {
     public const string StyleClassDMFStat = "DMFStat";
 
@@ -586,6 +599,9 @@ public sealed partial class ControlInfo : InterfaceControl {
     private readonly Dictionary<string, StatPanel> _statPanels = new();
     private readonly SortedDictionary<string, VerbPanel> _verbPanels = new();
 
+    /// <summary>The panes shown as tabs after the first stat panel (pane-tabs), in order</summary>
+    private readonly List<PaneTab> _paneTabs = new();
+
     /// <summary>
     /// The panel on top. TabContainer only knows the index of its tab, which changes as panels come and go.
     /// </summary>
@@ -654,6 +670,7 @@ public sealed partial class ControlInfo : InterfaceControl {
             ? InfoDescriptor.TabTextColor.Value
             : null;
         UpdateTabTheme();
+        UpdatePaneTabs();
 
         foreach (var panel in _statPanels.Values)
             panel.UpdateElementDescriptor(InfoDescriptor);
@@ -684,6 +701,33 @@ public sealed partial class ControlInfo : InterfaceControl {
         } else {
             _tabControl.RemoveStyleClass(DreamStylesheet.StyleClassThemedTabs);
             _tabControl.Stylesheet = null;
+        }
+    }
+
+    /// <summary>
+    /// Shows the panes that pane-tabs names as tabs, after the first stat panel
+    /// </summary>
+    private void UpdatePaneTabs() {
+        var paneIds = _verbMenu == null
+            ? InfoDescriptor.PaneTabs.Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            : [];
+        if (paneIds.SequenceEqual(_paneTabs.Select(tab => tab.PaneId)))
+            return;
+
+        foreach (var tab in _paneTabs) {
+            tab.RemoveAllChildren(); // The pane can go on to be shown elsewhere
+            _tabControl.RemoveChild(tab);
+        }
+
+        _paneTabs.Clear();
+        foreach (var paneId in paneIds) {
+            if (!InterfaceManager.Windows.TryGetValue(paneId, out var pane))
+                continue;
+
+            var title = string.IsNullOrWhiteSpace(pane.Title) ? paneId : pane.Title;
+            var tab = new PaneTab(paneId, title, pane.UIElement);
+            _paneTabs.Add(tab);
+            AddPanel(tab, Math.Min(_statPanels.Count, 1) + _paneTabs.Count - 1);
         }
     }
 
@@ -761,7 +805,7 @@ public sealed partial class ControlInfo : InterfaceControl {
             return;
         }
 
-        AddPanel(panel, _statPanels.Count + _verbPanels.Keys.TakeWhile(other => other != name).Count());
+        AddPanel(panel, _statPanels.Count + _paneTabs.Count + _verbPanels.Keys.TakeWhile(other => other != name).Count());
     }
 
     private StatPanel CreateStatPanel(string name) {
@@ -769,7 +813,10 @@ public sealed partial class ControlInfo : InterfaceControl {
         panel.Margin = new Thickness(20, 2);
         panel.UpdateElementDescriptor(InfoDescriptor);
         _statPanels.Add(name, panel);
-        AddPanel(panel, _statPanels.Count - 1);
+
+        // The pane tabs go after the first
+        var position = _statPanels.Count - 1;
+        AddPanel(panel, position == 0 ? 0 : position + _paneTabs.Count);
         return panel;
     }
 
@@ -790,7 +837,9 @@ public sealed partial class ControlInfo : InterfaceControl {
 
         InfoPanel? top = null;
         if (_chosenPanel != null) {
-            top = _statPanels.GetValueOrDefault(_chosenPanel) ?? (InfoPanel?)_verbPanels.GetValueOrDefault(_chosenPanel);
+            top = _statPanels.GetValueOrDefault(_chosenPanel)
+                  ?? (InfoPanel?)_verbPanels.GetValueOrDefault(_chosenPanel)
+                  ?? _paneTabs.Find(tab => tab.PanelName == _chosenPanel);
             if (top != null) {
                 _chosenPanel = null;
                 _topPanelChosen = true;

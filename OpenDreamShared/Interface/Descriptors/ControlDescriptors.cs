@@ -222,7 +222,13 @@ public sealed partial class ControlDescriptorChild : ControlDescriptor {
     [DataField("right")]
     public DMFPropertyString Right = new("");
 
-
+    /// <summary>
+    /// Not a BYOND attribute: for a CHILD showing the pane a map fills. The CHILD keeps the shape of the map's view,
+    /// centred where its anchors put it, and the anchored controls whose edges meet it take the space it doesn't use.
+    /// A wide window then has wider panes beside the map instead of black bars around it.
+    /// </summary>
+    [DataField("fit-map")]
+    public DMFPropertyBool FitMap = new(false);
 }
 
 public sealed partial class ControlDescriptorInput : ControlDescriptor {
@@ -327,6 +333,14 @@ public sealed partial class ControlDescriptorInfo : ControlDescriptor {
     /// </summary>
     [DataField("panel-style")]
     public DMFPropertyString PanelStyle = new("tabs");
+
+    /// <summary>
+    /// Not a BYOND attribute: panes to show as tabs among the stat panels, after the first one, by their ids
+    /// separated by commas. A tab is named after its pane's title, and the game can show it by setting
+    /// client.statpanel to that name, as it would a stat panel.
+    /// </summary>
+    [DataField("pane-tabs")]
+    public DMFPropertyString PaneTabs = new("");
 }
 
 public sealed partial class ControlDescriptorMap : ControlDescriptor {

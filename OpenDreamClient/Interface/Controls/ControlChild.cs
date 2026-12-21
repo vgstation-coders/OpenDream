@@ -12,6 +12,29 @@ internal sealed class ControlChild(ControlDescriptor controlDescriptor, ControlW
 
     private Splitter _splitter = default!;
 
+    /// <summary>Whether it keeps the shape of the map in its pane (fit-map)</summary>
+    public bool FitsMap => ChildDescriptor.FitMap.Value;
+
+    /// <summary>
+    /// The size of the view of the map in its panes, whose shape it keeps if it <see cref="FitsMap"/>.
+    /// Null if neither pane has a map.
+    /// </summary>
+    public Vector2i? MapViewSize {
+        get {
+            foreach (var paneId in new[] { ChildDescriptor.Left.Value, ChildDescriptor.Right.Value }) {
+                if (!InterfaceManager.Windows.TryGetValue(paneId, out var pane))
+                    continue;
+
+                foreach (var control in pane.ChildControls) {
+                    if (control is ControlMap { Viewport.ViewportSize: { X: > 0, Y: > 0 } size })
+                        return size;
+                }
+            }
+
+            return null;
+        }
+    }
+
     protected override Control CreateUIElement() {
         _splitter = new Splitter();
 
