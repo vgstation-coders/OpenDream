@@ -1,4 +1,6 @@
 ﻿using System.Diagnostics.CodeAnalysis;
+using System.Linq;
+using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
@@ -8,7 +10,7 @@ using Robust.Client.UserInterface.Controls;
 
 namespace OpenDreamClient.Interface.Controls;
 
-public sealed partial class ControlWindow : InterfaceControl {
+public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private IUserInterfaceManager _uiMgr = default!;
     [Dependency] private MainWindowFocus _mainWindowFocus = default!;
@@ -74,8 +76,21 @@ public sealed partial class ControlWindow : InterfaceControl {
         return _myWindow.osWindow is null ? _myWindow.clydeWindow : _myWindow.osWindow.ClydeWindow;
     }
 
+    // As a pane in a CHILD's panes
+    Control PaneStack.IPane.Control => UIElement;
+    Vector2 PaneStack.IPane.FixedSize => WindowDescriptor.Size.Vector;
+
+    float PaneStack.IPane.Weight {
+        get => WindowDescriptor.StackWeight.Value;
+        set => WindowDescriptor.StackWeight = new DMFPropertyNum(value);
+    }
+
     protected override void UpdateElementDescriptor() {
         // Don't call base.UpdateElementDescriptor();
+
+        // A stack it's in lays it out by its stack-weight
+        if (UIElement.Parent is PaneStack stack)
+            stack.InvalidateMeasure();
 
         _menuContainer.RemoveAllChildren();
         if (InterfaceManager.Menus.TryGetValue(WindowDescriptor.Menu.Value, out var menu)) {
@@ -333,7 +348,8 @@ public sealed partial class ControlWindow : InterfaceControl {
 
     /// <summary>
     /// Narrows (or shortens) a fit-map CHILD to the shape of its map's view, and gives the space it doesn't use to the
-    /// controls beside it: the ones whose edges meet its edges. With some on both sides, each side gets half.
+    /// controls beside it: the ones whose edges meet its edges, and those whose edges meet theirs, and so on, so
+    /// that columns side by side share it. With some on both sides, each side gets half.
     /// With none, it keeps the space, and the map puts black bars around its view as it would.
     /// </summary>
     private static void FitMap(List<AnchoredLayout> layouts, AnchoredLayout fitting, ControlChild child) {
@@ -363,35 +379,58 @@ public sealed partial class ControlWindow : InterfaceControl {
         var acrossStart = Across(fitting.Position);
         var acrossEnd = acrossStart + Across(size);
 
-        var before = new List<AnchoredLayout>();
-        var after = new List<AnchoredLayout>();
-        foreach (var other in layouts) {
+        // Each control beside it, with how far out it is: 1 for those meeting its edge, 2 for those meeting theirs...
+        var before = new Dictionary<AnchoredLayout, int>();
+        var after = new Dictionary<AnchoredLayout, int>();
+        bool Beside(AnchoredLayout other) {
             if (other == fitting || other.Size is not { } otherSize || !other.Control.UIElement.Visible)
-                continue;
+                return false;
 
-            // Beside it, not past one of its other edges
+            // Not past one of its other edges
             var otherAcrossStart = Across(other.Position);
-            if (otherAcrossStart >= acrossEnd || otherAcrossStart + Across(otherSize) <= acrossStart)
-                continue;
-
-            var otherStart = Along(other.Position);
-            if (MathF.Abs(otherStart + Along(otherSize) - start) < 1)
-                before.Add(other);
-            else if (MathF.Abs(otherStart - end) < 1)
-                after.Add(other);
+            return otherAcrossStart < acrossEnd && otherAcrossStart + Across(otherSize) > acrossStart;
         }
 
+        void Collect(Dictionary<AnchoredLayout, int> found, float edge, bool isBefore, int level) {
+            foreach (var other in layouts) {
+                if (found.ContainsKey(other) || !Beside(other))
+                    continue;
+
+                var otherStart = Along(other.Position);
+                var otherEnd = otherStart + Along(other.Size!.Value);
+                if (MathF.Abs((isBefore ? otherEnd : otherStart) - edge) >= 1)
+                    continue;
+
+                found[other] = level;
+                Collect(found, isBefore ? otherStart : otherEnd, isBefore, level + 1);
+            }
+        }
+
+        Collect(before, start, isBefore: true, level: 1);
+        Collect(after, end, isBefore: false, level: 1);
         if (before.Count == 0 && after.Count == 0)
             return;
 
         var toBefore = (after.Count == 0) ? spare : (before.Count == 0) ? 0 : spare / 2;
         var toAfter = spare - toBefore;
 
-        foreach (var other in before)
-            other.Size += AlongBy(toBefore);
-        foreach (var other in after) {
-            other.Position -= AlongBy(toAfter);
-            other.Size += AlongBy(toAfter);
+        // Every level gets an even share, and those nearer the map move out of the way of the ones further out
+        if (before.Count > 0) {
+            var levels = before.Values.Max();
+            var share = toBefore / levels;
+            foreach (var (other, level) in before) {
+                other.Position += AlongBy(share * (levels - level));
+                other.Size += AlongBy(share);
+            }
+        }
+
+        if (after.Count > 0) {
+            var levels = after.Values.Max();
+            var share = toAfter / levels;
+            foreach (var (other, level) in after) {
+                other.Position -= AlongBy(share * (levels - level + 1));
+                other.Size += AlongBy(share);
+            }
         }
 
         fitting.Position += AlongBy(toBefore);

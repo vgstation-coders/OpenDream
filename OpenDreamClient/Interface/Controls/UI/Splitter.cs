@@ -229,6 +229,23 @@ public sealed class Splitter : Container {
         OnDragFinished?.Invoke();
     }
 
+    /// <summary>
+    /// Lets go of a pane another CHILD took, which a winset can do by naming the pane there.
+    /// Holding on would arrange a control that isn't ours, and fail when this splitter next changes panes.
+    /// </summary>
+    protected override void ChildRemoved(Control child) {
+        base.ChildRemoved(child);
+
+        if (child == _left)
+            _left = null;
+        else if (child == _right)
+            _right = null;
+        else
+            return;
+
+        InvalidateMeasure();
+    }
+
     private (UIBox2 LeftBox, UIBox2 DragBox, UIBox2 RightBox) CalculateSpace(Vector2 available) {
         var splitterWidth = ShowSplitter ? SplitterWidth : 0f;
 

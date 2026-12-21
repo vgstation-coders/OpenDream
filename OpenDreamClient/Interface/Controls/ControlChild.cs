@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
@@ -11,6 +12,18 @@ internal sealed class ControlChild(ControlDescriptor controlDescriptor, ControlW
     private ControlDescriptorChild ChildDescriptor => (ControlDescriptorChild)ElementDescriptor;
 
     private Splitter _splitter = default!;
+    private PaneStack _stack = default!;
+
+    /// <summary>The ids of the panes it shows: its <c>panes</c> if it has any, or else its left and right</summary>
+    private IEnumerable<string> PaneIds {
+        get {
+            var stacked = StackedPaneIds;
+            return (stacked.Length > 0) ? stacked : [ChildDescriptor.Left.Value, ChildDescriptor.Right.Value];
+        }
+    }
+
+    private string[] StackedPaneIds =>
+        ChildDescriptor.Panes.Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     /// <summary>Whether it keeps the shape of the map in its pane (fit-map)</summary>
     public bool FitsMap => ChildDescriptor.FitMap.Value;
@@ -21,7 +34,7 @@ internal sealed class ControlChild(ControlDescriptor controlDescriptor, ControlW
     /// </summary>
     public Vector2i? MapViewSize {
         get {
-            foreach (var paneId in new[] { ChildDescriptor.Left.Value, ChildDescriptor.Right.Value }) {
+            foreach (var paneId in PaneIds) {
                 if (!InterfaceManager.Windows.TryGetValue(paneId, out var pane))
                     continue;
 
@@ -43,11 +56,48 @@ internal sealed class ControlChild(ControlDescriptor controlDescriptor, ControlW
         _splitter.OnSplitterMoved += percentage => ChildDescriptor.Splitter = new DMFPropertyNum(percentage * 100f);
         _splitter.OnDragFinished += () => InterfaceManager.SaveParams(this);
 
-        return _splitter;
+        // A pane's weight is the pane's own, so a player's sizing follows it to wherever the skin puts it
+        _stack = new PaneStack();
+        _stack.OnDragFinished += (first, second) => {
+            if (first is ControlWindow firstWindow)
+                InterfaceManager.SaveParams(firstWindow);
+            if (second is ControlWindow secondWindow)
+                InterfaceManager.SaveParams(secondWindow);
+        };
+
+        // Shows one or the other, as the CHILD has "panes" or not
+        var host = new Control();
+        host.AddChild(_splitter);
+        host.AddChild(_stack);
+        return host;
     }
 
     protected override void UpdateElementDescriptor() {
         base.UpdateElementDescriptor();
+
+        var stacked = StackedPaneIds;
+        _stack.Visible = stacked.Length > 0;
+        _splitter.Visible = stacked.Length == 0;
+        if (stacked.Length > 0) {
+            _splitter.Left = null;
+            _splitter.Right = null;
+
+            var panes = new List<PaneStack.IPane>(stacked.Length);
+            foreach (var paneId in stacked) {
+                if (InterfaceManager.Windows.TryGetValue(paneId, out var pane))
+                    panes.Add(pane);
+            }
+
+            _stack.Vertical = ChildDescriptor.IsVert.Value;
+            _stack.Draggable = ChildDescriptor.ShowSplitter.Value;
+            _stack.HandleColor = DreamStylesheet.IsNanotrasen ? NanotrasenStylesheet.TitleColor : Color.Gray;
+            _stack.SetPanes(panes);
+            ReleaseFromOtherChildren(stacked);
+            return;
+        }
+
+        _stack.SetPanes([]);
+        ReleaseFromOtherChildren([ChildDescriptor.Left.Value, ChildDescriptor.Right.Value]);
 
         var newLeftElement = InterfaceManager.Windows.TryGetValue(ChildDescriptor.Left.Value, out var leftWindow)
             ? leftWindow.UIElement
@@ -78,11 +128,39 @@ internal sealed class ControlChild(ControlDescriptor controlDescriptor, ControlW
         };
     }
 
+    /// <summary>
+    /// Takes the panes it shows out of every other CHILD's left, right and panes. Their UI has already let go of them;
+    /// still naming them, the next change to one of those CHILDs, even to its visibility, would take them back.
+    /// </summary>
+    private void ReleaseFromOtherChildren(IReadOnlyCollection<string> paneIds) {
+        var shown = paneIds.Where(id => id != string.Empty).ToHashSet();
+        if (shown.Count == 0)
+            return;
+
+        foreach (var window in InterfaceManager.Windows.Values) {
+            foreach (var control in window.ChildControls) {
+                if (control != this && control is ControlChild other)
+                    other.Forget(shown);
+            }
+        }
+    }
+
+    private void Forget(HashSet<string> paneIds) {
+        if (paneIds.Contains(ChildDescriptor.Left.Value))
+            ChildDescriptor.Left = new DMFPropertyString(string.Empty);
+        if (paneIds.Contains(ChildDescriptor.Right.Value))
+            ChildDescriptor.Right = new DMFPropertyString(string.Empty);
+
+        var stacked = StackedPaneIds;
+        if (stacked.Any(paneIds.Contains))
+            ChildDescriptor.Panes = new DMFPropertyString(string.Join(",", stacked.Where(id => !paneIds.Contains(id))));
+    }
+
     public override void Shutdown() {
-        if (InterfaceManager.Windows.TryGetValue(ChildDescriptor.Left.Value, out var left))
-            left.Shutdown();
-        if (InterfaceManager.Windows.TryGetValue(ChildDescriptor.Right.Value, out var right))
-            right.Shutdown();
+        foreach (var paneId in PaneIds) {
+            if (InterfaceManager.Windows.TryGetValue(paneId, out var pane))
+                pane.Shutdown();
+        }
     }
 
     public override bool TryGetProperty(string property, [NotNullWhen(true)] out IDMFProperty? value) {

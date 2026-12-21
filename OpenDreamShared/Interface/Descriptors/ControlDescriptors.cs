@@ -143,6 +143,14 @@ public sealed partial class WindowDescriptor : ControlDescriptor {
     [DataField("theme-title-font")]
     public DMFPropertyString ThemeTitleFont = new("");
 
+    /// <summary>
+    /// Not a BYOND attribute: for a pane in a CHILD's <c>panes</c>. 0 keeps the pane at its DMF height (or width, when
+    /// the panes are side by side). Panes above 0 share the space the others leave, in proportion to their weights,
+    /// and the player can drag between them to trade space, which changes their weights.
+    /// </summary>
+    [DataField("stack-weight")]
+    public DMFPropertyNum StackWeight = new(0);
+
     public readonly List<ControlDescriptor> ControlDescriptors;
 
     public WindowDescriptor(string id, List<ControlDescriptor>? controlDescriptors = null) {
@@ -247,6 +255,16 @@ public sealed partial class ControlDescriptorChild : ControlDescriptor {
     /// </summary>
     [DataField("fit-map")]
     public DMFPropertyBool FitMap = new(false);
+
+    /// <summary>
+    /// Not a BYOND attribute: panes shown one after another, by their ids separated by commas, instead of
+    /// <c>left</c> and <c>right</c>. They go top to bottom, or left to right if <c>is-vert</c> is true. Each pane's
+    /// <c>stack-weight</c> says whether it keeps its size or shares the rest. With <c>show-splitter</c>, the player
+    /// can drag the end of a sharing pane to give space to or take it from the next sharing one.
+    /// A pane named here moves out of any other CHILD showing it, as with <c>left</c> and <c>right</c>.
+    /// </summary>
+    [DataField("panes")]
+    public DMFPropertyString Panes = new("");
 }
 
 public sealed partial class ControlDescriptorInput : ControlDescriptor {
