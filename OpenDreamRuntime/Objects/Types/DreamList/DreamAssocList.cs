@@ -217,18 +217,7 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
     public override DreamValue OperatorAdd(DreamValue b, DMProcState state) {
         var listCopy = ToDreamAssocList();
 
-        if (b.TryGetValueAsDreamList(out var bList)) {
-            foreach (var pair in bList.EnumerateLoosePairs()) {
-                if (listCopy.ElementHasAssociation(pair.Key)) {
-                    continue;
-                }
-
-                listCopy.Set(pair.Key, pair.Value);
-            }
-        } else {
-            listCopy.Add(b);
-        }
-
+        listCopy.OperatorAppend(b).DecRef(); // Same as "copy += b"
         return new DreamValue(listCopy);
     }
 
@@ -253,7 +242,10 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
     }
 
     public override DreamValue OperatorOr(DreamValue b, DMProcState state) {
-        return OperatorAdd(b, state);
+        var listCopy = ToDreamAssocList();
+
+        listCopy.OperatorCombine(b, state).DecRef(); // Same as "copy |= b"
+        return new DreamValue(listCopy);
     }
 
     public override DreamValue OperatorCombine(DreamValue b, DMProcState state) {

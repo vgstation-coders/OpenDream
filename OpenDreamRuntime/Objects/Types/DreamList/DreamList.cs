@@ -242,27 +242,6 @@ public abstract class DreamList(DreamObjectDefinition listDef) : DreamObject(lis
 		return new DantomList(ObjectTree.List.ObjectDefinition, copyValues, newAssociativeValues);
 	}
 
-    public DantomList Union(DreamList other) {
-        DantomList newList = new DantomList(ObjectTree.List.ObjectDefinition, Enumerate().Union(other.Enumerate()).ToList(), null);
-        Dictionary<DreamValue, DreamValue>? ourAssociations = GetAssociationsOrNull();
-        Dictionary<DreamValue, DreamValue>? otherAssociations = other.GetAssociationsOrNull();
-        if (ourAssociations == null && otherAssociations == null)
-            return newList;
-
-        foreach (DreamValue value in newList.Enumerate()) {
-            if (!DantomList.CanHoldAssociation(value))
-                continue;
-
-            // Existing left pairs win, only values newly contributed by the right list use its association
-            if (ourAssociations?.TryGetValue(value, out DreamValue leftAssociatedValue) is true)
-                newList.Set(value, leftAssociatedValue);
-            else if (otherAssociations?.TryGetValue(value, out DreamValue rightAssociatedValue) is true)
-                newList.Set(value, rightAssociatedValue);
-        }
-
-        return newList;
-    }
-
     public override string ToString() {
         string assoc = IsAssociative ? ", assoc" : "";
         return $"/list{{len={GetLength()}{assoc}}}";
@@ -298,20 +277,7 @@ public abstract class DreamList(DreamObjectDefinition listDef) : DreamObject(lis
     public override DreamValue OperatorAdd(DreamValue b, DMProcState state) {
         DantomList listCopy = ToDantomList();
 
-        if (b.TryGetValueAsDreamList(out var bList)) {
-            foreach (DreamValue key in bList.Enumerate()) {
-                if (DantomList.CanHoldAssociation(key) && bList.TryGetElementByKey(key, out var assocValue)) {
-                    using (assocValue) {
-                        listCopy.Set(key, assocValue);
-                    }
-                } else {
-                    listCopy.Add(key);
-                }
-            }
-        } else {
-            listCopy.Add(b);
-        }
-
+        listCopy.OperatorAppend(b).DecRef(); // Same as "copy += b"
         return new DreamValue(listCopy);
     }
 
@@ -330,16 +296,10 @@ public abstract class DreamList(DreamObjectDefinition listDef) : DreamObject(lis
     }
 
     public override DreamValue OperatorOr(DreamValue b, DMProcState state) {
-        DantomList list;
+        DantomList listCopy = ToDantomList();
 
-        if (b.TryGetValueAsDreamList(out var bList)) {  // List | List
-            list = Union(bList);
-        } else {                                        // List | x
-            list = ToDantomList();
-            list.Add(b);
-        }
-
-        return new DreamValue(list);
+        listCopy.OperatorCombine(b, state).DecRef(); // Same as "copy |= b"
+        return new DreamValue(listCopy);
     }
 
     public override DreamValue OperatorAnd(DreamValue b, DMProcState state) {

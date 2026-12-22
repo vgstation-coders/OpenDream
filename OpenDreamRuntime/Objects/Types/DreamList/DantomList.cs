@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using JetBrains.Annotations;
 using OpenDreamRuntime.Procs;
@@ -218,21 +219,13 @@ public class DantomList : DreamEagerList {
 
     public override DreamValue OperatorAppend(DreamValue b) {
         if (b.TryGetValueAsDreamList(out var bList)) {
-            var keys = bList.CopyKeys();
-            var valueCount = keys.Count; // Some lists return a reference to their internal values list which could change with each loop
-            for (int i = 0; i < valueCount; i++) {
-                var key = keys[i];
-
-                Add(key); // Always add the value
-
-                if (CanHoldAssociation(key) && bList.TryGetElementByKey(key, out var assocValue)) { // Ensure the associated value is correct
-                    _associativeValues ??= new();
-
-                    ref var slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_associativeValues, key, out _);
-                    var oldAssocValue = slot;
-                    slot = assocValue; // Takes over the reference TryGetElementByKey() gave
-                    oldAssocValue.DecRef(); // Once the new value is stored, as in Set()
-                }
+            if (bList is DreamEagerList plainList && bList.GetAssociationsOrNull() == null) {
+                AddElements(plainList.ElementsSpan);
+            } else {
+                // A copy: replacing an associated value can delete the old one, and its Del() may change the lists
+                var keys = bList.CopyKeys();
+                foreach (var key in keys)
+                    AddFrom(bList, key);
             }
         } else {
             Add(b);
@@ -244,24 +237,110 @@ public class DantomList : DreamEagerList {
 
     public override DreamValue OperatorCombine(DreamValue b, DMProcState state) {
         if (b.TryGetValueAsDreamList(out var bList)) {
-            foreach (DreamValue key in bList.Enumerate()) {
-                if (ContainsKey(key))
-                    continue;
-
-                if (CanHoldAssociation(key) && bList.TryGetElementByKey(key, out var assocValue)) {
-                    using (assocValue) {
-                        Set(key, assocValue);
-                    }
-                } else {
-                    Add(key);
-                }
-            }
+            if (bList != this)
+                Combine(bList);
         } else if (!ContainsKey(b)) {
             Add(b);
         }
 
         IncRef();
         return new DreamValue(this);
+    }
+
+    /// <summary>
+    /// Adds the items of another list that this list doesn't have yet. Like BYOND, this counts repeats: if a value is here
+    /// once and three times in the other list, its first two there are added.
+    /// Only a key that wasn't here at all brings its associated value.
+    /// </summary>
+    private void Combine(DreamList other) {
+        const int maxCompared = 8; // Up to this many items, comparing them is faster than a dictionary
+
+        var length = Elements.Count;
+        var count = other.RentElementsCopy(out var added);
+        var missing = count > maxCompared ? CountMissing(added.AsSpan(0, count)) : null;
+
+        for (int i = 0; i < count; i++) {
+            var key = added[i];
+            bool isNew;
+
+            if (missing != null) {
+                ref var entry = ref CollectionsMarshal.GetValueRefOrNullRef(missing, key);
+                if (entry.Count <= 0)
+                    continue;
+
+                entry.Count--;
+                isNew = entry.IsNew;
+            } else {
+                var mine = ElementsSpan[..length];
+                var rest = added.AsSpan(i + 1, count - i - 1);
+
+                isNew = !mine.Contains(key);
+                if (!isNew && (!rest.Contains(key) || mine.Count(key) > rest.Count(key)))
+                    continue;
+            }
+
+            if (isNew)
+                AddFrom(other, key);
+            else
+                Add(key);
+        }
+
+        ArrayPool<DreamValue>.Shared.Return(added, clearArray: true);
+    }
+
+    /// <summary>
+    /// Counts how many more of each value there are in the given values than in this list, and whether this list has none.
+    /// Deleted objects among the given values become null.
+    /// </summary>
+    private Dictionary<DreamValue, (int Count, bool IsNew)> CountMissing(Span<DreamValue> values) {
+        var missing = new Dictionary<DreamValue, (int Count, bool IsNew)>(values.Length);
+
+        foreach (ref var value in values) {
+            if (value.IsNull)
+                value = DreamValue.Null; // A deleted object equals null, but has another hash code
+
+            ref var entry = ref CollectionsMarshal.GetValueRefOrAddDefault(missing, value, out _);
+            entry.Count++;
+            entry.IsNew = true;
+        }
+
+        foreach (var element in ElementsSpan) {
+            ref var entry = ref CollectionsMarshal.GetValueRefOrNullRef(missing, element.IsNull ? DreamValue.Null : element);
+            if (Unsafe.IsNullRef(ref entry))
+                continue;
+
+            entry.Count--;
+            entry.IsNew = false;
+        }
+
+        return missing;
+    }
+
+    /// <summary>
+    /// Adds elements to the end. They can be this list's own.
+    /// </summary>
+    private void AddElements(ReadOnlySpan<DreamValue> elements) {
+        foreach (var element in elements)
+            element.IncRef();
+
+        Elements.AddRange(elements);
+        UpdateTracyContentsMemory();
+    }
+
+    /// <summary>
+    /// Adds a key of another list to the end, with the value it has there. That replaces the value it has here.
+    /// </summary>
+    private void AddFrom(DreamList other, DreamValue key) {
+        Add(key);
+
+        if (CanHoldAssociation(key) && other.TryGetElementByKey(key, out var assocValue)) {
+            _associativeValues ??= new();
+
+            ref var slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_associativeValues, key, out _);
+            var oldAssocValue = slot;
+            slot = assocValue; // Takes over the reference TryGetElementByKey() gave
+            oldAssocValue.DecRef(); // Once the new value is stored, as in Set()
+        }
     }
 
     #endregion Operators
