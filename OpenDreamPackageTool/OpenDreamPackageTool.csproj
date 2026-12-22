@@ -6,9 +6,12 @@
         <Nullable>enable</Nullable>
         <NoWarn>NU1507</NoWarn>
         <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+        <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     </PropertyGroup>
 
     <ItemGroup>
       <ProjectReference Include="..\RobustToolbox\Robust.Packaging\Robust.Packaging.csproj" />
+      <!-- For the version in our Directory.Packages.props, as in OpenDreamPackaging. -->
+      <PackageReference Include="YamlDotNet" />
     </ItemGroup>
 </Project>

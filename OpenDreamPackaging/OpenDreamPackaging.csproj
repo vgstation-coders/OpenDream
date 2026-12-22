@@ -12,5 +12,7 @@
     <ItemGroup>
       <ProjectReference Include="..\RobustToolbox\Robust.Packaging\Robust.Packaging.csproj" />
       <PackageReference Include="SixLabors.ImageSharp" />
+      <!-- For the version in our Directory.Packages.props. Without this, Robust.Packaging brings in RobustToolbox's. -->
+      <PackageReference Include="YamlDotNet" />
     </ItemGroup>
 </Project>
