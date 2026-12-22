@@ -83,49 +83,16 @@ internal struct ListSnapshot {
 
     public int Count;
 
-    public static ListSnapshot Take(IDreamList list) {
+    public static ListSnapshot Take(DreamList list) {
         var snapshot = new ListSnapshot();
+        snapshot.Count = list.RentElementsCopy(out snapshot.Values);
 
-        switch (list) {
-            case DreamAssocList assocList: {
-                var pairs = assocList.GetPairs();
-
-                snapshot.Count = pairs.Count;
-                snapshot.Values = Pool.Rent(pairs.Count);
-                snapshot.AssocValues = Pool.Rent(pairs.Count);
-
-                int i = 0;
-                foreach (var pair in pairs) {
-                    snapshot.Values[i] = pair.Key;
-                    snapshot.AssocValues[i] = pair.Value;
-                    i++;
-                }
-
-                break;
-            }
-            case DreamList dreamList:
-                snapshot.Count = dreamList.RentElementsCopy(out snapshot.Values);
-
-                // Matches DreamList.CopyPairs(), which only covers associations kept in the list itself
-                var associations = dreamList.GetAssociationsOrNull();
-                if (associations != null) {
-                    snapshot.AssocValues = Pool.Rent(snapshot.Count);
-                    for (int i = 0; i < snapshot.Count; i++)
-                        snapshot.AssocValues[i] = associations.GetValueOrDefault(snapshot.Values[i], DreamValue.Null);
-                }
-
-                break;
-            default:
-                snapshot.Count = RentCopy(list.Enumerate(), 16, out snapshot.Values);
-                if (list.IsAssociative) {
-                    var pairsCopy = list.CopyPairs();
-
-                    snapshot.AssocValues = Pool.Rent(snapshot.Count);
-                    for (int i = 0; i < snapshot.Count; i++)
-                        snapshot.AssocValues[i] = pairsCopy.GetValueOrDefault(snapshot.Values[i], DreamValue.Null);
-                }
-
-                break;
+        // Only covers associations kept in the list itself, so not the values of vars
+        var associations = list.GetAssociationsOrNull();
+        if (associations != null) {
+            snapshot.AssocValues = Pool.Rent(snapshot.Count);
+            for (int i = 0; i < snapshot.Count; i++)
+                snapshot.AssocValues[i] = associations.GetValueOrDefault(snapshot.Values[i], DreamValue.Null);
         }
 
         for (int i = 0; i < snapshot.Count; i++)

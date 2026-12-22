@@ -1,0 +1,268 @@
+using System.Buffers;
+using System.Runtime.InteropServices;
+using JetBrains.Annotations;
+using OpenDreamRuntime.Procs;
+
+namespace OpenDreamRuntime.Objects.Types;
+
+[Virtual]
+public class DantomList : DreamEagerList {
+    public override bool IsAssociative => _associativeValues is { Count: > 0 };
+
+    private Dictionary<DreamValue, DreamValue>? _associativeValues;
+
+    public DantomList(DreamObjectDefinition listDef, int size) : base(listDef, size) {
+    }
+
+    /// <summary>
+    /// Create a new DreamList using an existing list of values (does not copy them)
+    /// </summary>
+    public DantomList(DreamObjectDefinition listDef, List<DreamValue> values, Dictionary<DreamValue, DreamValue>? associativeValues) : base(listDef, values) {
+        _associativeValues = associativeValues;
+
+        if (_associativeValues != null) {
+            foreach (var assocValue in _associativeValues.Values) {
+                assocValue.IncRef();
+            }
+        }
+
+        UpdateTracyContentsMemory();
+    }
+
+    protected override void ReleaseAll() {
+        var associations = _associativeValues;
+        _associativeValues = null;
+
+        base.ReleaseAll();
+        if (associations != null) {
+            foreach (var assocValue in associations.Values)
+                assocValue.DecRef();
+        }
+    }
+
+    /// <summary>
+    /// Whether a key can have an associated value in a normal list. Numbers are indices there, so only an alist can have
+    /// them as keys. BYOND adds them without their value to a normal list.
+    /// </summary>
+    public static bool CanHoldAssociation(DreamValue key) {
+        return key.Type != DreamValue.DreamValueType.Float;
+    }
+
+    public override IEnumerable<KeyValuePair<DreamValue, DreamValue>> EnumerateLoosePairs() {
+        foreach (var value in Elements) {
+            if (_associativeValues?.TryGetValue(value, out var associativeValue) is true) {
+                yield return new(value, associativeValue);
+            } else {
+                yield return new(value, DreamValue.Null);
+            }
+        }
+    }
+
+    public Dictionary<DreamValue, DreamValue> CopyPairs() {
+        if (_associativeValues is null)
+            return new();
+
+        return new(_associativeValues);
+    }
+
+    public override Dictionary<DreamValue, DreamValue> GetTightPairs() {
+        return _associativeValues ??= new Dictionary<DreamValue, DreamValue>();
+    }
+
+    public override IEnumerable<KeyValuePair<DreamValue, DreamValue>> EnumerateTightPairs() {
+        return GetTightPairs();
+    }
+
+    public override Dictionary<DreamValue, DreamValue>? GetAssociationsOrNull() {
+        return _associativeValues is { Count: > 0 } ? _associativeValues : null;
+    }
+
+    [MustDisposeResource]
+    public override DreamValue GetElement(DreamValue key) {
+        if (key.TryGetValueAsInteger(out int keyInteger)) {
+            var value = Elements[keyInteger - 1]; //1-indexed
+
+            value.IncRef();
+            return value;
+        }
+
+        if (_associativeValues?.TryGetValue(key, out DreamValue assocValue) is true) {
+            assocValue.IncRef();
+            return assocValue;
+        }
+
+        return DreamValue.Null;
+    }
+
+    public override bool TryGetElementByKey(DreamValue key, [MustDisposeResource] out DreamValue value) {
+        if (_associativeValues is null) {
+            value = default;
+            return false;
+        }
+
+        if (_associativeValues.TryGetValue(key, out var associatedValue)) {
+            value = associatedValue;
+            value.IncRef();
+            return true;
+        }
+
+        value = default;
+        return false;
+    }
+
+    public override void Set(DreamValue key, DreamValue value, bool allowGrowth = false) {
+        if (key.TryGetValueAsInteger(out int keyInteger)) {
+            if (allowGrowth && keyInteger == Elements.Count + 1) {
+                value.IncRef();
+                Elements.Add(value);
+            } else {
+                var oldValue = Elements[keyInteger - 1];
+
+                // BYOND drops the association of an element that is overwritten by index.
+                // It does so when the same value is written back, and when the list holds the value a second time.
+                DreamValue oldAssociation = DreamValue.Null;
+                _associativeValues?.Remove(oldValue, out oldAssociation);
+
+                value.IncRef();
+                Elements[keyInteger - 1] = value;
+
+                // Release the old values only once the list is in its new state: that can delete them,
+                // and their Del() may change this list
+                oldAssociation.DecRef();
+                oldValue.DecRef();
+            }
+        } else {
+            _associativeValues ??= new Dictionary<DreamValue, DreamValue>(1);
+            value.IncRef();
+
+            if (_associativeValues.TryGetValue(key, out var oldValue)) {
+                // A key with an association is always in the list, so there is no need to search for it.
+                // Everything that takes an element out of the list drops its association.
+                _associativeValues[key] = value;
+                oldValue.DecRef(); // Once the new value is stored, as above
+            } else {
+                if (FindLastElementIndex(key) == -1) {
+                    Elements.Add(key);
+                    key.IncRef();
+                }
+
+                _associativeValues[key] = value;
+            }
+        }
+
+        UpdateTracyContentsMemory();
+    }
+
+    public override void Remove(DreamValue value) {
+        int valueIndex = FindLastElementIndex(value);
+
+        if (valueIndex != -1) {
+            var element = Elements[valueIndex];
+            DreamValue associatedValue = DreamValue.Null;
+            _associativeValues?.Remove(value, out associatedValue);
+            Elements.RemoveAt(valueIndex);
+
+            // Released once they are out of the list, as in Set()
+            associatedValue.DecRef();
+            element.DecRef();
+        }
+
+        UpdateTracyContentsMemory();
+    }
+
+    public override bool ElementHasAssociation(DreamValue value) {
+        return _associativeValues != null && _associativeValues.ContainsKey(value);
+    }
+
+    public override void Cut(int start = 1, int end = 0) {
+        start = start switch {
+            < 0 => throw new ArgumentOutOfRangeException(nameof(start), start, "Parameter start is less than zero."),
+            0 => 1,
+            _ => start
+        };
+        if (end == 0 || end > (Elements.Count + 1)) end = Elements.Count + 1;
+
+        if (end <= start)
+            return;
+
+        // Take the elements and their associations out of the list, then release them
+        var count = end - start;
+        DreamValue[]? associations = null;
+        int associationCount = 0;
+        if (_associativeValues is { Count: > 0 }) {
+            associations = ArrayPool<DreamValue>.Shared.Rent(count);
+            foreach (var key in ElementsSpan.Slice(start - 1, count)) {
+                if (_associativeValues.Remove(key, out var assocValue))
+                    associations[associationCount++] = assocValue;
+            }
+        }
+
+        var elements = CutElements(start, count);
+        UpdateTracyContentsMemory();
+
+        ReleaseRented(elements, count);
+        if (associations != null)
+            ReleaseRented(associations, associationCount);
+    }
+
+    public override void Swap(int index1, int index2) {
+        // Swap() keeps both elements' associations, which setting an element by index would drop
+        (Elements[index1 - 1], Elements[index2 - 1]) = (Elements[index2 - 1], Elements[index1 - 1]);
+    }
+
+    #if TOOLS
+    protected override int TracyContentsCount => Elements.Count + (_associativeValues?.Count ?? 0);
+    #endif
+
+    #region Operators
+
+    public override DreamValue OperatorAppend(DreamValue b) {
+        if (b.TryGetValueAsDreamList(out var bList)) {
+            var keys = bList.CopyKeys();
+            var valueCount = keys.Count; // Some lists return a reference to their internal values list which could change with each loop
+            for (int i = 0; i < valueCount; i++) {
+                var key = keys[i];
+
+                Add(key); // Always add the value
+
+                if (CanHoldAssociation(key) && bList.TryGetElementByKey(key, out var assocValue)) { // Ensure the associated value is correct
+                    _associativeValues ??= new();
+
+                    ref var slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_associativeValues, key, out _);
+                    var oldAssocValue = slot;
+                    slot = assocValue; // Takes over the reference TryGetElementByKey() gave
+                    oldAssocValue.DecRef(); // Once the new value is stored, as in Set()
+                }
+            }
+        } else {
+            Add(b);
+        }
+
+        IncRef();
+        return new DreamValue(this);
+    }
+
+    public override DreamValue OperatorCombine(DreamValue b, DMProcState state) {
+        if (b.TryGetValueAsDreamList(out var bList)) {
+            foreach (DreamValue key in bList.Enumerate()) {
+                if (ContainsKey(key))
+                    continue;
+
+                if (CanHoldAssociation(key) && bList.TryGetElementByKey(key, out var assocValue)) {
+                    using (assocValue) {
+                        Set(key, assocValue);
+                    }
+                } else {
+                    Add(key);
+                }
+            }
+        } else if (!ContainsKey(b)) {
+            Add(b);
+        }
+
+        IncRef();
+        return new DreamValue(this);
+    }
+
+    #endregion Operators
+}

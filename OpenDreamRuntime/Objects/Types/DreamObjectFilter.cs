@@ -11,7 +11,7 @@ public sealed class DreamObjectFilter(DreamObjectDefinition objectDefinition) : 
     /// The filter list this filter was read from, or null for a standalone <c>filter()</c>.
     /// Writing a var updates that list. Adding the filter to another list stores a copy.
     /// </summary>
-    public DreamFilterList? AttachedTo;
+    public FiltersList? AttachedTo;
 
     protected override bool TryGetVar(string varName, out DreamValue value) {
         if (DreamFilterHelpers.TryGetVar(Filter, varName, ObjectTree, out value))

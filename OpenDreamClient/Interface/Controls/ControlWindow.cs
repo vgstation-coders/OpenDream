@@ -5,6 +5,7 @@ using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
 using Robust.Client.Graphics;
+using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 
@@ -14,6 +15,7 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private IUserInterfaceManager _uiMgr = default!;
     [Dependency] private MainWindowFocus _mainWindowFocus = default!;
+    [Dependency] private IInputManager _inputManager = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.window");
 
@@ -42,7 +44,7 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
     private const int MaxWorldNameLength = 512;
 
     public string Title => WindowDescriptor.Title.Value;
-    public InterfaceMacroSet Macro => InterfaceManager.MacroSets[WindowDescriptor.Macro.AsRaw()];
+    public InterfaceMacroSet? Macro => InterfaceManager.MacroSets.GetValueOrDefault(WindowDescriptor.Macro.AsRaw());
 
     public WindowDescriptor WindowDescriptor => (WindowDescriptor)ElementDescriptor;
 
@@ -120,7 +122,7 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
             UpdateWindowAttributes(_myWindow);
 
         if (WindowDescriptor.IsDefault.Value) {
-            Macro.SetActive();
+            InterfaceMacroSet.SetActive(_inputManager, Macro);
         }
     }
 

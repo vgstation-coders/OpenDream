@@ -269,7 +269,7 @@ public sealed partial class ServerVerbSystem {
 
             foreach (var value in EnumerateList(contents, types))
                 yield return value;
-        } else if (list.TryGetValueAsIDreamList(out var values)) {
+        } else if (list.TryGetValueAsDreamList(out var values)) {
             foreach (var value in values.Enumerate())
                 yield return value;
         }

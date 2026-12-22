@@ -43,10 +43,10 @@ public sealed class DreamObjectImage : DreamObject {
             _filters = ObjectTree.CreateList();
             IsMutableAppearance = true;
         } else {
-            _overlays = new DreamOverlaysList(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, false);
-            _underlays = new DreamOverlaysList(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, true);
-            _visContents = new DreamVisContentsList(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
-            _filters = new DreamFilterList(ObjectTree.List.ObjectDefinition, this);
+            _overlays = new OverlaysList(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, false);
+            _underlays = new OverlaysList(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, true);
+            _visContents = new VisContentsList(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
+            _filters = new FiltersList(ObjectTree.List.ObjectDefinition, this);
             IsMutableAppearance = false;
             Entity = EntityManager.SpawnEntity(null, new MapCoordinates(0, 0, MapId.Nullspace)); //spawning an entity in nullspace means it never actually gets sent to any clients until it's placed on the map, or it gets a PVS override
             SpriteComponent = EntityManager.AddComponent<DMISpriteComponent>(Entity);
@@ -138,7 +138,7 @@ public sealed class DreamObjectImage : DreamObject {
         if (value.IsNull || value.RefEqualsObject(this) || value.TryGetValueAsDreamObject<DreamObjectImage>(out var image) && image._convertingLists)
             return null;
 
-        return DreamOverlaysList.CreateOverlayAppearance(AtomManager, value, MutableAppearance!.Icon);
+        return OverlaysList.CreateOverlayAppearance(AtomManager, value, MutableAppearance!.Icon);
     }
 
     /// <summary>
@@ -164,12 +164,12 @@ public sealed class DreamObjectImage : DreamObject {
     }
 
     /// <summary>
-    /// Sets the overlays or underlays var of a /mutable_appearance, which are normal lists and not the special DreamOverlaysList.<br/>
+    /// Sets the overlays or underlays var of a /mutable_appearance, which are normal lists and not the special OverlaysList.<br/>
     /// A list is copied. Anything else becomes the only overlay, or leaves none if it can't be one.
     /// </summary>
     private void SetMutableAppearanceList(ref DreamList list, DreamValue value) {
         if (value.TryGetValueAsDreamList(out var valueList)) {
-            ReplaceList(ref list, (DreamList)valueList.CreateCopy());
+            ReplaceList(ref list, valueList.ToDantomList());
             return;
         }
 
@@ -314,7 +314,7 @@ public sealed class DreamObjectImage : DreamObject {
             case "vis_contents": {
                 value.TryGetValueAsDreamList(out var valueList);
 
-                if (_visContents is DreamVisContentsList visContents) { // One appearance update for all of them
+                if (_visContents is VisContentsList visContents) { // One appearance update for all of them
                     visContents.SetValues(valueList?.Enumerate() ?? (value.IsNull ? [] : [value]));
                     break;
                 }

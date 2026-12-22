@@ -130,7 +130,7 @@ namespace OpenDreamRuntime.Procs {
         }
 
         private static IDreamValueEnumerator GetContentsEnumerator(AtomManager atomManager, DreamValue value, TreeEntry? filterType) {
-            if (!value.TryGetValueAsIDreamList(out var list)) {
+            if (!value.TryGetValueAsDreamList(out var list)) {
                 if (value.TryGetValueAsDreamObject(out var dreamObject)) {
                     if (dreamObject == null)
                         return EmptyEnumerator.Instance;
@@ -719,7 +719,7 @@ namespace OpenDreamRuntime.Procs {
             using var value = state.Pop();
 
             if (listValue.TryGetValueAsDreamObject(out var listObject) && listObject != null) {
-                IDreamList list;
+                DreamList? list;
                 switch (listObject) {
                     case DreamObjectAtom or DreamObjectWorld:
                         using (var contents = listObject.GetVariable("contents"))
@@ -729,11 +729,11 @@ namespace OpenDreamRuntime.Procs {
                     case DreamObjectSavefile savefile:
                         list = new SavefileDirList(state.Proc.ObjectTree.List.ObjectDefinition, savefile);
                         break;
-                    case IDreamList dreamList:
+                    case DreamList dreamList:
                         list = dreamList;
                         break;
                     default:
-                        list = (IDreamList?)null;
+                        list = null;
                         break;
                 }
 
@@ -801,7 +801,7 @@ namespace OpenDreamRuntime.Procs {
         }
 
         public static ProcStatus PushGlobalVars(DMProcState state) {
-            var globalVarsList = new DreamGlobalVars(state.Proc.ObjectTree.List.ObjectDefinition);
+            var globalVarsList = new GlobalVarsList(state.Proc.ObjectTree.List.ObjectDefinition);
 
             state.Push(new DreamValue(globalVarsList));
             globalVarsList.DecRef();
@@ -892,7 +892,7 @@ namespace OpenDreamRuntime.Procs {
             } else if (first.TryGetValueAsDreamObject(out var firstObj)) {
                 if (firstObj != null) {
                     // Datums overloading operator+= or operator+ get the result assigned to the var
-                    if (firstObj is IDreamList or DreamObjectIcon || !firstObj.TryOperatorAppendOverload(second, state, out result)) {
+                    if (firstObj is DreamList or DreamObjectIcon || !firstObj.TryOperatorAppendOverload(second, state, out result)) {
                         state.PopReference(reference);
                         return firstObj.OperatorAppend(second);
                     }
@@ -1437,7 +1437,7 @@ namespace OpenDreamRuntime.Procs {
                     var firstObj = first.MustGetValueAsDreamObject()!;
 
                     // Datums overloading operator-= or operator- get the result assigned to the var
-                    if (firstObj is not (IDreamList or DreamObjectIcon) && firstObj.TryOperatorRemoveOverload(second, state, out result))
+                    if (firstObj is not (DreamList or DreamObjectIcon) && firstObj.TryOperatorRemoveOverload(second, state, out result))
                         break;
 
                     using var opResult = firstObj.OperatorRemove(second);
@@ -2134,7 +2134,7 @@ namespace OpenDreamRuntime.Procs {
                 if (!argListStack.TryGetValueAsDreamList(out var argList))
                     throw new DMException("Invalid gradient() arguments");
 
-                var argListValues = argList.GetKeys();
+                var argListValues = argList.CopyKeys();
 
                 gradientValues.EnsureCapacity(argListValues.Count - 1);
                 for (int i = 0; i < argListValues.Count; i++) {
@@ -2336,7 +2336,7 @@ namespace OpenDreamRuntime.Procs {
                                     }
 
                                     ColorMatrix.Multiply(ref objCMatrix, ref cMatrix, out var resultMatrix);
-                                    animateValue = new DreamValue(new DreamList(state.Proc.ObjectTree.List.ObjectDefinition, resultMatrix.GetValues().Select(x => new DreamValue(x)).ToList(), null));
+                                    animateValue = new DreamValue(new DantomList(state.Proc.ObjectTree.List.ObjectDefinition, resultMatrix.GetValues().Select(x => new DreamValue(x)).ToList(), null));
                                     break;
                                 }
                                 case "pixel_x":
@@ -2481,8 +2481,8 @@ namespace OpenDreamRuntime.Procs {
                             return item;
                     }
                 }
-            } else if (list.GetType() == typeof(DreamList)) {
-                foreach (var item in list.ElementsSpan) {
+            } else if (list is DreamEagerList eagerList) {
+                foreach (var item in eagerList.ElementsSpan) {
                     if (IsLocateMatch(item, ancestor))
                         return item;
                 }
@@ -2543,9 +2543,9 @@ namespace OpenDreamRuntime.Procs {
 
                 List<DreamValue> values;
                 if (value.TryGetValueAsDreamList(out var list)) {
-                    if (list.GetType() == typeof(DreamList)) {
+                    if (list is DreamEagerList eagerList) {
                         // Pick from the list's own elements rather than a copy of them
-                        var elements = list.ElementsSpan;
+                        var elements = eagerList.ElementsSpan;
                         if (elements.Length == 0)
                             throw new DMException("pick() from empty list");
 
@@ -2553,7 +2553,7 @@ namespace OpenDreamRuntime.Procs {
                         return ProcStatus.Continue;
                     }
 
-                    values = list.GetKeys();
+                    values = list.CopyKeys();
                 } else {
                     state.Push(value);
                     return ProcStatus.Continue;
@@ -2803,7 +2803,7 @@ namespace OpenDreamRuntime.Procs {
             using var controlStack = state.Pop();
             using var messageStack = state.Pop();
             using var receiverStack = state.Pop();
-            string control = controlStack.GetValueAsString();
+            string? control = controlStack.IsNull ? null : controlStack.GetValueAsString();
             // An HTML file is sent as its page, for a browser to show
             string message = messageStack.TryGetValueAsDreamResource(out var file) && file.IsHtml
                 ? file.ReadAsString() ?? string.Empty
@@ -2824,7 +2824,7 @@ namespace OpenDreamRuntime.Procs {
                 }
             } else if (receiver is DreamList list) {
                 // Output to every mob in the left-hand list.
-                foreach (var entry in list.GetKeys()) {
+                foreach (var entry in list.CopyKeys()) {
                     if (entry.TryGetValueAsDreamObject(out var entryObj)) {
                         if (entryObj is DreamObjectMob entryMob) {
                             entryMob.Connection?.OutputControl(message, control);
@@ -3133,17 +3133,17 @@ namespace OpenDreamRuntime.Procs {
         [MustDisposeResource]
         private static DreamValue BitXorValues(DreamObjectTree objectTree, DreamValue first, DreamValue second) {
             if (first.TryGetValueAsDreamList(out var list)) {
-                DreamList newList = objectTree.CreateList();
-                Dictionary<DreamValue, DreamValue> firstAssociations = list.GetPairs();
+                DantomList newList = objectTree.CreateList();
+                Dictionary<DreamValue, DreamValue> firstAssociations = list.GetTightPairs();
 
                 void AddValue(DreamValue value, Dictionary<DreamValue, DreamValue>? associations) {
                     newList.Add(value);
-                    if (associations?.TryGetValue(value, out DreamValue associatedValue) is true)
+                    if (DantomList.CanHoldAssociation(value) && associations?.TryGetValue(value, out DreamValue associatedValue) is true)
                         newList.Set(value, associatedValue);
                 }
 
                 if (second.TryGetValueAsDreamList(out var secondList)) {
-                    Dictionary<DreamValue, DreamValue> secondAssociations = secondList.GetPairs();
+                    Dictionary<DreamValue, DreamValue> secondAssociations = secondList.GetTightPairs();
                     foreach (DreamValue value in list.Enumerate()) {
                         if (!secondList.ContainsKey(value))
                             AddValue(value, firstAssociations);
@@ -3187,8 +3187,8 @@ namespace OpenDreamRuntime.Procs {
             if (second.TryGetValueAsDreamList(out _))
                 return BitXorValues(objectTree, new DreamValue(first), second);
 
-            DreamList replacement = objectTree.CreateList();
-            Dictionary<DreamValue, DreamValue> associations = first.GetPairs();
+            DantomList replacement = objectTree.CreateList();
+            Dictionary<DreamValue, DreamValue> associations = first.GetTightPairs();
             bool removed = false;
 
             // compound list XOR toggles one occurrence
@@ -3200,7 +3200,7 @@ namespace OpenDreamRuntime.Procs {
                 }
 
                 replacement.Add(value);
-                if (associations.TryGetValue(value, out DreamValue associatedValue))
+                if (DantomList.CanHoldAssociation(value) && associations.TryGetValue(value, out DreamValue associatedValue))
                     replacement.Set(value, associatedValue);
             }
 
@@ -3211,7 +3211,7 @@ namespace OpenDreamRuntime.Procs {
         }
 
         private static void ReplaceListContents(DreamList target, DreamList replacement) {
-            Dictionary<DreamValue, DreamValue> replacementAssociations = replacement.GetPairs();
+            Dictionary<DreamValue, DreamValue> replacementAssociations = replacement.GetTightPairs();
             target.Cut();
 
             foreach (DreamValue value in replacement.Enumerate()) {
@@ -3246,7 +3246,7 @@ namespace OpenDreamRuntime.Procs {
         private static DreamValue CalculateGradient(List<DreamValue> gradientValues, DreamValue colorSpaceValue, DreamValue indexValue) {
             if (gradientValues.Count == 1) {
                 if (gradientValues[0].TryGetValueAsDreamList(out var gradientList))
-                    gradientValues = gradientList.GetKeys();
+                    gradientValues = gradientList.CopyKeys();
             }
 
             if (gradientValues.Count == 0)

@@ -255,10 +255,10 @@ internal static partial class DreamProcNativeHelpers {
         _spareViewData[(tiles.GetLength(0), tiles.GetLength(1))] = tiles;
     }
 
-    public static DreamList HandleRange(DreamObjectAtom center, ViewRange range, bool includeCenter) {
+    public static DantomList HandleRange(DreamObjectAtom center, ViewRange range, bool includeCenter) {
         HashSet<DreamObjectArea> seenAreas = [];
         HashSet<DreamObjectMovable>? seenMultiTile = null;
-        DreamList rangeList = center.ObjectDefinition.ObjectTree.CreateList(range.IsEmpty ? 0 : range.Height * range.Width);
+        DantomList rangeList = center.ObjectDefinition.ObjectTree.CreateList(range.IsEmpty ? 0 : range.Height * range.Width);
 
         var atomManager = center.ObjectDefinition.AtomManager;
 
@@ -355,8 +355,8 @@ internal static partial class DreamProcNativeHelpers {
     /// view() and oview(): the turfs, areas and movables the center can see, matching BYOND 516
     /// </summary>
     /// <param name="excludeCenter">oview(): leave out the center (and everything on it, if it's a turf)</param>
-    public static DreamList HandleView(NativeProc.Bundle bundle, DreamObject? usr, bool excludeCenter) {
-        DreamList view = bundle.ObjectTree.CreateList();
+    public static DantomList HandleView(NativeProc.Bundle bundle, DreamObject? usr, bool excludeCenter) {
+        DantomList view = bundle.ObjectTree.CreateList();
 
         (DreamObjectAtom? center, ViewRange range) = ResolveViewArguments(bundle.DreamManager, usr as DreamObjectAtom, bundle.Arguments);
         if (center is null)
@@ -478,7 +478,7 @@ internal static partial class DreamProcNativeHelpers {
     /// <param name="ignoreLight">hearers(): only line of sight matters, not light, sight flags or invisibility</param>
     /// <param name="excludeCenter">oviewers() and ohearers(): leave out the center itself</param>
     public static DreamValue HandleViewersHearers(NativeProc.Bundle bundle, DreamObject? usr, bool ignoreLight, bool excludeCenter) {
-        DreamList viewers = bundle.ObjectTree.CreateList();
+        DantomList viewers = bundle.ObjectTree.CreateList();
 
         // Arguments are optional and can be passed in any order
         var (center, range) = ResolveViewArguments(bundle.DreamManager, usr as DreamObjectAtom, bundle.Arguments, strict: false);
@@ -710,7 +710,7 @@ internal static partial class DreamProcNativeHelpers {
     /// <returns>True if the list was successfully parsed, false if not.</returns>
     public static bool TryParseColorMatrix(DreamList list, out ColorMatrix matrix) {
         matrix = ColorMatrix.Identity;
-        var listArray = list.GetKeys();
+        var listArray = list.CopyKeys();
         try {
             switch (list.GetLength()) {
                 case 0:

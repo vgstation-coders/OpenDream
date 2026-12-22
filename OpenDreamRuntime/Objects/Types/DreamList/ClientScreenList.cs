@@ -1,0 +1,62 @@
+using System.Buffers;
+using OpenDreamRuntime.Rendering;
+
+namespace OpenDreamRuntime.Objects.Types;
+
+// client.screen list
+public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOverlaySystem? screenOverlaySystem, DreamConnection connection)
+    : DreamEagerList(objectTree.List.ObjectDefinition, 0) {
+    protected override void HandleDeletion() {
+        Cut();
+        base.HandleDeletion();
+    }
+
+    public override DreamValue GetElement(DreamValue key) {
+        if (!key.TryGetValueAsInteger(out var screenIndex) || screenIndex < 1 || screenIndex > Elements.Count)
+            throw new DMException($"Invalid index into screen list: {key}");
+
+        var value = Elements[screenIndex - 1];
+        value.IncRef();
+        return value;
+    }
+
+    public override void Set(DreamValue key, DreamValue value, bool allowGrowth = false) {
+        throw new DMException("Cannot write to an index of a screen list");
+    }
+
+    public override void Add(DreamValue value) {
+        if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
+            return;
+
+        screenOverlaySystem?.AddScreenObject(connection, movable);
+        Elements.Add(value);
+        value.IncRef();
+    }
+
+    public override void Remove(DreamValue value) {
+        if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
+            return;
+
+        screenOverlaySystem?.RemoveScreenObject(connection, movable);
+        if (Elements.Remove(value))
+            value.DecRef();
+    }
+
+    public override void Cut(int start = 1, int end = 0) {
+        if (end == 0 || end > Elements.Count + 1) end = Elements.Count + 1;
+        if (end <= start)
+            return;
+
+        var count = end - start;
+        var removed = ArrayPool<DreamValue>.Shared.Rent(count);
+        Elements.CopyTo(start - 1, removed, 0, count);
+        Elements.RemoveRange(start - 1, count);
+
+        for (int i = 0; i < count; i++) {
+            if (removed[i].TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
+                screenOverlaySystem?.RemoveScreenObject(connection, movable);
+        }
+
+        ReleaseRented(removed, count); // Once they are out of the list, as in DreamList.Cut()
+    }
+}

@@ -141,7 +141,7 @@ public class DreamObjectMovable : DreamObjectAtom {
                 return true;
             case "locs":
                 // The turfs our bounds cover, or just our loc when we aren't on the map
-                DreamList locs = ObjectTree.CreateList();
+                DantomList locs = ObjectTree.CreateList();
                 if (DreamBounds.TryGetBox(this, DreamManager.WorldInstance.IconSize, out var box)) {
                     foreach (var turf in DreamBounds.GetTurfs(DreamMapManager, DreamManager.WorldInstance.IconSize, box))
                         locs.Add(new(turf));

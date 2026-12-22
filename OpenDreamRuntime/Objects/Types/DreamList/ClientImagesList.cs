@@ -1,0 +1,61 @@
+using System.Buffers;
+using OpenDreamRuntime.Rendering;
+
+namespace OpenDreamRuntime.Objects.Types;
+
+// client.images list
+public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientImagesSystem? clientImagesSystem, DreamConnection connection) : DreamEagerList(objectTree.List.ObjectDefinition, 0) {
+    protected override void HandleDeletion() {
+        Cut();
+        base.HandleDeletion();
+    }
+
+    public override DreamValue GetElement(DreamValue key) {
+        if (!key.TryGetValueAsInteger(out var imageIndex) || imageIndex < 1 || imageIndex > Elements.Count)
+            throw new DMException($"Invalid index into client images list: {key}");
+
+        var value = Elements[imageIndex - 1];
+        value.IncRef();
+        return value;
+    }
+
+    public override void Set(DreamValue key, DreamValue value, bool allowGrowth = false) {
+        throw new DMException("Cannot write to an index of a client images list");
+    }
+
+    public override void Add(DreamValue value) {
+        if (!value.TryGetValueAsDreamObject<DreamObjectImage>(out var image))
+            return;
+
+        clientImagesSystem?.AddImageObject(connection, image);
+        Elements.Add(value);
+        value.IncRef(); // The list keeps the image alive, like any other list
+    }
+
+    public override void Remove(DreamValue value) {
+        if (!value.TryGetValueAsDreamObject<DreamObjectImage>(out var image))
+            return;
+
+        clientImagesSystem?.RemoveImageObject(connection, image);
+        if (Elements.Remove(value))
+            value.DecRef();
+    }
+
+    public override void Cut(int start = 1, int end = 0) {
+        if (end == 0 || end > Elements.Count + 1) end = Elements.Count + 1;
+        if (end <= start)
+            return;
+
+        var count = end - start;
+        var removed = ArrayPool<DreamValue>.Shared.Rent(count);
+        Elements.CopyTo(start - 1, removed, 0, count);
+        Elements.RemoveRange(start - 1, count);
+
+        for (int i = 0; i < count; i++) {
+            if (removed[i].TryGetValueAsDreamObject<DreamObjectImage>(out var image))
+                clientImagesSystem?.RemoveImageObject(connection, image);
+        }
+
+        ReleaseRented(removed, count); // Once they are out of the list, as in DreamList.Cut()
+    }
+}

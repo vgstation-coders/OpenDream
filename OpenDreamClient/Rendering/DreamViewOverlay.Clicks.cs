@@ -12,7 +12,7 @@ namespace OpenDreamClient.Rendering;
 /// The mouse map (togglemouseoverlay) is that same pass drawn instead, each sprite in the color that stands for it.
 /// </remarks>
 internal sealed partial class DreamViewOverlay {
-    [Dependency] private readonly TextureMasks _textureMasks = default!;
+    [Dependency] private TextureMasks _textureMasks = default!;
 
     private readonly ClickMap _clickMap = new();
     private readonly Vector2[] _clickCorners = new Vector2[4], _clickUVs = new Vector2[4];

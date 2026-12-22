@@ -109,7 +109,7 @@ public sealed class DreamObjectPointer(DreamObjectDefinition objectDefinition) :
                     _procState!.SetVarSlot(_id, value);
                 break;
             case TargetType.ListIndex:
-                if (_owner.TryGetValueAsIDreamList(out var list)) {
+                if (_owner.TryGetValueAsDreamList(out var list)) {
                     list.Set(_index, value);
                 } else if (_owner.TryGetValueAsDreamObject(out var indexed) && indexed != null) {
                     indexed.OperatorIndexAssign(_index, state, value);

@@ -39,6 +39,11 @@ public sealed class DreamObjectDatabase(DreamObjectDefinition objectDefinition) 
 
         _connection = CreateConnection(filename);
 
+        // SQLite creates the file, but not the directories it's in
+        var directory = Path.GetDirectoryName(_connection.DataSource);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
         try {
             _connection.Open();
             return true;

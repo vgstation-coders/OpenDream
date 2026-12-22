@@ -22,6 +22,8 @@ public sealed class InterfaceMacroSet : InterfaceElement {
 
     private readonly string _inputContextName;
 
+    private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.macroset");
+
     public InterfaceMacroSet(MacroSetDescriptor descriptor, IEntitySystemManager entitySystemManager, IInputManager inputManager, IUserInterfaceManager uiManager) : base(descriptor) {
         _inputManager = inputManager;
         _entitySystemManager = entitySystemManager;
@@ -61,8 +63,14 @@ public sealed class InterfaceMacroSet : InterfaceElement {
 
     public bool IsActive => _inputManager.Contexts.ActiveContext == _inputContext;
 
-    public void SetActive() {
-        _inputManager.Contexts.SetActiveContext($"{InputContextPrefix}{ElementDescriptor.Id}");
+    public static void SetActive(IInputManager inputManager, InterfaceMacroSet? macroSet) {
+        if (macroSet is not null) {
+            macroSet._sawmill.Verbose($"Activating macroset {macroSet.Id}");
+            inputManager.Contexts.SetActiveContext($"{InputContextPrefix}{macroSet.Id}");
+        } else {
+            // RT's default input context, ensure things like buttons still work
+            inputManager.Contexts.SetActiveContext("common");
+        }
     }
 }
 

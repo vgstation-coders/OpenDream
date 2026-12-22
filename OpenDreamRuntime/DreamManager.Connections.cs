@@ -250,7 +250,7 @@ public sealed partial class DreamManager {
             return null;
 
         string? message = null;
-        if (isBanned.TryGetValueAsIDreamList(out var ban)) {
+        if (isBanned.TryGetValueAsDreamList(out var ban)) {
             using var login = ban.GetElement(new DreamValue("Login"));
             if (login.IsTruthy())
                 return null;

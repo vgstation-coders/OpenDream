@@ -119,7 +119,7 @@ public static class DreamBounds {
     /// Everything on the map overlapping a box, like BYOND's bounds(): each covered turf row by row,
     /// followed by the movables on it that overlap the box.
     /// </summary>
-    public static DreamList GetOverlapping(DreamObjectTree objectTree, IDreamMapManager mapManager, int iconSize, Box box, DreamObjectAtom? exclude) {
+    public static DantomList GetOverlapping(DreamObjectTree objectTree, IDreamMapManager mapManager, int iconSize, Box box, DreamObjectAtom? exclude) {
         var list = objectTree.CreateList();
         HashSet<DreamObjectMovable>? addedMultiTile = null;
 
@@ -157,7 +157,7 @@ public static class DreamBounds {
     /// and enter. Anything else it can be in, such as an obj, is in place of the turfs. The second one is null if the
     /// mover can't go there because of the edge of the map.
     /// </returns>
-    public static DreamList? PlanMultiTileMove(DreamObjectTree objectTree, IDreamMapManager mapManager, DreamObjectMovable mover, DreamObjectAtom newLoc) {
+    public static DantomList? PlanMultiTileMove(DreamObjectTree objectTree, IDreamMapManager mapManager, DreamObjectMovable mover, DreamObjectAtom newLoc) {
         var oldLoc = mover.Loc;
         if (mover.Reach == null &&
             oldLoc is not DreamObjectTurf { Cell.HasMultiTile: true } &&
@@ -251,7 +251,7 @@ public static class DreamBounds {
 
     /// <summary>The movables that a mover would touch with its loc at "to", but not at "from"</summary>
     /// <param name="exceptSingleTile">Leaves out those that cover exactly one turf</param>
-    public static DreamList GetNewlyTouched(DreamObjectTree objectTree, IDreamMapManager mapManager, DreamObjectMovable mover, DreamObjectAtom? from, DreamObjectAtom? to, bool exceptSingleTile) {
+    public static DantomList GetNewlyTouched(DreamObjectTree objectTree, IDreamMapManager mapManager, DreamObjectMovable mover, DreamObjectAtom? from, DreamObjectAtom? to, bool exceptSingleTile) {
         var list = objectTree.CreateList();
         if (to is not DreamObjectTurf toTurf) // Things inside something don't touch each other
             return list;
