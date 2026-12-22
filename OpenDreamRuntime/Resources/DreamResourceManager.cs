@@ -66,6 +66,7 @@ public sealed partial class DreamResourceManager {
         _resourceCache.Clear();
         _resourcePathToId.Clear();
         _fileCopies.Clear();
+        _queuedResourceLoads.Clear();
 
         // Resource IDs start over, so forget the icons generated with the old ones
         _md5ToGeneratedIcon.Clear();
@@ -85,11 +86,14 @@ public sealed partial class DreamResourceManager {
         // Immediately build list of resources from rsc.
         for (var i = 0; i < resources.Length; i++) {
             var resource = resources[i];
-            var loaded = LoadResource(resource);
+            var loaded = LoadOrGetResource(resource);
             // Resource IDs must be consistent with the ordering, or else packaged resources will mismatch.
             // First resource is the hardcoded console resource
             DebugTools.Assert(loaded.Id == i + 1, "Resource IDs not consistent!");
         }
+
+        // Only now load what those resources queued, such as a skin's images, so it doesn't take their IDs
+        ProcessQueuedResourceLoads();
 
         _aczProvider = new DreamAczProvider(_dependencyCollection, rootPath, resources);
         _statusHost.SetMagicAczProvider(_aczProvider);
@@ -133,6 +137,17 @@ public sealed partial class DreamResourceManager {
     }
 
     public DreamResource LoadResource(string resourcePath) {
+        var resource = LoadOrGetResource(resourcePath);
+
+        ProcessQueuedResourceLoads();
+        return resource;
+    }
+
+    /// <summary>
+    /// Loads a resource, or gets it if it's already loaded, and leaves the ones it queued with
+    /// <see cref="QueueResourceLoad"/> for <see cref="ProcessQueuedResourceLoads"/>
+    /// </summary>
+    private DreamResource LoadOrGetResource(string resourcePath) {
         DreamResource resource;
         int resourceId;
 
@@ -171,7 +186,6 @@ public sealed partial class DreamResourceManager {
             _resourcePathToId.Add(resourcePath, resourceId);
         }
 
-        ProcessQueuedResourceLoads();
         return resource;
     }
 
