@@ -133,11 +133,11 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
     private void UpdateColors() {
         var background = WindowDescriptor.BackgroundColor.Value;
         if (background == Color.Transparent) {
-            // The dark theme's panes have its color, which the player can change, rather than whatever is behind them
+            // The theme's panes have its color, which the player can change, rather than whatever is behind them
             _background.PanelOverride = (DreamStylesheet.IsNanotrasen && WindowDescriptor.IsPane.Value)
                 ? new StyleBoxFlat(DreamStylesheet.DefaultBackgroundColor)
                 : null;
-            // The dark theme styles its menu bar itself
+            // The theme styles its menu bar itself
             _menuContainer.PanelOverride = DreamStylesheet.IsNanotrasen ? null : new StyleBoxFlat(Color.White);
             _menuContainer.Stylesheet = null;
             _menuTheme = null;

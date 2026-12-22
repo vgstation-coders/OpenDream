@@ -90,7 +90,7 @@ internal sealed class ControlChild(ControlDescriptor controlDescriptor, ControlW
 
             _stack.Vertical = ChildDescriptor.IsVert.Value;
             _stack.Draggable = ChildDescriptor.ShowSplitter.Value;
-            _stack.HandleColor = DreamStylesheet.IsNanotrasen ? NanotrasenStylesheet.TitleColor : Color.Gray;
+            _stack.HandleColor = DreamStylesheet.IsNanotrasen ? NanotrasenStylesheet.LinkColor : Color.Gray;
             _stack.SetPanes(panes);
             ReleaseFromOtherChildren(stacked);
             return;

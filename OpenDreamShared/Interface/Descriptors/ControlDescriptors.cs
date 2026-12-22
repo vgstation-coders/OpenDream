@@ -57,8 +57,9 @@ public partial class ControlDescriptor : ElementDescriptor {
 
     /// <summary>
     /// Not a BYOND attribute: style classes, separated by spaces, that the client's theme draws the control with.
-    /// The "nanotrasen" theme has OpenLeft, OpenRight, OpenBoth, Large and Danger for buttons, and Heading, Panel, Pane,
-    /// Divider, Title, Subtext and Stripes for labels.
+    /// The "nanotrasen" theme draws a button as text in a border. Primary and Danger ones are filled, a Field is on the
+    /// background of an input, and a Row is only text until the mouse is over it. OpenLeft, OpenRight and OpenBoth are
+    /// for buttons side by side. Labels have Heading, Panel, Pane, Divider, Title and Subtext.
     /// </summary>
     [DataField("style-class")]
     public DMFPropertyString StyleClass = new("");
@@ -108,15 +109,17 @@ public sealed partial class WindowDescriptor : ControlDescriptor {
 
     /// <summary>
     /// Not a BYOND attribute: the look of the whole client, read from the default window.
-    /// "nanotrasen" is a dark theme like Space Station 14's. Anything else is the default, BYOND-like look.
+    /// "nanotrasen" is a flat theme, in Space Station 14's dark colors until the theme-* attributes below change them.
+    /// Anything else is the default, BYOND-like look.
     /// </summary>
     [DataField("theme")]
     public DMFPropertyString Theme = new("");
 
     /// <summary>
     /// Not BYOND attributes: colors for the "nanotrasen" theme, read from the default window, in place of Space Station 14's.
-    /// The color of buttons, of buttons while pressed or checked (and the fill of bars), and of panes. Shades for hover,
-    /// headings, panels and the like are worked out from them. "none" is Space Station 14's color.
+    /// The color of filled buttons, of buttons while pressed or checked (and the fill of bars), of the page behind
+    /// everything, and of the boxes on it and the lines around them. Shades for hover, inputs and the like are worked out
+    /// from them. "none" is Space Station 14's color, or for the boxes and lines, one that goes with the page.
     /// </summary>
     [DataField("theme-button-color")]
     public DMFPropertyColor ThemeButtonColor = new(Color.Transparent);
@@ -124,15 +127,31 @@ public sealed partial class WindowDescriptor : ControlDescriptor {
     public DMFPropertyColor ThemeCheckedColor = new(Color.Transparent);
     [DataField("theme-background-color")]
     public DMFPropertyColor ThemeBackgroundColor = new(Color.Transparent);
+    [DataField("theme-panel-color")]
+    public DMFPropertyColor ThemePanelColor = new(Color.Transparent);
+    [DataField("theme-border-color")]
+    public DMFPropertyColor ThemeBorderColor = new(Color.Transparent);
 
     /// <summary>
-    /// Not BYOND attributes: the color of text on panes, and of titles, headings and the tab on top.
-    /// Text on buttons is white or black, whichever the button's color is darker or lighter than.
+    /// Not BYOND attributes: the color of text, of text that does something when clicked (buttons that aren't filled),
+    /// of titles, and of headings and the tab on top. "none" for clickable text is the text's color, and for headings the
+    /// titles'. Text on filled buttons is white or black, whichever reads on the button's color.
     /// </summary>
     [DataField("theme-text-color")]
     public DMFPropertyColor ThemeTextColor = new(Color.Transparent);
     [DataField("theme-title-color")]
     public DMFPropertyColor ThemeTitleColor = new(Color.Transparent);
+    [DataField("theme-link-color")]
+    public DMFPropertyColor ThemeLinkColor = new(Color.Transparent);
+    [DataField("theme-heading-color")]
+    public DMFPropertyColor ThemeHeadingColor = new(Color.Transparent);
+
+    /// <summary>
+    /// Not a BYOND attribute: "square" for square corners in the "nanotrasen" theme. Anything else cuts some of them off,
+    /// as Space Station 14 does.
+    /// </summary>
+    [DataField("theme-corners")]
+    public DMFPropertyString ThemeCorners = new("");
 
     /// <summary>
     /// Not BYOND attributes: the families of fonts installed on the player's system to use for text and for titles

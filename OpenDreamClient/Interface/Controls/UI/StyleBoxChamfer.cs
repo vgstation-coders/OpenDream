@@ -30,6 +30,11 @@ public sealed class StyleBoxChamfer : StyleBox {
 
     public Corners CutCorners { get; set; } = Corners.Diagonal;
 
+    /// <summary>
+    /// Whether it has no border at the bottom and covers the border of the box right under it, as a tab does its panel's
+    /// </summary>
+    public bool OpenBottom { get; set; }
+
     /// <summary>The points of the shape being drawn. UI is drawn on one thread, so they can be shared.</summary>
     private static readonly Vector2[] FanPoints = new Vector2[10];
 
@@ -44,6 +49,7 @@ public sealed class StyleBoxChamfer : StyleBox {
         BorderThickness = other.BorderThickness;
         ChamferSize = other.ChamferSize;
         CutCorners = other.CutCorners;
+        OpenBottom = other.OpenBottom;
     }
 
     protected override void DoDraw(DrawingHandleScreen handle, UIBox2 box, float uiScale) {
@@ -51,10 +57,14 @@ public sealed class StyleBoxChamfer : StyleBox {
         var border = BorderThickness * uiScale;
 
         if (border > 0f && BorderColor.A > 0f) {
+            if (OpenBottom)
+                box = new UIBox2(box.Left, box.Top, box.Right, box.Bottom + border);
+
             DrawShape(handle, box, chamfer, BorderColor);
 
             // The inner shape's cuts are shorter by tan(22.5°) of the border, which keeps the border even along them
-            box = new UIBox2(box.Left + border, box.Top + border, box.Right - border, box.Bottom - border);
+            box = new UIBox2(box.Left + border, box.Top + border, box.Right - border,
+                OpenBottom ? box.Bottom : box.Bottom - border);
             chamfer = MathF.Max(0f, chamfer - border * 0.4142f);
         }
 

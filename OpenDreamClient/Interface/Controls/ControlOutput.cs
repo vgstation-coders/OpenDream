@@ -23,10 +23,15 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
     protected override void UpdateElementDescriptor() {
         base.UpdateElementDescriptor();
 
-        // With no color of its own, it's white, or the theme's darkest shade of its panes (the lightest, if they're light)
-        _textBox.StyleBoxOverride = new StyleBoxFlat((ControlDescriptor.BackgroundColor.Value != Color.Transparent)
+        // With no color of its own, it's white, or the color of the theme's boxes
+        var background = new StyleBoxFlat((ControlDescriptor.BackgroundColor.Value != Color.Transparent)
             ? ControlDescriptor.BackgroundColor.Value
-            : DreamStylesheet.IsNanotrasen ? NanotrasenStylesheet.DarkColor : Color.White);
+            : DreamStylesheet.IsNanotrasen ? NanotrasenStylesheet.PanelColor : Color.White);
+
+        if (DreamStylesheet.IsNanotrasen) // In line with the stat panels' text, for one that's a tab among them
+            background.SetContentMarginOverride(StyleBox.Margin.Horizontal, 12);
+
+        _textBox.StyleBoxOverride = background;
         _styleSheet = new StyleSheet(((ControlDescriptorOutput)ControlDescriptor).Style.Value);
     }
 

@@ -125,7 +125,7 @@ internal sealed class StatPanel : InfoPanel {
             _nameText.Clear();
             _valueText.Clear();
 
-            // Use the default color and font. The dark theme greys the names, as Space Station 14 does.
+            // Use the default color and font. The theme greys the names, as Space Station 14 does.
             _nameText.PushColor(DreamStylesheet.IsNanotrasen ? NanotrasenStylesheet.SubtextColor : _textColor);
             _valueText.PushColor(_textColor);
             _nameText.PushTag(new MarkupNode("font", null, null));
@@ -253,8 +253,8 @@ internal sealed partial class VerbPanel : InfoPanel {
             // Two columns, filled one after the other, so the verbs read in order down each
             _grid = new GridContainer {
                 Rows = 1,
-                HSeparationOverride = 5,
-                VSeparationOverride = 5,
+                HSeparationOverride = 2,
+                VSeparationOverride = 0,
                 HorizontalExpand = true
             };
 
@@ -308,21 +308,16 @@ internal sealed partial class VerbPanel : InfoPanel {
         var gridIndex = 0;
         foreach (var (_, _, verbInfo) in panelVerbs) {
             if (!_verbButtons.ContainsKey(verbInfo.Name)) {
-                var verbButton = new Button {
-                    Text = verbInfo.Name
-                };
+                var verbButton = _inMenu ? new InfoVerbRow(verbInfo.Name) : new Button { Text = verbInfo.Name };
 
                 verbButton.Label.AddStyleClass(StyleClassDMFVerb);
                 verbButton.Label.FontColorOverride = _textColor;
 
                 if (_inMenu) {
-                    // A button of the theme's, which lights up on hover itself. Names too long for a column are cut short.
-                    verbButton.MinHeight = 30;
+                    // The theme draws it as a line of text that lights up on hover
+                    verbButton.AddStyleClass(NanotrasenStylesheet.StyleClassRow);
+                    verbButton.MinHeight = 25;
                     verbButton.HorizontalExpand = true;
-                    verbButton.ClipText = true;
-                    verbButton.ToolTip = verbInfo.Name;
-                    verbButton.Label.Align = Label.AlignMode.Left;
-                    verbButton.Label.Margin = new Thickness(4, 0);
                     verbButton.OnPressed += _ => _verbSystem?.ExecuteVerb(verbInfo.GetCommandName(), []);
                 } else {
                     verbButton.Margin = new Thickness(2, 2, 2, 1);
@@ -356,6 +351,57 @@ internal sealed partial class VerbPanel : InfoPanel {
 }
 
 /// <summary>
+/// A verb in a panel with a menu. A name too long for its column ends in an ellipsis, and shows whole in a tooltip.
+/// </summary>
+internal sealed class InfoVerbRow : Button {
+    private const string Ellipsis = "…";
+
+    private readonly string _name;
+
+    public InfoVerbRow(string name) {
+        _name = name;
+        Text = name;
+        ClipText = true;
+        Label.Align = Label.AlignMode.Left;
+    }
+
+    protected override Vector2 ArrangeOverride(Vector2 finalSize) {
+        var size = base.ArrangeOverride(finalSize);
+
+        // Its label takes up no room of its own, so another text doesn't change the layout
+        var text = Fit(Label.Width * UIScale);
+        if (Text != text) {
+            Text = text;
+            ToolTip = (text == _name) ? null : _name;
+        }
+
+        return size;
+    }
+
+    /// <summary>The name, or as much of it as fits this many pixels with an ellipsis</summary>
+    private string Fit(float width) {
+        if (!Label.TryGetStyleProperty<Font>(Label.StylePropertyFont, out var font) || Measure(font, _name) <= width)
+            return _name;
+
+        width -= Measure(font, Ellipsis);
+        var length = 0;
+        foreach (var rune in _name.EnumerateRunes()) {
+            width -= font.GetCharMetrics(rune, UIScale)?.Advance ?? 0;
+            if (width < 0)
+                break;
+
+            length += rune.Utf16SequenceLength;
+        }
+
+        return _name[..length].TrimEnd() + Ellipsis;
+    }
+
+    private float Measure(Font font, string text) {
+        return text.EnumerateRunes().Sum(rune => font.GetCharMetrics(rune, UIScale)?.Advance ?? 0);
+    }
+}
+
+/// <summary>
 /// The tabs of an INFO control. Lays out everything in them anew when the pane they're in is put back in a window.
 /// </summary>
 /// <remarks>
@@ -384,9 +430,7 @@ internal sealed class InfoTabContainer : TabContainer {
 internal sealed class InfoVerbMenu : BoxContainer {
     private readonly SortedDictionary<string, VerbPanel> _panels = new(StringComparer.OrdinalIgnoreCase);
     private readonly ContainerButton _heading;
-    private readonly TextureRect _menuIcon;
     private readonly Label _title;
-    private readonly Label _count;
     private readonly ScrollContainer _scroll;
 
     /// <summary>
@@ -406,21 +450,15 @@ internal sealed class InfoVerbMenu : BoxContainer {
     public InfoVerbMenu() {
         Orientation = LayoutOrientation.Vertical;
 
-        _menuIcon = new TextureRect {
-            VerticalAlignment = VAlignment.Center,
-            Margin = new Thickness(0, 0, 10, 0),
-            StyleClasses = { NanotrasenStylesheet.StyleClassMenuIcon }
-        };
-
         _title = new Label {
             VAlign = Label.VAlignMode.Center,
-            StyleClasses = { NanotrasenStylesheet.StyleClassTitle }
+            StyleClasses = { NanotrasenStylesheet.StyleClassHeading }
         };
 
-        _count = new Label {
-            VAlign = Label.VAlignMode.Center,
-            Margin = new Thickness(10, 0, 0, 0),
-            StyleClasses = { NanotrasenStylesheet.StyleClassHeadingCount }
+        var arrow = new TextureRect {
+            VerticalAlignment = VAlignment.Center,
+            Margin = new Thickness(6, 0, 0, 0),
+            StyleClasses = { NanotrasenStylesheet.StyleClassMenuArrow }
         };
 
         _heading = new ContainerButton {
@@ -431,7 +469,7 @@ internal sealed class InfoVerbMenu : BoxContainer {
                     Children = {
                         new BoxContainer {
                             Orientation = LayoutOrientation.Horizontal,
-                            Children = { _menuIcon, _title, _count }
+                            Children = { _title, arrow }
                         }
                     }
                 }
@@ -439,10 +477,10 @@ internal sealed class InfoVerbMenu : BoxContainer {
         };
 
         _heading.OnPressed += _ => OpenMenu();
-        // The stylesheet draws it in the title's color, faded until the mouse is over the heading
-        _heading.OnMouseEntered += _ => _menuIcon.Modulate = Color.White;
-        _heading.OnMouseExited += _ => _menuIcon.Modulate = Color.White.WithAlpha(0.6f);
-        _menuIcon.Modulate = Color.White.WithAlpha(0.6f);
+        // The stylesheet draws it in the heading's color, faded until the mouse is over the heading
+        _heading.OnMouseEntered += _ => arrow.Modulate = Color.White;
+        _heading.OnMouseExited += _ => arrow.Modulate = Color.White.WithAlpha(0.6f);
+        arrow.Modulate = Color.White.WithAlpha(0.6f);
 
         _panelList = new BoxContainer {
             Orientation = LayoutOrientation.Vertical
@@ -451,24 +489,30 @@ internal sealed class InfoVerbMenu : BoxContainer {
         _scroll = new ScrollContainer {
             HScrollEnabled = false,
             VerticalExpand = true,
-            Margin = new Thickness(10, 10, 6, 14),
+            Margin = new Thickness(4, 6, 3, 6),
             Children = { _panelList }
         };
 
-        AddChild(_heading);
-        AddChild(new PanelContainer {
-            MinHeight = 2,
-            StyleClasses = { NanotrasenStylesheet.StyleClassDivider }
-        });
         AddChild(new PanelContainer {
             VerticalExpand = true,
             StyleClasses = { NanotrasenStylesheet.StyleClassPanel },
-            Children = { _scroll }
+            Children = {
+                new BoxContainer {
+                    Orientation = LayoutOrientation.Vertical,
+                    Children = {
+                        _heading,
+                        new PanelContainer {
+                            MinHeight = 1,
+                            StyleClasses = { NanotrasenStylesheet.StyleClassDivider }
+                        },
+                        _scroll
+                    }
+                }
+            }
         });
 
         _menuList = new BoxContainer {
             Orientation = LayoutOrientation.Vertical,
-            SeparationOverride = 2,
             Margin = new Thickness(4)
         };
 
@@ -509,7 +553,7 @@ internal sealed class InfoVerbMenu : BoxContainer {
     }
 
     /// <summary>
-    /// Shows the panel that was picked, or the first with verbs if it's gone, and how many verbs it has
+    /// Shows the panel that was picked, or the first with verbs if it's gone
     /// </summary>
     public void Update() {
         var shown = (_picked != null && _panels.TryGetValue(_picked, out var picked) && picked.VerbCount > 0)
@@ -527,11 +571,6 @@ internal sealed class InfoVerbMenu : BoxContainer {
         }
 
         _title.Text = shown?.PanelName ?? VerbPanel.DefaultVerbPanel;
-        _count.Text = shown == null ? string.Empty : VerbCountText(shown.VerbCount);
-    }
-
-    private static string VerbCountText(int count) {
-        return count == 1 ? "1 verb" : $"{count} verbs";
     }
 
     /// <summary>
@@ -554,7 +593,7 @@ internal sealed class InfoVerbMenu : BoxContainer {
                 StyleClasses = { NanotrasenStylesheet.StyleClassButtonText }
             };
             var countLabel = new Label {
-                Text = VerbCountText(panel.VerbCount),
+                Text = panel.VerbCount.ToString(),
                 VAlign = Label.VAlignMode.Center,
                 StyleClasses = { NanotrasenStylesheet.StyleClassButtonCount }
             };
@@ -568,8 +607,8 @@ internal sealed class InfoVerbMenu : BoxContainer {
             var entry = new ContainerButton {
                 ToggleMode = true,
                 Pressed = panel == _shown,
-                MinHeight = 30,
-                StyleClasses = { ContainerButton.StyleClassButton, NanotrasenStylesheet.StyleClassOpenBoth },
+                MinHeight = 26,
+                StyleClasses = { ContainerButton.StyleClassButton, NanotrasenStylesheet.StyleClassRow },
                 Children = {
                     new BoxContainer {
                         Orientation = LayoutOrientation.Horizontal,
@@ -680,7 +719,7 @@ public sealed partial class ControlInfo : InterfaceControl {
             ? new StyleBoxFlat(InfoDescriptor.TabBackgroundColor.Value)
             : null;
 
-        // The dark theme draws the panel itself, unless the skin colored it
+        // The theme draws the panel itself, unless the skin colored it
         if (InfoDescriptor.BackgroundColor.Value != Color.Transparent)
             _tabControl.PanelStyleBoxOverride = new StyleBoxInfoPanel(InfoDescriptor.BackgroundColor.Value);
         else
@@ -835,7 +874,8 @@ public sealed partial class ControlInfo : InterfaceControl {
 
     private StatPanel CreateStatPanel(string name) {
         var panel = new StatPanel(this, _entitySystemManager, name);
-        panel.Margin = new Thickness(20, 2);
+        // The theme lines it up with the names of its boxes
+        panel.Margin = DreamStylesheet.IsNanotrasen ? new Thickness(8, 0) : new Thickness(20, 2);
         panel.UpdateElementDescriptor(InfoDescriptor);
         _statPanels.Add(name, panel);
 

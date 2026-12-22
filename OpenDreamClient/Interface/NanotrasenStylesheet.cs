@@ -16,114 +16,162 @@ using static Robust.Client.UserInterface.StylesheetHelpers;
 namespace OpenDreamClient.Interface;
 
 /// <summary>
-/// What a skin or player can change about the "nanotrasen" theme: the colors of buttons, checked buttons, panes, text and
-/// titles, each Space Station 14's for <see cref="Color.Transparent"/>, and the system fonts for text and titles, each
-/// Space Station 14's for "".
+/// What a skin or player can change about the "nanotrasen" theme. A color of <see cref="Color.Transparent"/> is Space
+/// Station 14's, or is worked out from the others where the skin changed those. The fonts are system ones for text and
+/// titles, each Space Station 14's for "".
 /// </summary>
-public readonly record struct ThemeSettings(Color Button, Color Checked, Color Background, Color Text, Color Title,
-    string Font, string TitleFont);
+public readonly record struct ThemeSettings {
+    /// <summary>Filled buttons, which are the few that matter most</summary>
+    public Color Button { get; init; }
+
+    /// <summary>Buttons while pressed or checked, the marks of checkboxes, and the fill of bars</summary>
+    public Color Checked { get; init; }
+
+    /// <summary>The page behind everything</summary>
+    public Color Background { get; init; }
+
+    /// <summary>The boxes on the page</summary>
+    public Color Panel { get; init; }
+
+    /// <summary>The lines around boxes, buttons and inputs</summary>
+    public Color Border { get; init; }
+
+    public Color Text { get; init; }
+
+    /// <summary>Text that does something when clicked: every button that isn't filled</summary>
+    public Color Link { get; init; }
+
+    public Color Title { get; init; }
+
+    /// <summary>The names of boxes, and the tab on top</summary>
+    public Color Heading { get; init; }
+
+    public string Font { get; init; }
+    public string TitleFont { get; init; }
+
+    /// <summary>Whether boxes and buttons have square corners rather than Space Station 14's cut ones</summary>
+    public bool SquareCorners { get; init; }
+}
 
 /// <summary>
-/// The "nanotrasen" theme a skin can pick with its default window's theme attribute:
-/// dark navy and slate with chamfered buttons, in the colors and shapes of Space Station 14's own stylesheet.
+/// The "nanotrasen" theme a skin can pick with its default window's theme attribute. Boxes with thin borders lie on a
+/// page, most buttons are only text in a border, and color fills just what's checked and the buttons a skin calls
+/// Primary. It starts in Space Station 14's colors, fonts and cut corners.
 /// </summary>
 public static class NanotrasenStylesheet {
-    // Space Station 14's palettes, as its Oklab shifts of each base color come out
-    private static readonly Color DefaultButtonColor = Color.FromHex("#424665");
-    private static readonly Color DefaultButtonHoverColor = Color.FromHex("#4f5376");
-    private static readonly Color DefaultButtonPressedColor = Color.FromHex("#136128"); // Pressed and checked buttons are green
-    private static readonly Color DefaultButtonDisabledColor = Color.FromHex("#2a2d45");
-    private static readonly Color DefaultGoodColor = Color.FromHex("#297339");
-    private static readonly Color DefaultPaneColor = Color.FromHex("#2b2c3b");
-    private static readonly Color DefaultPanelColor = Color.FromHex("#252632");
-    private static readonly Color DefaultHeadingColor = Color.FromHex("#1f1f23");
-    private static readonly Color DefaultDividerColor = Color.FromHex("#444551");
-    private static readonly Color DefaultDarkColor = Color.FromHex("#171823");
-    private static readonly Color DefaultInputColor = Color.FromHex("#24242b");
-    private static readonly Color DefaultInputBorderColor = Color.FromHex("#3d4059");
-    private static readonly Color DefaultScrollBarHoverColor = Color.FromHex("#545562");
-    private static readonly Color DefaultScrollBarGrabbedColor = Color.FromHex("#5d5e6e");
+    // Space Station 14's palettes, with the navy of its buttons for the border and filled buttons, and lighter gold
+    private static readonly Color DefaultButtonColor = Color.FromHex("#4f5376");
+    private static readonly Color DefaultPaneColor = Color.FromHex("#1f2029");
+    private static readonly Color DefaultPanelColor = Color.FromHex("#2b2c3b");
+    private static readonly Color DefaultBorderColor = Color.FromHex("#3d4059");
+    private static readonly Color DefaultInputColor = Color.FromHex("#171823");
     private static readonly Color DefaultTextColor = Color.White;
-    private static readonly Color DefaultTitleColor = Color.FromHex("#a88b5e");
-    private static readonly Color DefaultSubtextColor = Color.FromHex("#a9a9a9");
+    private static readonly Color DefaultLinkColor = Color.FromHex("#c9cde6");
+    private static readonly Color DefaultTitleColor = Color.FromHex("#c9a96e");
 
-    // The colors of the theme's textures, which are drawn in Space Station 14's
+    // The colors the checkbox and radio button textures are drawn in
     private static readonly Color TextureBoxColor = Color.FromHex("#1d1d21");
-    private static readonly Color TextureStripeColor = Color.FromHex("#1e1e22");
-    private static readonly Color TextureStripeLightColor = Color.FromHex("#262626");
+    private static readonly Color TextureBorderColor = Color.FromHex("#3d4059");
+    private static readonly Color TextureMarkColor = Color.FromHex("#a88b5e");
 
     /// <summary>Oklab lightness above which a color counts as light, and its shades go the other way</summary>
     private const float LightLightness = 0.6f;
 
     /// <summary>Space Station 14's look: every color and font as the theme starts</summary>
-    public static readonly ThemeSettings DefaultSettings = new(Color.Transparent, Color.Transparent, Color.Transparent,
-        Color.Transparent, Color.Transparent, "", "");
+    public static readonly ThemeSettings DefaultSettings = new() {
+        Button = Color.Transparent,
+        Checked = Color.Transparent,
+        Background = Color.Transparent,
+        Panel = Color.Transparent,
+        Border = Color.Transparent,
+        Text = Color.Transparent,
+        Link = Color.Transparent,
+        Title = Color.Transparent,
+        Heading = Color.Transparent,
+        Font = "",
+        TitleFont = ""
+    };
 
     /// <summary>The colors and fonts the theme has now</summary>
     public static ThemeSettings Settings { get; private set; } = DefaultSettings;
 
     // The colors a skin or player can change with the default window's theme-*-color attributes, and those worked out
-    // from each, shifted from it as Space Station 14's are from its own
-    public static Color ButtonColor { get; private set; } = DefaultButtonColor;
-    public static Color ButtonHoverColor { get; private set; } = DefaultButtonHoverColor;
-    public static Color ButtonDisabledColor { get; private set; } = DefaultButtonDisabledColor;
-    public static Color InputBorderColor { get; private set; } = DefaultInputBorderColor;
-    public static Color ButtonPressedColor { get; private set; } = DefaultButtonPressedColor;
-    public static Color GoodColor { get; private set; } = DefaultGoodColor;
-    public static Color PaneColor { get; private set; } = DefaultPaneColor;
-    public static Color PanelColor { get; private set; } = DefaultPanelColor;
-    public static Color HeadingColor { get; private set; } = DefaultHeadingColor;
-    public static Color DividerColor { get; private set; } = DefaultDividerColor;
-    public static Color DarkColor { get; private set; } = DefaultDarkColor;
-    public static Color InputColor { get; private set; } = DefaultInputColor;
-    public static Color ScrollBarHoverColor { get; private set; } = DefaultScrollBarHoverColor;
-    public static Color ScrollBarGrabbedColor { get; private set; } = DefaultScrollBarGrabbedColor;
+    // from them
+    public static Color ButtonColor { get; private set; }
+    public static Color ButtonHoverColor { get; private set; }
+    public static Color CheckedColor { get; private set; }
+
+    /// <summary>The page, and the panes that cover it</summary>
+    public static Color PaneColor { get; private set; }
+
+    /// <summary>Boxes on the page, and the buttons on it that aren't filled</summary>
+    public static Color PanelColor { get; private set; }
+
+    /// <summary>What isn't filled while the mouse is over it</summary>
+    public static Color HoverColor { get; private set; }
+
+    public static Color BorderColor { get; private set; }
+
+    /// <summary>What a player types or picks in: text inputs, checkboxes, the tracks of bars, buttons that are a choice</summary>
+    public static Color InputColor { get; private set; }
+
+    public static Color ScrollBarHoverColor { get; private set; }
+    public static Color ScrollBarGrabbedColor { get; private set; }
 
     /// <summary>Text on panes and panels</summary>
-    public static Color TextColor { get; private set; } = DefaultTextColor;
+    public static Color TextColor { get; private set; }
 
-    /// <summary>Titles, headings and the tab on top</summary>
-    public static Color TitleColor { get; private set; } = DefaultTitleColor;
+    /// <summary>Text that does something when clicked, and the icons with it</summary>
+    public static Color LinkColor { get; private set; }
+
+    public static Color TitleColor { get; private set; }
+
+    /// <summary>The names of panels, and the tab on top</summary>
+    public static Color HeadingColor { get; private set; }
 
     /// <summary>Text that matters less: counts, hints, the tabs underneath</summary>
-    public static Color SubtextColor { get; private set; } = DefaultSubtextColor;
+    public static Color SubtextColor { get; private set; }
 
-    /// <summary>Text on buttons, and on buttons while pressed or checked: white on dark ones, black on light ones</summary>
-    public static Color ButtonTextColor { get; private set; } = DefaultTextColor;
-    public static Color CheckedTextColor { get; private set; } = DefaultTextColor;
+    /// <summary>Text on filled buttons, and on buttons while pressed or checked: whichever reads on their color</summary>
+    public static Color ButtonTextColor { get; private set; }
+    public static Color CheckedTextColor { get; private set; }
 
-    /// <summary>Text that matters less, such as a count, on buttons and on checked buttons</summary>
-    public static Color ButtonSubtextColor { get; private set; } = DefaultSubtextColor;
-    public static Color CheckedSubtextColor { get; private set; } = DefaultSubtextColor;
+    /// <summary>Text that matters less, such as a count, on a checked button</summary>
+    public static Color CheckedSubtextColor { get; private set; }
 
     public static readonly Color DangerColor = Color.FromHex("#9a181c");
     public static readonly Color DangerHoverColor = Color.FromHex("#b62124");
-    public static readonly Color OutlineColor = Color.FromHex("#494949");
     public static readonly Color CloseColor = Color.FromHex("#8c8c8c");
     public static readonly Color CloseHoverColor = Color.FromHex("#d8383b");
 
-    // Style classes a skin can give controls with style-class
+    // Style classes a skin can give controls with style-class. A button without one of the first four is text in a border.
+    /// <summary>A button filled with the theme's color</summary>
+    public const string StyleClassPrimary = "Primary";
+
+    /// <summary>A button filled with red</summary>
+    public const string StyleClassDanger = "Danger";
+
+    /// <summary>A button that's one of a few choices, on the background of an input</summary>
+    public const string StyleClassField = "Field";
+
+    /// <summary>A button in a list: only text, until the mouse is over it</summary>
+    public const string StyleClassRow = "Row";
+
     public const string StyleClassOpenLeft = "OpenLeft";
     public const string StyleClassOpenRight = "OpenRight";
     public const string StyleClassOpenBoth = "OpenBoth";
-    public const string StyleClassLarge = "Large";
-    public const string StyleClassDanger = "Danger";
     public const string StyleClassHeading = "Heading";
     public const string StyleClassPanel = "Panel";
     public const string StyleClassPane = "Pane";
     public const string StyleClassDivider = "Divider";
     public const string StyleClassTitle = "Title";
     public const string StyleClassSubtext = "Subtext";
-    public const string StyleClassStripes = "Stripes";
 
     /// <summary>A radio button's box, on the <see cref="CheckBox"/> an info control makes for one</summary>
     public const string StyleClassRadio = "DMFRadio";
 
-    /// <summary>The icon of a heading that opens a menu, such as a verb menu's</summary>
-    public const string StyleClassMenuIcon = "NanotrasenMenuIcon";
-
-    /// <summary>A label in a heading that says how many things are under it</summary>
-    public const string StyleClassHeadingCount = "NanotrasenHeadingCount";
+    /// <summary>The arrow next to a heading that opens a menu, such as a verb menu's</summary>
+    public const string StyleClassMenuArrow = "NanotrasenMenuArrow";
 
     /// <summary>
     /// Text on a button that holds more than a label, such as an entry of the verb menu, whose text the rules for a
@@ -134,11 +182,20 @@ public static class NanotrasenStylesheet {
     /// <summary>A count on such a button, with <see cref="StyleClassCheckedLabel"/> while the button is checked</summary>
     public const string StyleClassButtonCount = "NanotrasenButtonCount";
 
-    /// <summary>A stat line's name, next to its value</summary>
-    public const string StyleClassStatName = "DMFStatName";
+    /// <summary>
+    /// An icon over or beside a button's text, drawn in white, that takes the text's color. With
+    /// <see cref="StyleClassFilledLabel"/> or <see cref="StyleClassCheckedLabel"/> like the text.
+    /// </summary>
+    public const string StyleClassButtonIcon = "NanotrasenButtonIcon";
+
+    /// <summary>The label of a Primary button, which has the button color behind it</summary>
+    public const string StyleClassFilledLabel = "NanotrasenFilled";
 
     /// <summary>The label of a checked pushbox, which has the checked color behind it</summary>
     public const string StyleClassCheckedLabel = "NanotrasenChecked";
+
+    /// <summary>A stat line's name, next to its value</summary>
+    public const string StyleClassStatName = "DMFStatName";
 
     private const float SmallChamfer = 7f;
     private const float LargeChamfer = 10f;
@@ -147,11 +204,14 @@ public static class NanotrasenStylesheet {
     private static readonly Dictionary<(string Family, bool Bold, int Size), Font?> SystemFonts = new();
 
     /// <summary>The theme's textures in its colors, by their path and those colors</summary>
-    private static readonly Dictionary<(string Path, Color Box, Color Border, Color Mark, Color Stripe, Color StripeLight), Texture> RecoloredTextures = new();
+    private static readonly Dictionary<(string Path, Color Box, Color Border, Color Mark), Texture> RecoloredTextures = new();
+
+    static NanotrasenStylesheet() {
+        UpdateColors();
+    }
 
     /// <summary>
-    /// Changes the theme's colors and fonts. A color of <see cref="Color.Transparent"/> or a font of "" is
-    /// Space Station 14's. The stylesheet has to be made again for them to show.
+    /// Changes the theme's colors, fonts and corners. The stylesheet has to be made again for them to show.
     /// </summary>
     /// <returns>Whether any changed</returns>
     public static bool SetTheme(ThemeSettings settings) {
@@ -164,38 +224,35 @@ public static class NanotrasenStylesheet {
             return false;
 
         Settings = settings;
-
-        static Color Pick(Color color, Color defaultColor) =>
-            (color == Color.Transparent) ? defaultColor : color.WithAlpha(1f);
-
-        ButtonColor = Pick(settings.Button, DefaultButtonColor);
-        ButtonPressedColor = Pick(settings.Checked, DefaultButtonPressedColor);
-        PaneColor = Pick(settings.Background, DefaultPaneColor);
-        TextColor = Pick(settings.Text, DefaultTextColor);
-        TitleColor = Pick(settings.Title, DefaultTitleColor);
-
-        ButtonHoverColor = Shift(ButtonColor, DefaultButtonColor, DefaultButtonHoverColor);
-        ButtonDisabledColor = Shift(ButtonColor, DefaultButtonColor, DefaultButtonDisabledColor);
-        InputBorderColor = Shift(ButtonColor, DefaultButtonColor, DefaultInputBorderColor);
-        GoodColor = Shift(ButtonPressedColor, DefaultButtonPressedColor, DefaultGoodColor);
-        PanelColor = Shift(PaneColor, DefaultPaneColor, DefaultPanelColor);
-        HeadingColor = Shift(PaneColor, DefaultPaneColor, DefaultHeadingColor);
-        DividerColor = Shift(PaneColor, DefaultPaneColor, DefaultDividerColor);
-        DarkColor = Shift(PaneColor, DefaultPaneColor, DefaultDarkColor);
-        InputColor = Shift(PaneColor, DefaultPaneColor, DefaultInputColor);
-        ScrollBarHoverColor = Shift(PaneColor, DefaultPaneColor, DefaultScrollBarHoverColor);
-        ScrollBarGrabbedColor = Shift(PaneColor, DefaultPaneColor, DefaultScrollBarGrabbedColor);
-
-        // Space Station 14's grey, or as far from the text toward the pane as it is from white toward its pane
-        SubtextColor = (TextColor == DefaultTextColor && PaneColor == DefaultPaneColor)
-            ? DefaultSubtextColor
-            : Mix(TextColor, PaneColor, 0.4f);
-
-        ButtonTextColor = TextOn(ButtonColor);
-        CheckedTextColor = TextOn(ButtonPressedColor);
-        ButtonSubtextColor = Mix(ButtonTextColor, ButtonColor, 0.3f);
-        CheckedSubtextColor = Mix(CheckedTextColor, ButtonPressedColor, 0.3f);
+        UpdateColors();
         return true;
+    }
+
+    private static void UpdateColors() {
+        static Color Pick(Color color, Color fallback) =>
+            (color == Color.Transparent) ? fallback : color.WithAlpha(1f);
+
+        PaneColor = Pick(Settings.Background, DefaultPaneColor);
+        PanelColor = Pick(Settings.Panel, Shift(PaneColor, DefaultPaneColor, DefaultPanelColor));
+        BorderColor = Pick(Settings.Border, Shift(PanelColor, DefaultPanelColor, DefaultBorderColor));
+        InputColor = Shift(PaneColor, DefaultPaneColor, DefaultInputColor);
+
+        TextColor = Pick(Settings.Text, DefaultTextColor);
+        LinkColor = Pick(Settings.Link, (TextColor == DefaultTextColor) ? DefaultLinkColor : TextColor);
+        TitleColor = Pick(Settings.Title, DefaultTitleColor);
+        HeadingColor = Pick(Settings.Heading, TitleColor);
+        SubtextColor = Mix(TextColor, PanelColor, 0.4f);
+
+        ButtonColor = Pick(Settings.Button, DefaultButtonColor);
+        ButtonTextColor = TextOn(ButtonColor);
+        ButtonHoverColor = Mix(ButtonColor, ButtonTextColor, 0.12f);
+        CheckedColor = Pick(Settings.Checked, ButtonColor);
+        CheckedTextColor = TextOn(CheckedColor);
+        CheckedSubtextColor = Mix(CheckedTextColor, CheckedColor, 0.3f);
+
+        HoverColor = Mix(PanelColor, LinkColor, 0.13f);
+        ScrollBarHoverColor = Mix(BorderColor, TextColor, 0.25f);
+        ScrollBarGrabbedColor = Mix(BorderColor, TextColor, 0.4f);
     }
 
     private static Vector4 Lab(Color srgb) => Color.ToLab(Color.FromSrgb(srgb));
@@ -212,7 +269,7 @@ public static class NanotrasenStylesheet {
 
     /// <summary>
     /// A color as far from a base color, in Oklab, as one of Space Station 14's colors is from the base it shifted.
-    /// From a light color it goes the other way in lightness: panels and headings lighter than the pane, dividers darker.
+    /// From a light color it goes the other way in lightness: panels darker than the page, and borders darker still.
     /// </summary>
     private static Color Shift(Color color, Color defaultBase, Color defaultShifted) {
         var lab = Lab(color);
@@ -271,25 +328,22 @@ public static class NanotrasenStylesheet {
     }
 
     /// <summary>
-    /// One of the theme's textures, drawn in Space Station 14's colors, in the theme's own: its box, border and mark
-    /// (a checkbox's tick, a radio button's dot) and its stripes. Edges that blend two colors blend the new ones.
+    /// A checkbox or radio button's texture in the theme's colors: its box, border and mark (a tick or a dot). Edges that
+    /// blend two colors blend the new ones.
     /// </summary>
     private static Texture Recolor(string path) {
-        var box = Shift(PaneColor, DefaultPaneColor, TextureBoxColor);
-        var stripe = Shift(PaneColor, DefaultPaneColor, TextureStripeColor);
-        var stripeLight = Shift(PaneColor, DefaultPaneColor, TextureStripeLightColor);
-        var key = (path, box, InputBorderColor, TitleColor, stripe, stripeLight);
+        // The mark is in the checked color, or in the links' if that hardly shows in the box
+        var markColor = Math.Abs(Lab(CheckedColor).X - Lab(InputColor).X) < 0.3f ? LinkColor : CheckedColor;
+        var key = (path, InputColor, SubtextColor, markColor);
         if (RecoloredTextures.TryGetValue(key, out var texture))
             return texture;
 
         // Each old color and its new one, with alpha multiplied in so that an edge fading out is a blend with none
         (Vector4 From, Vector4 To)[] palette = [
             (Premultiplied(Color.Transparent), Premultiplied(Color.Transparent)),
-            (Premultiplied(TextureBoxColor), Premultiplied(box)),
-            (Premultiplied(DefaultInputBorderColor), Premultiplied(InputBorderColor)),
-            (Premultiplied(DefaultTitleColor), Premultiplied(TitleColor)),
-            (Premultiplied(TextureStripeColor), Premultiplied(stripe)),
-            (Premultiplied(TextureStripeLightColor), Premultiplied(stripeLight))
+            (Premultiplied(TextureBoxColor), Premultiplied(InputColor)),
+            (Premultiplied(TextureBorderColor), Premultiplied(SubtextColor)),
+            (Premultiplied(TextureMarkColor), Premultiplied(markColor))
         ];
 
         using var stream = IoCManager.Resolve<IResourceManager>().ContentFileRead(new ResPath(path));
@@ -324,14 +378,6 @@ public static class NanotrasenStylesheet {
 
     private static Vector4 Premultiplied(Color color) => new(color.R * color.A, color.G * color.A, color.B * color.A, color.A);
 
-    /// <summary>A theme's texture, in the theme's colors if they aren't Space Station 14's</summary>
-    private static Texture ThemeTexture(IResourceCache res, string path) {
-        if (Settings.Button == Color.Transparent && Settings.Background == Color.Transparent && Settings.Title == Color.Transparent)
-            return res.GetResource<TextureResource>(path).Texture;
-
-        return Recolor(path);
-    }
-
     public static StyleRule[] MakeRules() {
         var res = IoCManager.Resolve<IResourceCache>();
         Texture Tex(string path) => res.GetResource<TextureResource>(path).Texture;
@@ -342,18 +388,18 @@ public static class NanotrasenStylesheet {
         var font9 = LoadFont(Settings.Font, false, 9, notoSans);
         var font10 = LoadFont(Settings.Font, false, 10, notoSans);
         var boldFont10 = LoadFont(Settings.Font, true, 10, notoSansBold);
-        var titleFont = LoadFont(Settings.TitleFont, true, 13, boxfont);
-        var bigTitleFont = LoadFont(Settings.TitleFont, true, 20, boxfont);
+        var headingFont = LoadFont(Settings.TitleFont, true, 11, boxfont);
+        var titleFont = LoadFont(Settings.TitleFont, true, 18, boxfont);
 
         var textureClose = Tex("/Textures/Interface/cross.svg.png");
 
-        var scrollBar = new StyleBoxFlat(DividerColor) { ContentMarginLeftOverride = 8, ContentMarginTopOverride = 8 };
+        var scrollBar = new StyleBoxFlat(BorderColor) { ContentMarginLeftOverride = 8, ContentMarginTopOverride = 8 };
         var scrollBarHover = new StyleBoxFlat(ScrollBarHoverColor) { ContentMarginLeftOverride = 8, ContentMarginTopOverride = 8 };
         var scrollBarGrabbed = new StyleBoxFlat(ScrollBarGrabbedColor) { ContentMarginLeftOverride = 8, ContentMarginTopOverride = 8 };
 
         var rules = new List<StyleRule> {
             Element<WindowRoot>()
-                .Prop(UIRoot.StylePropBackground, PanelColor),
+                .Prop(UIRoot.StylePropBackground, PaneColor),
 
             Element<PanelContainer>().Class("MapBackground")
                 .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(Color.Black)),
@@ -361,7 +407,7 @@ public static class NanotrasenStylesheet {
             Element<PanelContainer>().Class("ContextMenuBackground")
                 .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat {
                     BackgroundColor = PanelColor,
-                    BorderColor = DividerColor,
+                    BorderColor = BorderColor,
                     BorderThickness = new Thickness(1)
                 }),
 
@@ -384,10 +430,10 @@ public static class NanotrasenStylesheet {
             Element().Class(DefaultWindow.StyleClassWindowPanel)
                 .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(PanelColor)),
             Element().Class(DefaultWindow.StyleClassWindowHeader)
-                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(HeadingColor) { Padding = new Thickness(1, 1) }),
+                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(PanelColor) { Padding = new Thickness(1, 1) }),
             Element().Class(DefaultWindow.StyleClassWindowTitle)
-                .Prop(Label.StylePropertyFontColor, TitleColor)
-                .Prop(Label.StylePropertyFont, titleFont),
+                .Prop(Label.StylePropertyFontColor, HeadingColor)
+                .Prop(Label.StylePropertyFont, headingFont),
             Element().Class(DefaultWindow.StyleClassWindowCloseButton)
                 .Prop(TextureButton.StylePropertyTexture, textureClose)
                 .Prop(Control.StylePropertyModulateSelf, CloseColor),
@@ -395,23 +441,32 @@ public static class NanotrasenStylesheet {
                 .Prop(Control.StylePropertyModulateSelf, CloseHoverColor),
 
             // A verb menu's heading
-            Element<TextureRect>().Class(StyleClassMenuIcon)
-                .Prop(TextureRect.StylePropertyTexture, Tex("/Textures/Interface/Nanotrasen/menu.png"))
-                .Prop(Control.StylePropertyModulateSelf, TitleColor),
+            Element<TextureRect>().Class(StyleClassMenuArrow)
+                .Prop(TextureRect.StylePropertyTexture, Tex("/Textures/Interface/Nanotrasen/arrow.png"))
+                .Prop(Control.StylePropertyModulateSelf, HeadingColor),
 
-            // Text on the DMF's controls
+            // Text on the DMF's controls, and the icons with it
             Element<Label>().Class(ControlButton.StyleClassDMFButton)
                 .Prop(Label.StylePropertyAlignMode, Label.AlignMode.Center)
                 .Prop(Label.StylePropertyFont, font10)
+                .Prop(Label.StylePropertyFontColor, LinkColor),
+            Element<Label>().Class(ControlButton.StyleClassDMFButton).Class(StyleClassFilledLabel)
+                .Prop(Label.StylePropertyFont, boldFont10)
                 .Prop(Label.StylePropertyFontColor, ButtonTextColor),
             Element<Label>().Class(ControlButton.StyleClassDMFButton).Class(StyleClassCheckedLabel)
                 .Prop(Label.StylePropertyFontColor, CheckedTextColor),
             Element<Label>().Class(ControlButton.StyleClassDMFButton).Class(ControlButton.StyleClassDMFCheckBox)
                 .Prop(Label.StylePropertyAlignMode, Label.AlignMode.Left)
                 .Prop(Label.StylePropertyFontColor, TextColor),
+            Element<TextureRect>().Class(StyleClassButtonIcon)
+                .Prop(Control.StylePropertyModulateSelf, LinkColor),
+            Element<TextureRect>().Class(StyleClassButtonIcon).Class(StyleClassFilledLabel)
+                .Prop(Control.StylePropertyModulateSelf, ButtonTextColor),
+            Element<TextureRect>().Class(StyleClassButtonIcon).Class(StyleClassCheckedLabel)
+                .Prop(Control.StylePropertyModulateSelf, CheckedTextColor),
             // The label of RT's own buttons, such as a verb's
             Child().Parent(Element<Button>()).Child(Element<Label>())
-                .Prop(Label.StylePropertyFontColor, ButtonTextColor),
+                .Prop(Label.StylePropertyFontColor, LinkColor),
             Child().Parent(Element<Button>().Pseudo(ContainerButton.StylePseudoClassPressed)).Child(Element<Label>())
                 .Prop(Label.StylePropertyFontColor, CheckedTextColor),
             Element<Label>().Class(VerbPanel.StyleClassDMFVerb)
@@ -421,16 +476,13 @@ public static class NanotrasenStylesheet {
             Element<Label>().Class(DreamStylesheet.StyleClassStatusBar)
                 .Prop(Label.StylePropertyFont, font9)
                 .Prop(Label.StylePropertyFontColor, SubtextColor),
-            Element<Label>().Class(StyleClassHeadingCount)
-                .Prop(Label.StylePropertyFont, font9)
-                .Prop(Label.StylePropertyFontColor, SubtextColor),
             Element<Label>().Class(StyleClassButtonText)
-                .Prop(Label.StylePropertyFontColor, ButtonTextColor),
+                .Prop(Label.StylePropertyFontColor, LinkColor),
             Element<Label>().Class(StyleClassButtonText).Class(StyleClassCheckedLabel)
                 .Prop(Label.StylePropertyFontColor, CheckedTextColor),
             Element<Label>().Class(StyleClassButtonCount)
                 .Prop(Label.StylePropertyFont, font9)
-                .Prop(Label.StylePropertyFontColor, ButtonSubtextColor),
+                .Prop(Label.StylePropertyFontColor, SubtextColor),
             Element<Label>().Class(StyleClassButtonCount).Class(StyleClassCheckedLabel)
                 .Prop(Label.StylePropertyFontColor, CheckedSubtextColor),
             Element<Label>().Class(ConnectionStatus.StyleClassConnectionText)
@@ -439,18 +491,18 @@ public static class NanotrasenStylesheet {
 
             // Checkboxes and radio buttons
             Element<TextureRect>().Class(CheckBox.StyleClassCheckBox)
-                .Prop(TextureRect.StylePropertyTexture, ThemeTexture(res, "/Textures/Interface/Nanotrasen/checkbox.png")),
+                .Prop(TextureRect.StylePropertyTexture, Recolor("/Textures/Interface/Nanotrasen/checkbox.png")),
             Element<TextureRect>().Class(CheckBox.StyleClassCheckBox, CheckBox.StyleClassCheckBoxChecked)
-                .Prop(TextureRect.StylePropertyTexture, ThemeTexture(res, "/Textures/Interface/Nanotrasen/checkbox_checked.png")),
+                .Prop(TextureRect.StylePropertyTexture, Recolor("/Textures/Interface/Nanotrasen/checkbox_checked.png")),
             Element<TextureRect>().Class(CheckBox.StyleClassCheckBox, StyleClassRadio)
-                .Prop(TextureRect.StylePropertyTexture, ThemeTexture(res, "/Textures/Interface/Nanotrasen/radio.png")),
+                .Prop(TextureRect.StylePropertyTexture, Recolor("/Textures/Interface/Nanotrasen/radio.png")),
             Element<TextureRect>().Class(CheckBox.StyleClassCheckBox, CheckBox.StyleClassCheckBoxChecked, StyleClassRadio)
-                .Prop(TextureRect.StylePropertyTexture, ThemeTexture(res, "/Textures/Interface/Nanotrasen/radio_checked.png")),
+                .Prop(TextureRect.StylePropertyTexture, Recolor("/Textures/Interface/Nanotrasen/radio_checked.png")),
 
             Element<LineEdit>()
                 .Prop(LineEdit.StylePropertyStyleBox, new StyleBoxFlat {
                     BackgroundColor = InputColor,
-                    BorderColor = InputBorderColor,
+                    BorderColor = BorderColor,
                     BorderThickness = new Thickness(1),
                     ContentMarginLeftOverride = 6,
                     ContentMarginRightOverride = 6,
@@ -470,8 +522,8 @@ public static class NanotrasenStylesheet {
 
             Element<ItemList>()
                 .Prop(ItemList.StylePropertyBackground, new StyleBoxFlat {
-                    BackgroundColor = DarkColor,
-                    BorderColor = InputBorderColor,
+                    BackgroundColor = InputColor,
+                    BorderColor = BorderColor,
                     BorderThickness = new Thickness(1)
                 })
                 .Prop(ItemList.StylePropertyItemBackground, new StyleBoxFlat {
@@ -491,11 +543,13 @@ public static class NanotrasenStylesheet {
                     Padding = new Thickness(2, 2, 1, 1)
                 }),
 
-            // An info control's tabs: the one on top is a heading in gold, like a window's
+            // An info control's tabs: the one on top is joined to the panel, and the others are only their names
             Element<TabContainer>()
                 .Prop(TabContainer.StylePropertyPanelStyleBox, new StyleBoxChamfer {
                     BackgroundColor = PanelColor,
-                    CutCorners = StyleBoxChamfer.Corners.BottomLeft,
+                    BorderColor = BorderColor,
+                    BorderThickness = 1,
+                    CutCorners = Cut(StyleBoxChamfer.Corners.BottomLeft),
                     ChamferSize = LargeChamfer,
                     ContentMarginTopOverride = 8,
                     ContentMarginBottomOverride = 8,
@@ -503,50 +557,54 @@ public static class NanotrasenStylesheet {
                     ContentMarginRightOverride = 4
                 })
                 .Prop(TabContainer.StylePropertyTabStyleBox, new StyleBoxChamfer {
-                    BackgroundColor = HeadingColor,
-                    CutCorners = StyleBoxChamfer.Corners.TopRight,
+                    BackgroundColor = PanelColor,
+                    BorderColor = BorderColor,
+                    BorderThickness = 1,
+                    OpenBottom = true,
+                    CutCorners = Cut(StyleBoxChamfer.Corners.TopRight),
                     ChamferSize = SmallChamfer,
-                    ContentMarginLeftOverride = 10,
-                    ContentMarginRightOverride = 14,
+                    ContentMarginLeftOverride = 12,
+                    ContentMarginRightOverride = 12,
                     ContentMarginTopOverride = 5,
                     ContentMarginBottomOverride = 5
                 })
-                .Prop(TabContainer.StylePropertyTabStyleBoxInactive, new StyleBoxChamfer {
-                    BackgroundColor = PaneColor,
-                    CutCorners = StyleBoxChamfer.Corners.TopRight,
-                    ChamferSize = SmallChamfer,
-                    ContentMarginLeftOverride = 10,
-                    ContentMarginRightOverride = 14,
+                .Prop(TabContainer.StylePropertyTabStyleBoxInactive, new StyleBoxEmpty {
+                    ContentMarginLeftOverride = 12,
+                    ContentMarginRightOverride = 12,
                     ContentMarginTopOverride = 5,
                     ContentMarginBottomOverride = 5
                 })
-                .Prop(TabContainer.stylePropertyTabFontColor, TitleColor)
+                .Prop(TabContainer.stylePropertyTabFontColor, HeadingColor)
                 .Prop(TabContainer.StylePropertyTabFontColorInactive, SubtextColor)
-                .Prop("font", titleFont),
+                .Prop("font", headingFont),
 
             Element<ProgressBar>()
                 .Prop(ProgressBar.StylePropertyBackground, new StyleBoxFlat {
-                    BackgroundColor = DarkColor, BorderColor = OutlineColor, BorderThickness = new Thickness(1)
+                    BackgroundColor = InputColor, BorderColor = BorderColor, BorderThickness = new Thickness(1)
                 })
-                .Prop(ProgressBar.StylePropertyForeground, new StyleBoxFlat(GoodColor)),
+                .Prop(ProgressBar.StylePropertyForeground, new StyleBoxFlat(CheckedColor)),
 
             Element<Slider>()
-                .Prop(Slider.StylePropertyBackground, new StyleBoxFlat(DarkColor))
-                .Prop(Slider.StylePropertyForeground, new StyleBoxFlat {
-                    BackgroundColor = Color.Transparent, BorderColor = OutlineColor, BorderThickness = new Thickness(1)
+                .Prop(Slider.StylePropertyBackground, new StyleBoxTrack {
+                    BackgroundColor = InputColor, BorderColor = BorderColor, BorderThickness = 1
                 })
-                .Prop(Slider.StylePropertyFill, new StyleBoxFlat(GoodColor))
+                .Prop(Slider.StylePropertyForeground, new StyleBoxEmpty())
+                .Prop(Slider.StylePropertyFill, new StyleBoxTrack { BackgroundColor = CheckedColor })
                 .Prop(Slider.StylePropertyGrabber, new StyleBoxFlat {
-                    BackgroundColor = Color.FromHex("#303030"),
-                    BorderColor = Color.FromHex("#6a6a6a"),
+                    BackgroundColor = CheckedColor,
+                    BorderColor = PanelColor, // Sets it apart from the fill
                     BorderThickness = new Thickness(1),
-                    ContentMarginLeftOverride = 6,
-                    ContentMarginRightOverride = 6
+                    ContentMarginLeftOverride = 5,
+                    ContentMarginRightOverride = 5
                 }),
 
             // The DMF's menu bar
             Element<MenuBar>()
-                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(HeadingColor) { Padding = new Thickness(1) }),
+                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat {
+                    BackgroundColor = PanelColor,
+                    BorderColor = BorderColor,
+                    BorderThickness = new Thickness(0, 0, 0, 1)
+                }),
             new StyleRule(new SelectorChild(
                     new SelectorElement(typeof(MenuBar.MenuTopButton), null, null, null),
                     new SelectorElement(typeof(Label), null, null, null)),
@@ -561,42 +619,43 @@ public static class NanotrasenStylesheet {
                 }),
             Element<MenuBar.MenuTopButton>().Pseudo(MenuBar.MenuTopButton.StylePseudoClassHover)
                 .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat {
-                    BackgroundColor = ButtonHoverColor,
+                    BackgroundColor = HoverColor,
                     ContentMarginLeftOverride = 6, ContentMarginRightOverride = 6,
                     ContentMarginTopOverride = 2, ContentMarginBottomOverride = 2
                 }),
 
-            // Labels a skin dresses as parts of a window: a heading over a panel, with a divider between
+            // Labels a skin dresses as parts of its panes: a box, its name in the top of it, and a line under that
             Element<PanelContainer>().Class(StyleClassHeading)
-                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxChamfer {
-                    BackgroundColor = HeadingColor,
-                    CutCorners = StyleBoxChamfer.Corners.TopRight,
-                    ChamferSize = LargeChamfer,
-                    ContentMarginLeftOverride = 10,
-                    ContentMarginRightOverride = 10
+                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxEmpty {
+                    ContentMarginLeftOverride = 12,
+                    ContentMarginRightOverride = 12
                 }),
             Child().Parent(Element<PanelContainer>().Class(StyleClassHeading)).Child(Element<Label>())
-                .Prop(Label.StylePropertyFont, titleFont)
-                .Prop(Label.StylePropertyFontColor, TitleColor),
+                .Prop(Label.StylePropertyFont, headingFont)
+                .Prop(Label.StylePropertyFontColor, HeadingColor),
+            Element<Label>().Class(StyleClassHeading)
+                .Prop(Label.StylePropertyFont, headingFont)
+                .Prop(Label.StylePropertyFontColor, HeadingColor),
             Element<PanelContainer>().Class(StyleClassPanel)
                 .Prop(PanelContainer.StylePropertyPanel, new StyleBoxChamfer {
                     BackgroundColor = PanelColor,
-                    CutCorners = StyleBoxChamfer.Corners.BottomLeft,
+                    BorderColor = BorderColor,
+                    BorderThickness = 1,
+                    CutCorners = Cut(StyleBoxChamfer.Corners.BottomLeft),
                     ChamferSize = LargeChamfer
+                }),
+            // One around a control that has square corners itself, such as a browser
+            Element<PanelContainer>().Class(StyleClassPanel).Class(StyleClassOpenBoth)
+                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat {
+                    BackgroundColor = PanelColor,
+                    BorderColor = BorderColor,
+                    BorderThickness = new Thickness(1)
                 }),
             Element<PanelContainer>().Class(StyleClassPane)
                 .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(PaneColor)),
             Element<PanelContainer>().Class(StyleClassDivider)
-                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(DividerColor)),
-            Element<PanelContainer>().Class(StyleClassStripes)
-                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxTexture {
-                    Texture = ThemeTexture(res, "/Textures/Interface/Nanotrasen/stripes.png"),
-                    Mode = StyleBoxTexture.StretchMode.Tile
-                }),
+                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(BorderColor)),
             Child().Parent(Element<PanelContainer>().Class(StyleClassTitle)).Child(Element<Label>())
-                .Prop(Label.StylePropertyFont, bigTitleFont)
-                .Prop(Label.StylePropertyFontColor, TitleColor),
-            Element<Label>().Class(StyleClassTitle)
                 .Prop(Label.StylePropertyFont, titleFont)
                 .Prop(Label.StylePropertyFontColor, TitleColor),
             Child().Parent(Element<PanelContainer>().Class(StyleClassSubtext)).Child(Element<Label>())
@@ -606,19 +665,23 @@ public static class NanotrasenStylesheet {
                 .Prop(Label.StylePropertyFont, font9)
                 .Prop(Label.StylePropertyFontColor, SubtextColor),
             Element<RichTextLabel>().Class(StyleClassStatName)
-                .Prop(Label.StylePropertyFont, font10),
-            Child().Parent(Element<Button>().Class(StyleClassLarge)).Child(Element<Label>())
-                .Prop(Label.StylePropertyFont, boldFont10)
+                .Prop(Label.StylePropertyFont, font10)
         };
 
         AddButtonRules(rules);
         return rules.ToArray();
     }
 
+    /// <summary>The corners to cut, unless the theme's are square</summary>
+    private static StyleBoxChamfer.Corners Cut(StyleBoxChamfer.Corners corners) {
+        return Settings.SquareCorners ? StyleBoxChamfer.Corners.None : corners;
+    }
+
     /// <summary>
-    /// Buttons in every shape, size and state: navy, lighter on hover, green while pressed or checked
+    /// Buttons of every kind, in every shape and state. Whatever the kind, one that's pressed or checked is filled.
     /// </summary>
     private static void AddButtonRules(List<StyleRule> rules) {
+        // OpenLeft and the like are for buttons side by side, which only have corners cut at the ends of the row
         (string? Class, StyleBoxChamfer.Corners Corners)[] shapes = [
             (null, StyleBoxChamfer.Corners.Diagonal),
             (StyleClassOpenRight, StyleBoxChamfer.Corners.BottomLeft),
@@ -626,38 +689,41 @@ public static class NanotrasenStylesheet {
             (StyleClassOpenBoth, StyleBoxChamfer.Corners.None)
         ];
 
-        (string? Class, float Chamfer)[] sizes = [(null, SmallChamfer), (StyleClassLarge, LargeChamfer)];
-
-        (string Pseudo, Color Color, Color Danger)[] states = [
-            (ContainerButton.StylePseudoClassNormal, ButtonColor, DangerColor),
-            (ContainerButton.StylePseudoClassHover, ButtonHoverColor, DangerHoverColor),
-            (ContainerButton.StylePseudoClassPressed, ButtonPressedColor, ButtonPressedColor),
-            (ContainerButton.StylePseudoClassDisabled, ButtonDisabledColor, ButtonDisabledColor)
+        (string? Class, Color Color, Color Hover, Color Border)[] kinds = [
+            (null, PanelColor, HoverColor, BorderColor),
+            (StyleClassField, InputColor, HoverColor, BorderColor),
+            (StyleClassPrimary, ButtonColor, ButtonHoverColor, Color.Transparent),
+            (StyleClassDanger, DangerColor, DangerHoverColor, Color.Transparent),
+            (StyleClassRow, Color.Transparent, HoverColor, Color.Transparent)
         ];
 
-        foreach (var danger in new[] { false, true }) {
+        foreach (var kind in kinds) {
             foreach (var shape in shapes) {
-                foreach (var size in sizes) {
-                    var classes = new List<string> { ContainerButton.StyleClassButton };
-                    if (shape.Class != null)
-                        classes.Add(shape.Class);
-                    if (size.Class != null)
-                        classes.Add(size.Class);
-                    if (danger)
-                        classes.Add(StyleClassDanger);
+                var classes = new List<string> { ContainerButton.StyleClassButton };
+                if (kind.Class != null)
+                    classes.Add(kind.Class);
+                if (shape.Class != null)
+                    classes.Add(shape.Class);
 
-                    foreach (var state in states) {
-                        rules.Add(Element<ContainerButton>().Class(classes.ToArray()).Pseudo(state.Pseudo)
-                            .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxChamfer {
-                                BackgroundColor = danger ? state.Danger : state.Color,
-                                CutCorners = shape.Corners,
-                                ChamferSize = size.Chamfer,
-                                ContentMarginLeftOverride = 8,
-                                ContentMarginRightOverride = 8,
-                                ContentMarginTopOverride = 2,
-                                ContentMarginBottomOverride = 2
-                            }));
-                    }
+                AddState(ContainerButton.StylePseudoClassNormal, kind.Color, kind.Border);
+                AddState(ContainerButton.StylePseudoClassHover, kind.Hover, kind.Border);
+                AddState(ContainerButton.StylePseudoClassPressed, CheckedColor, Color.Transparent);
+                AddState(ContainerButton.StylePseudoClassDisabled, PaneColor, kind.Border);
+                continue;
+
+                void AddState(string pseudo, Color color, Color border) {
+                    rules.Add(Element<ContainerButton>().Class(classes.ToArray()).Pseudo(pseudo)
+                        .Prop(ContainerButton.StylePropertyStyleBox, new StyleBoxChamfer {
+                            BackgroundColor = color,
+                            BorderColor = border,
+                            BorderThickness = (border == Color.Transparent) ? 0 : 1,
+                            CutCorners = (kind.Class == StyleClassRow) ? StyleBoxChamfer.Corners.None : Cut(shape.Corners),
+                            ChamferSize = SmallChamfer,
+                            ContentMarginLeftOverride = 8,
+                            ContentMarginRightOverride = 8,
+                            ContentMarginTopOverride = 2,
+                            ContentMarginBottomOverride = 2
+                        }));
                 }
             }
         }

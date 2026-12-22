@@ -29,6 +29,8 @@ internal sealed partial class ControlButton(ControlDescriptor controlDescriptor,
     private Label _label = default!;
     /// <summary>The image and whether there was text when the button's children were last laid out</summary>
     private (string Image, bool HasText) _imageLayout = (string.Empty, false);
+    /// <summary>The image with the text, which the theme draws in the text's color. Null for an image on its own.</summary>
+    private TextureRect? _icon;
     private SkinSetting<bool>? _setting;
 
     protected override Control CreateUIElement() {
@@ -85,12 +87,6 @@ internal sealed partial class ControlButton(ControlDescriptor controlDescriptor,
         button.ToggleMode = isPushBox;
         button.Pressed = isPushBox && isChecked;
 
-        // The theme's text on the checked color, where the label is under an icon and can't be styled by its button's state
-        if (button.Pressed)
-            _label.AddStyleClass(NanotrasenStylesheet.StyleClassCheckedLabel);
-        else
-            _label.RemoveStyleClass(NanotrasenStylesheet.StyleClassCheckedLabel);
-
         if (DreamStylesheet.IsNanotrasen) {
             // The theme draws the button and its checked look, in the skin's color if it gave one
             button.StyleBoxOverride = (ButtonDescriptor.BackgroundColor.Value != Color.Transparent)
@@ -112,6 +108,31 @@ internal sealed partial class ControlButton(ControlDescriptor controlDescriptor,
         }
 
         UpdateImage(button);
+        UpdateTextStyle(button);
+    }
+
+    /// <summary>
+    /// The theme's text and icon colors on a filled or checked button. The label can be under an icon, where the
+    /// stylesheet can't tell which button it's on.
+    /// </summary>
+    private void UpdateTextStyle(Button button) {
+        var filled = button.HasStyleClass(NanotrasenStylesheet.StyleClassPrimary)
+                     || button.HasStyleClass(NanotrasenStylesheet.StyleClassDanger);
+
+        SetStyleClass(_label, NanotrasenStylesheet.StyleClassFilledLabel, filled && !button.Pressed);
+        SetStyleClass(_label, NanotrasenStylesheet.StyleClassCheckedLabel, button.Pressed);
+        if (_icon == null)
+            return;
+
+        SetStyleClass(_icon, NanotrasenStylesheet.StyleClassFilledLabel, filled && !button.Pressed);
+        SetStyleClass(_icon, NanotrasenStylesheet.StyleClassCheckedLabel, button.Pressed);
+    }
+
+    private static void SetStyleClass(Control control, string styleClass, bool has) {
+        if (has && !control.HasStyleClass(styleClass))
+            control.AddStyleClass(styleClass);
+        else if (!has)
+            control.RemoveStyleClass(styleClass);
     }
 
     private void UpdateImage(Button button) {
@@ -121,6 +142,7 @@ internal sealed partial class ControlButton(ControlDescriptor controlDescriptor,
             return;
 
         _imageLayout = layout;
+        _icon = null;
         button.RemoveAllChildren();
 
         // The label may be in the box of an earlier icon and text, laid out for it
@@ -149,6 +171,9 @@ internal sealed partial class ControlButton(ControlDescriptor controlDescriptor,
         );
 
         if (DreamStylesheet.IsNanotrasen && !string.IsNullOrEmpty(ButtonDescriptor.Text.Value)) {
+            _icon = image;
+            image.AddStyleClass(NanotrasenStylesheet.StyleClassButtonIcon);
+
             // The icon over its name, as Space Station 14's menu buttons have them, or beside it on a wide, low button
             var size = ButtonDescriptor.Size;
             var sideBySide = size.X >= size.Y * 3;
@@ -159,7 +184,7 @@ internal sealed partial class ControlButton(ControlDescriptor controlDescriptor,
             _label.HorizontalExpand = !sideBySide;
             button.AddChild(new BoxContainer {
                 Orientation = sideBySide ? BoxContainer.LayoutOrientation.Horizontal : BoxContainer.LayoutOrientation.Vertical,
-                SeparationOverride = sideBySide ? 8 : 4,
+                SeparationOverride = sideBySide ? 8 : 2,
                 HorizontalAlignment = sideBySide ? Control.HAlignment.Center : Control.HAlignment.Stretch,
                 VerticalAlignment = Control.VAlignment.Center,
                 Children = { image, _label }

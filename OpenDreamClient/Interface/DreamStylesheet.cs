@@ -17,14 +17,25 @@ public static class DreamStylesheet {
 
     private static readonly Color LightBackgroundColor = Color.FromHex("#F0F0F0");
 
-    /// <summary>Whether the skin picked the dark Nanotrasen theme instead of the default look</summary>
+    /// <summary>Whether the skin picked the Nanotrasen theme instead of the default look</summary>
     public static bool IsNanotrasen { get; private set; }
 
     /// <summary>The theme's colors and fonts a default window sets with its theme-* attributes</summary>
     public static ThemeSettings ThemeSettingsOf(WindowDescriptor window) {
-        return new ThemeSettings(window.ThemeButtonColor.Value, window.ThemeCheckedColor.Value,
-            window.ThemeBackgroundColor.Value, window.ThemeTextColor.Value, window.ThemeTitleColor.Value,
-            window.ThemeFont.Value, window.ThemeTitleFont.Value);
+        return new ThemeSettings {
+            Button = window.ThemeButtonColor.Value,
+            Checked = window.ThemeCheckedColor.Value,
+            Background = window.ThemeBackgroundColor.Value,
+            Panel = window.ThemePanelColor.Value,
+            Border = window.ThemeBorderColor.Value,
+            Text = window.ThemeTextColor.Value,
+            Link = window.ThemeLinkColor.Value,
+            Title = window.ThemeTitleColor.Value,
+            Heading = window.ThemeHeadingColor.Value,
+            Font = window.ThemeFont.Value,
+            TitleFont = window.ThemeTitleFont.Value,
+            SquareCorners = window.ThemeCorners.Value.Trim().Equals("square", StringComparison.OrdinalIgnoreCase)
+        };
     }
 
     /// <summary>The background of panes and controls the skin gives no color</summary>
