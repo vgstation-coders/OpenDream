@@ -92,6 +92,10 @@ public static class NanotrasenStylesheet {
     public static Color ButtonTextColor { get; private set; } = DefaultTextColor;
     public static Color CheckedTextColor { get; private set; } = DefaultTextColor;
 
+    /// <summary>Text that matters less, such as a count, on buttons and on checked buttons</summary>
+    public static Color ButtonSubtextColor { get; private set; } = DefaultSubtextColor;
+    public static Color CheckedSubtextColor { get; private set; } = DefaultSubtextColor;
+
     public static readonly Color DangerColor = Color.FromHex("#9a181c");
     public static readonly Color DangerHoverColor = Color.FromHex("#b62124");
     public static readonly Color OutlineColor = Color.FromHex("#494949");
@@ -120,6 +124,15 @@ public static class NanotrasenStylesheet {
 
     /// <summary>A label in a heading that says how many things are under it</summary>
     public const string StyleClassHeadingCount = "NanotrasenHeadingCount";
+
+    /// <summary>
+    /// Text on a button that holds more than a label, such as an entry of the verb menu, whose text the rules for a
+    /// button's own label don't reach. With <see cref="StyleClassCheckedLabel"/> while the button is checked.
+    /// </summary>
+    public const string StyleClassButtonText = "NanotrasenButtonText";
+
+    /// <summary>A count on such a button, with <see cref="StyleClassCheckedLabel"/> while the button is checked</summary>
+    public const string StyleClassButtonCount = "NanotrasenButtonCount";
 
     /// <summary>A stat line's name, next to its value</summary>
     public const string StyleClassStatName = "DMFStatName";
@@ -180,6 +193,8 @@ public static class NanotrasenStylesheet {
 
         ButtonTextColor = TextOn(ButtonColor);
         CheckedTextColor = TextOn(ButtonPressedColor);
+        ButtonSubtextColor = Mix(ButtonTextColor, ButtonColor, 0.3f);
+        CheckedSubtextColor = Mix(CheckedTextColor, ButtonPressedColor, 0.3f);
         return true;
     }
 
@@ -409,6 +424,15 @@ public static class NanotrasenStylesheet {
             Element<Label>().Class(StyleClassHeadingCount)
                 .Prop(Label.StylePropertyFont, font9)
                 .Prop(Label.StylePropertyFontColor, SubtextColor),
+            Element<Label>().Class(StyleClassButtonText)
+                .Prop(Label.StylePropertyFontColor, ButtonTextColor),
+            Element<Label>().Class(StyleClassButtonText).Class(StyleClassCheckedLabel)
+                .Prop(Label.StylePropertyFontColor, CheckedTextColor),
+            Element<Label>().Class(StyleClassButtonCount)
+                .Prop(Label.StylePropertyFont, font9)
+                .Prop(Label.StylePropertyFontColor, ButtonSubtextColor),
+            Element<Label>().Class(StyleClassButtonCount).Class(StyleClassCheckedLabel)
+                .Prop(Label.StylePropertyFontColor, CheckedSubtextColor),
             Element<Label>().Class(ConnectionStatus.StyleClassConnectionText)
                 .Prop(Label.StylePropertyFont, font9)
                 .Prop(Label.StylePropertyFontColor, SubtextColor),

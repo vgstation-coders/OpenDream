@@ -104,6 +104,12 @@ internal sealed class StatPanel : InfoPanel {
             UpdateLabels();
         }
 
+        /// <summary>Writes its text again in the theme's colors, which the text holds from when it was written</summary>
+        public void ApplyTheme(Color textColor) {
+            _textColor = textColor;
+            UpdateLabels();
+        }
+
         public void SetLabels(string name, string value, string? atomRef, uint appearanceId) {
             // TODO: Tabs should align with each other.
             //       Probably should be done by RT, but it just ignores them currently.
@@ -177,6 +183,14 @@ internal sealed class StatPanel : InfoPanel {
         var textColor = DreamStylesheet.SkinTextColor(descriptor.TextColor.Value) ?? DreamStylesheet.DefaultTextColor;
         foreach (var entry in _entries) {
             entry.SetTextColor(textColor);
+        }
+    }
+
+    /// <summary>Follows a change of the theme's colors, such as the text color the lines were written in</summary>
+    public void ApplyTheme() {
+        var textColor = DreamStylesheet.SkinTextColor(_owner.InfoDescriptor.TextColor.Value) ?? DreamStylesheet.DefaultTextColor;
+        foreach (var entry in _entries) {
+            entry.ApplyTheme(textColor);
         }
     }
 
@@ -533,6 +547,24 @@ internal sealed class InfoVerbMenu : BoxContainer {
                 continue;
 
             var name = panel.PanelName;
+            var nameLabel = new Label {
+                Text = name,
+                HorizontalExpand = true,
+                VAlign = Label.VAlignMode.Center,
+                StyleClasses = { NanotrasenStylesheet.StyleClassButtonText }
+            };
+            var countLabel = new Label {
+                Text = VerbCountText(panel.VerbCount),
+                VAlign = Label.VAlignMode.Center,
+                StyleClasses = { NanotrasenStylesheet.StyleClassButtonCount }
+            };
+
+            // The menu closes when one is picked, so the checked one stays checked while it's open
+            if (panel == _shown) {
+                nameLabel.AddStyleClass(NanotrasenStylesheet.StyleClassCheckedLabel);
+                countLabel.AddStyleClass(NanotrasenStylesheet.StyleClassCheckedLabel);
+            }
+
             var entry = new ContainerButton {
                 ToggleMode = true,
                 Pressed = panel == _shown,
@@ -541,18 +573,7 @@ internal sealed class InfoVerbMenu : BoxContainer {
                 Children = {
                     new BoxContainer {
                         Orientation = LayoutOrientation.Horizontal,
-                        Children = {
-                            new Label {
-                                Text = name,
-                                HorizontalExpand = true,
-                                VAlign = Label.VAlignMode.Center
-                            },
-                            new Label {
-                                Text = VerbCountText(panel.VerbCount),
-                                VAlign = Label.VAlignMode.Center,
-                                StyleClasses = { NanotrasenStylesheet.StyleClassHeadingCount }
-                            }
-                        }
+                        Children = { nameLabel, countLabel }
                     }
                 }
             };
@@ -682,6 +703,9 @@ public sealed partial class ControlInfo : InterfaceControl {
     public override void ApplyTheme() {
         _tabTheme = null; // Its stylesheet is made again from the theme's
         UpdateTabTheme();
+
+        foreach (var panel in _statPanels.Values)
+            panel.ApplyTheme();
     }
 
     /// <summary>
