@@ -63,7 +63,7 @@ public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) :
                     _bufferedWhitespace.Push(token);
                     break;
                 case TokenType.EndOfFile:
-                    _lexerStack.Pop();
+                    _lexerStack.Pop().Dispose();
                     yield return new Token(TokenType.Newline, "\n", token.Location, null);
                     break;
                 case TokenType.Newline:
@@ -194,7 +194,7 @@ public sealed class DMPreprocessor(DMCompiler compiler, bool enableDirectives) :
     }
 
     public void DefineMacro(string key, string value) {
-        var lexer = new DMPreprocessorLexer(compiler, null, "<command line>", value);
+        using var lexer = new DMPreprocessorLexer(compiler, null, "<command line>", value);
         var list = new List<Token>();
 
         while (lexer.NextToken() is { Type: not TokenType.EndOfFile } token) {

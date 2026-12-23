@@ -9,7 +9,7 @@ namespace DMCompiler.Compiler.DMPreprocessor;
 /// This class acts as the first layer of digestion for the compiler, <br/>
 /// taking in raw text and outputting vague tokens descriptive enough for the preprocessor to run on them.
 /// </summary>
-internal sealed class DMPreprocessorLexer {
+internal sealed class DMPreprocessorLexer : IDisposable {
     private static readonly StringBuilder TokenTextBuilder = new();
 
     public readonly string? IncludeDirectory;
@@ -40,6 +40,13 @@ internal sealed class DMPreprocessorLexer {
         _source = new StreamReader(Path.Combine(includeDirectory ?? string.Empty, file), Encoding.UTF8);
         _isDMStandard = isDMStandard;
         Advance();
+    }
+
+    /// <summary>
+    /// Closes the source file. Until then, Windows doesn't let anything change or delete it.
+    /// </summary>
+    public void Dispose() {
+        _source.Dispose();
     }
 
     public Token NextToken(bool ignoreWhitespace = false) {
