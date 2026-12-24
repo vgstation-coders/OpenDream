@@ -32,8 +32,25 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
     /// </summary>
     private Vector2i? _sizeWhenShown;
 
-    /// <summary>The size of the window when it was last closed</summary>
-    private Vector2i? _sizeBeforeClosing;
+    /// <summary>
+    /// The size to open the window at, without its status bar: the skin's, what it was given while it had no OS window,
+    /// or what it had when it was last closed
+    /// </summary>
+    private Vector2i _sizeToOpenAt;
+
+    private Vector2i OpeningSize {
+        get {
+            // A window cloned from nothing has no size. It can't be infinite: that makes the size of anything anchored in
+            // the window NaN, and CEF takes the whole client down when a browser's is.
+            var size = _sizeToOpenAt;
+            if (size.X == 0)
+                size.X = DefaultSize.X;
+            if (size.Y == 0)
+                size.Y = DefaultSize.Y;
+
+            return size with { Y = size.Y + (_statusBar.Visible ? StatusBarHeight : 0) };
+        }
+    }
 
     public readonly List<InterfaceControl> ChildControls = new();
 
@@ -214,11 +231,7 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
             UIElement.Orphan();
         window.Children.Add(UIElement);
 
-        // A window cloned from nothing has no size. It can't be infinite: that makes the size of anything anchored in
-        // the window NaN, and CEF takes the whole client down when a browser's is.
-        var size = _sizeBeforeClosing ?? ControlDescriptor.Size.Vector;
-        window.SetWidth = size.X == 0 ? DefaultSize.X : size.X;
-        window.SetHeight = (size.Y == 0 ? DefaultSize.Y : size.Y) + (_statusBar.Visible ? StatusBarHeight : 0);
+        window.SetSize = OpeningSize;
 
         window.Closing += _ => {
             // A window can have a command set to be run when the player closes it
@@ -228,7 +241,8 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
 
             // Showing it again makes it anew. It's hidden until then, and comes back at the size it had.
             WindowDescriptor.IsVisible = new DMFPropertyBool(false);
-            _sizeBeforeClosing = new Vector2i((int)window.SetWidth, (int)window.SetHeight - (_statusBar.Visible ? StatusBarHeight : 0));
+            WindowDescriptor.Focus = new DMFPropertyBool(false);
+            _sizeToOpenAt = new Vector2i((int)window.SetWidth, (int)window.SetHeight - (_statusBar.Visible ? StatusBarHeight : 0));
             _sizeWhenShown = null;
             _myWindow = (null, _myWindow.clydeWindow);
         };
@@ -242,6 +256,31 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
         window.ClydeWindow!.Resized += _ => _requestedSize = null;
         UpdateWindowAttributes(_myWindow);
         return window;
+    }
+
+    /// <summary>
+    /// Not the default window, which gets the client's main one, nor one that a CHILD shows, which would lose its contents
+    /// </summary>
+    private bool CanGetOSWindow => !WindowDescriptor.IsDefault.Value && UIElement.Parent is (null or OSWindow);
+
+    /// <summary>
+    /// Makes the OS window of the window this is, or is a pane in, if it's hidden and has yet to be laid out at its size.
+    /// For what depends on that: where its controls are, and the pages in it, which can measure themselves.
+    /// </summary>
+    public void PrepareLayout() {
+        for (Control? control = UIElement; control != null; control = control.Parent) {
+            if (control is WindowContents contents)
+                contents.OwnerWindow.PrepareOwnLayout();
+        }
+    }
+
+    private void PrepareOwnLayout() {
+        if (_myWindow is not (null, null) || WindowDescriptor.IsPane.Value || !CanGetOSWindow)
+            return;
+
+        // A window that was closed is still laid out as it was
+        if (!UIElement.Size.EqualsApprox(OpeningSize, 1))
+            CreateWindow();
     }
 
     /// <param name="osWindow">The window to resize</param>
@@ -490,6 +529,8 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
     /// </summary>
     /// <param name="control">The control triggering the anchor update</param>
     public void UpdateAnchorPosition(InterfaceControl control) {
+        PrepareLayout();
+
         // The window may have been given a size that it hasn't been laid out at yet
         if (_myWindow.osWindow is { } osWindow && osWindow.Size != osWindow.SetSize) {
             osWindow.Measure(osWindow.SetSize);
@@ -516,10 +557,12 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
         // TODO: this would probably be cleaner if an OSWindow for MainWindow was available.
         var (osWindow, clydeWindow) = windowRoot;
 
-        //if our window is null or closed, we need to create a new one. Otherwise we need to update the existing one.
-        if(osWindow == null && clydeWindow == null) {
-            CreateWindow();
-            return; //we return because CreateWindow() calls UpdateWindowAttributes() again.
+        if (osWindow == null && clydeWindow == null) {
+            // The engine updates, draws and waits for every OS window each frame, even a hidden one, so a window only gets
+            // one once it's shown (see also PrepareLayout). The default window gets the client's main window.
+            if (WindowDescriptor.IsVisible.Value && CanGetOSWindow)
+                CreateWindow(); // Calls this again
+            return;
         }
 
         if (osWindow != null) osWindow.Title = Title;
@@ -722,6 +765,8 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
                     size.X = (int)(size.X * uiScale); // TODO: RT should probably do this itself
                     size.Y = (int)((size.Y + (_statusBar.Visible ? StatusBarHeight : 0)) * uiScale);
                     ResizeWindow(_myWindow.osWindow, clydeWindow, size.Vector);
+                } else if (_myWindow.clydeWindow == null) {
+                    _sizeToOpenAt = new DMFPropertySize(value).Vector;
                 }
 
                 return;

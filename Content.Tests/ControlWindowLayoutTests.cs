@@ -167,7 +167,88 @@ public sealed class ControlWindowLayoutTests : ContentUnitTest {
     }
 
     /// <summary>
-    /// The default window is made as its own window, then moved to the client's main window. It has to stay visible.
+    /// The engine spends time on every OS window each frame, hidden or not. The windows a skin declares hidden, like
+    /// vgstation13's telecomms editor, get theirs when they're first shown, at the size they were given meanwhile.
+    /// </summary>
+    [Test]
+    public void HiddenWindowGetsItsOSWindowOnceShown() {
+        var window = new ControlWindow(new WindowDescriptor("hidden") {
+            IsVisible = new DMFPropertyBool(false),
+            Size = new DMFPropertySize(500, 400)
+        });
+        Assert.That(window.GetClydeWindow(), Is.Null);
+
+        window.SetProperty("title", "Still hidden", manualWinset: true);
+        window.SetProperty("size", "700x500", manualWinset: true);
+        Assert.That(window.GetClydeWindow(), Is.Null);
+
+        window.SetProperty("is-visible", "true", manualWinset: true);
+        Assert.That(window.GetClydeWindow(), Is.Not.Null);
+        Assert.That(window.CreateWindow().SetSize, Is.EqualTo(new Vector2(700, 500 + 19))); // The status bar goes below
+
+        // Nor does it get another one while it's closed
+        window.CloseChildWindow();
+        window.SetProperty("title", "Closed", manualWinset: true);
+        Assert.That(window.GetClydeWindow(), Is.Null);
+    }
+
+    /// <summary>
+    /// A control placed in a hidden window is placed in the window as it will be, so that has to be laid out by then
+    /// </summary>
+    [Test]
+    public void HiddenWindowIsLaidOutForWhatNeedsIt() {
+        var serializationManager = IoCManager.Resolve<ISerializationManager>();
+        var window = new ControlWindow(new WindowDescriptor("hidden") {
+            IsVisible = new DMFPropertyBool(false),
+            StatusBar = new DMFPropertyBool(false),
+            Size = new DMFPropertySize(500, 400)
+        });
+        window.AddChild(window.WindowDescriptor.CreateChildDescriptor(serializationManager, new Dictionary<string, string> {
+            ["id"] = "label",
+            ["type"] = "label",
+            ["pos"] = "0,0",
+            ["size"] = "100x100",
+            ["anchor1"] = "0,0",
+            ["anchor2"] = "100,100"
+        })!);
+
+        window.ChildControls.Single().SetProperty("size", "500x400", manualWinset: true);
+
+        Assert.That(window.ChildControls.Single().AnchorPosition, Is.EqualTo(new Vector2i(500, 400)));
+        Assert.That(window.GetClydeWindow()?.IsVisible, Is.False);
+    }
+
+    /// <summary>
+    /// A window in a CHILD that the skin didn't make a pane stays there
+    /// </summary>
+    [Test]
+    public void WindowInAChildKeepsItsContentsThere() {
+        var window = new ControlWindow(new WindowDescriptor("embedded") { IsVisible = new DMFPropertyBool(false) });
+        var child = new Control();
+        child.AddChild(window.UIElement);
+
+        window.PrepareLayout();
+        window.SetProperty("is-visible", "true", manualWinset: true);
+
+        Assert.That(window.GetClydeWindow(), Is.Null);
+        Assert.That(window.UIElement.Parent, Is.SameAs(child));
+    }
+
+    /// <summary>
+    /// The default window is shown in the client's main window, so it needs none of its own
+    /// </summary>
+    [Test]
+    public void DefaultWindowGetsNoOSWindowOfItsOwn() {
+        var window = new ControlWindow(new WindowDescriptor("main") { IsDefault = new DMFPropertyBool(true) });
+        Assert.That(window.GetClydeWindow(), Is.Null);
+
+        var mainWindow = IoCManager.Resolve<IClyde>().MainWindow;
+        window.RegisterOnClydeWindow(mainWindow);
+        Assert.That(window.GetClydeWindow(), Is.SameAs(mainWindow));
+    }
+
+    /// <summary>
+    /// A window that already has an OS window can still be moved to the client's main one. It has to stay visible.
     /// </summary>
     [TestCase(true)]
     [TestCase(false)]

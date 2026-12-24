@@ -34,7 +34,6 @@ using Robust.Shared.Utility;
 using SixLabors.ImageSharp;
 using System.Linq;
 using System.Web;
-using Robust.Shared.Map;
 
 namespace OpenDreamClient.Interface;
 
@@ -78,7 +77,6 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public Dictionary<string, ControlWindow> Windows { get; } = new();
     public Dictionary<string, InterfaceMenu> Menus { get; } = new();
     public Dictionary<string, InterfaceMacroSet> MacroSets { get; } = new();
-    private Dictionary<WindowId, ControlWindow> ClydeWindowIdToControl { get; } = new();
     public CursorHolder Cursors { get; private set; } = default!;
 
     public ViewRange View {
@@ -431,6 +429,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private void RxWinGet(MsgWinGet message) {
+        // The size and pos of what's in a window come from laying it out, which one that was never shown has yet to be
+        if (message.QueryValue.Split(';', StringSplitOptions.TrimEntries)
+            .Any(query => query.Split(' ')[0] is "size" or "pos" or "inner-size" or "outer-size")) {
+            foreach (var id in ExpandElementIds(message.ControlId)) {
+                if (FindElementWithId(id) is InterfaceControl control)
+                    (control as ControlWindow ?? control.Window)?.PrepareLayout();
+            }
+        }
+
         // Run this later to ensure any pending UI measurements have occured
         _timerManager.AddTimer(new Timer(100, false, () => {
             MsgPromptResponse response = new() {
@@ -1438,7 +1445,6 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         Windows.Clear();
         Menus.Clear();
         MacroSets.Clear();
-        ClydeWindowIdToControl.Clear(); // The next interface adds its own windows, the main one again
 
         _inputManager.ResetAllBindings();
         SetupBaseDreamBinds();
@@ -1496,14 +1502,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         LayoutContainer.SetAnchorBottom(DefaultWindow.UIElement, 1);
 
         _uiManager.StateRoot.AddChild(DefaultWindow.UIElement);
-
-        if (DefaultWindow.GetClydeWindow() is { } clydeWindow) {
-            ClydeWindowIdToControl.Add(clydeWindow.Id, DefaultWindow);
-        }
     }
 
     private void OnWindowFocused(WindowFocusedEventArgs args) {
-        if (ClydeWindowIdToControl.TryGetValue(args.Window.Id, out var controlWindow)) {
+        if (Windows.Values.FirstOrDefault(window => window.GetClydeWindow() == args.Window) is { } controlWindow) {
             _sawmill.Verbose($"window id {controlWindow.Id} was {(args.Focused ? "focused" : "defocused")}");
             WindowDescriptor descriptor = (WindowDescriptor)controlWindow.ElementDescriptor;
             descriptor.Focus = new DMFPropertyBool(args.Focused);
@@ -1533,10 +1535,6 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 Windows.Add(windowDescriptor.Id.Value, window);
                 if (window.IsDefault) {
                     DefaultWindow = window;
-                }
-
-                if (window.GetClydeWindow() is { } clydeWindow) {
-                    ClydeWindowIdToControl.Add(clydeWindow.Id, window);
                 }
 
                 break;
