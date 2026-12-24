@@ -27,10 +27,7 @@ public sealed class WinsetParamsTests : ContentUnitTest {
     /// <returns>What winset(usr, null, "label.text=[value]") sets</returns>
     private static string ReadGlobalValue(string value) {
         var serializationManager = IoCManager.Resolve<ISerializationManager>();
-        var winset = DMFParser.GlobalWinSet("label.text", Parse($"label.text={value}")["label.text"], serializationManager);
-
-        Assert.That(winset?.TrueStatements, Is.Null);
-        return winset!.Value;
+        return DMFParser.GlobalWinSet("label.text", Parse($"label.text={value}")["label.text"], serializationManager)!.Value;
     }
 
     [Test]
@@ -158,12 +155,74 @@ public sealed class WinsetParamsTests : ContentUnitTest {
         }));
     }
 
-    [TestCase("toggle.is-checked=true ? a.text=b a.size=1x1 : a.text=c", "toggle.is-checked")]
-    [TestCase("window.macro!=macro ? window.macro=macro input.focus=true : window.macro=hotkeymode", "window.macro!")]
-    public void ConditionalsStayWhole(string winset, string key) {
-        Assert.That(Parse(winset), Is.EqualTo(new Dictionary<string, string> {
-            [key] = winset.Substring(key.Length + 1)
-        }));
+    /// <summary>
+    /// What BYOND 516.1689 sets with .winset "[winset]", when its first condition is true and when it's false. The others are false.
+    /// </summary>
+    [TestCase("a.a=b?a.b=c:a.d=e", "a.b=c", "a.d=e")]
+    [TestCase("a.a=b ? a.b=c a.d=\"e f\" : a.g=h a.i=j", "a.b=c, a.d=e f", "a.g=h, a.i=j")]
+    [TestCase("a.a!=b ? a.b=\"c d\" a.e=f : a.g=\"h i\" a.j=k", "a.b=c d, a.e=f", "a.g=h i, a.j=k")]
+    [TestCase("a.a=\"b\"?a.b='c+d':a.d=\"\"", "a.b=c+d", "a.d=")] // Quotes in the condition too
+    [TestCase("a.a=b?a.b=c+d a.e=%22f+g%22:a.h=i%3Bj%3Fk%3Al", "a.b=c d, a.e=\"f g\"", "a.h=i;j?k:l")]
+    [TestCase("a.a=b?command=\"say \\\"a b\\\"\" a.c=d:command=me+e", "command=say \"a b\", a.c=d", "command=me e")]
+    [TestCase("a.a=b?a.b=c", "a.b=c", "")]
+    [TestCase("a.b=c a.a=b?a.d=e;a.f=g", "a.b=c, a.d=e, a.f=g", "a.b=c, a.f=g")] // A ';' ends a condition
+    [TestCase("a.a=b?a.b=c;a.d=e:a.f=g", "a.b=c, a.d=e, a.f=g", "a.d=e, a.f=g")]
+    [TestCase("a.a=b?a.b=c:a.d=e:a.f=g:a.h=i", "a.b=c, a.f=g, a.h=i", "a.d=e, a.f=g, a.h=i")]
+    [TestCase("a.a=b?a.b=c a.z=y?a.d=e:a.f=g:a.h=i", "a.b=c, a.f=g, a.h=i", "a.d=e, a.f=g, a.h=i")]
+    [TestCase("a.a=b?a.b=c:a.d=e a.z=y?a.f=g:a.h=i", "a.b=c, a.f=g, a.h=i", "a.d=e, a.h=i")]
+    [TestCase("a.a=b?a.b=\"c d\"a.e=f:a.g=\"h\"a.i=j a.k=l", "a.b=c d, a.g=h", "a.g=h")] // Text straight after quotes is skipped, and that ends the condition
+    [TestCase("a.a=b?a.b=c x:a.d=e", "a.b=c, x=, a.d=e", "a.d=e")] // Without a value before it, a ':' is as good as a ';'
+    [TestCase("a.a=b?a.b=:a.c=d=e:a.f=g", "a.b=, a.c=d, a.f=g", "a.c=d, a.f=g")]
+    // The OOC button of vgstation13's skin
+    [TestCase("ooc.is-checked=true?input.command=\"!ooc \\\"\" macro.is-checked=false:input.command=\"\"ooc.is-checked=true?me.is-checked=false\"\"ooc.is-checked=true?say.is-checked=false",
+        "input.command=!ooc \", macro.is-checked=false, me.is-checked=false\"\"ooc.is-checked, say.is-checked=false",
+        "input.command=, me.is-checked=false\"\"ooc.is-checked, say.is-checked=false")]
+    public void Conditions(string winset, string ifTrue, string ifFalse) {
+        Assert.That(Follow(true), Is.EqualTo(ifTrue));
+        Assert.That(Follow(false), Is.EqualTo(ifFalse));
+
+        string Follow(bool isTrue) {
+            var parameters = ParamsHelpers.EnumerateWinsetParams(winset);
+            var first = parameters.First(parameter => parameter.IsCondition);
+
+            return string.Join(", ", ParamsHelpers.FollowWinsetConditions(parameters, condition => isTrue && condition == first)
+                .Select(parameter => $"{parameter.Key}={DMFParser.ElementWinSetValue(parameter.Value)}"));
+        }
+    }
+
+    /// <summary>
+    /// BYOND 516.1689 sets a.b with these, instead of asking whether it's true. The first is for winset(), where BYOND has
+    /// no conditions. A .winset that's only "a.b=c?" does nothing there.
+    /// </summary>
+    [TestCase("a.b=Really?", "a.b=Really")]
+    [TestCase("a.b=c?;a.d=e", "a.b=c, a.d=e")]
+    [TestCase("a.b= ? a.d=e : a.f=g", "a.b=, a.d=e, a.f=g")]
+    public void NotACondition(string winset, string expected) {
+        var set = ParamsHelpers.FollowWinsetConditions(ParamsHelpers.EnumerateWinsetParams(winset), _ => throw new AssertionException("Not a condition"))
+            .Select(parameter => $"{parameter.Key}={DMFParser.ElementWinSetValue(parameter.Value)}");
+
+        Assert.That(string.Join(", ", set), Is.EqualTo(expected));
+    }
+
+    [TestCase("a.b=c?a.d=e", false)]
+    [TestCase("a.b==c?a.d=e", false)]
+    [TestCase("a.b!=c?a.d=e", true)]
+    [TestCase("a.b ! = c ? a.d=e", true)]
+    public void ConditionOperators(string winset, bool isNot) {
+        var condition = ParamsHelpers.EnumerateWinsetParams(winset)[0];
+
+        Assert.That(condition, Is.EqualTo(new WinsetParam("a.b", "c") { IsNot = isNot, Separator = '?' }));
+    }
+
+    [Test]
+    public void ConditionSeesWhatCameBefore() {
+        var applied = new List<string>();
+        var parameters = ParamsHelpers.EnumerateWinsetParams("a.b=c a.b=c?a.d=e");
+
+        foreach (var parameter in ParamsHelpers.FollowWinsetConditions(parameters, condition => applied.Contains(condition.Key)))
+            applied.Add(parameter.Key);
+
+        Assert.That(applied, Is.EqualTo(new[] { "a.b", "a.d" }));
     }
 
     [TestCase("command=say+a;label.text=b;command=say+c;label.text=d")]

@@ -7,57 +7,146 @@ using OpenDreamShared.Interface.DMF;
 
 namespace OpenDreamShared.Dream;
 
+/// <summary>
+/// A parameter of a winset(). Its value is for the DMF parser to read.
+/// </summary>
+public readonly record struct WinsetParam(string Key, string Value) {
+    /// <summary>
+    /// Whether it's written "key!=value", which as a condition is true if the value is another one
+    /// </summary>
+    public bool IsNot { get; init; }
+
+    /// <summary>
+    /// What's between this parameter and the next one: '?' if this is a condition, ':' before what applies if one is
+    /// false, ' ' if nothing separates them, and otherwise ';'
+    /// </summary>
+    public char Separator { get; init; }
+
+    /// <summary>
+    /// Whether this is the "a=b" of "a=b ? c=d : e=f"
+    /// </summary>
+    public bool IsCondition => Separator == '?';
+}
+
 public static class ParamsHelpers {
     /// <summary>
     /// Enumerates every parameter of a winset() string. These are list2params() strings, except that a value in
-    /// double quotes may contain ';', '&amp;' and '=', and is kept exactly as written (quotes included).
+    /// quotes may contain a space or any separator, and is kept exactly as written (quotes included).
     /// Like BYOND, spaces around a key or value are ignored, so "background-color = #fff" works. A space or a line
     /// break after a value ends it, and another parameter can follow without a ';', as in "mainwindow.macro=macro input.focus=true".
     /// The values are for the DMF parser to read, so one that has been decoded is in quotes.
     /// A repeated parameter is given every time: a winset may run several commands.
+    /// <see cref="FollowWinsetConditions"/> gives the ones that apply when some are conditions.
     /// </summary>
-    public static List<KeyValuePair<string, string>> EnumerateWinsetParams(string winsetParams) {
-        var result = new List<KeyValuePair<string, string>>();
+    public static List<WinsetParam> EnumerateWinsetParams(string winsetParams) {
+        const string separators = ";&?:";
+        var result = new List<WinsetParam>();
+        var index = 0;
 
-        foreach (var rawSegment in SplitOutsideQuotes(winsetParams, ';', '&')) {
-            // Trimmed before decoding, so an encoded space (%20) is kept
-            var remaining = rawSegment.Trim();
-            if (remaining.Length == 0)
-                continue;
+        Skip(";&");
+        while (index < winsetParams.Length) {
+            var keyStart = index;
+            if (winsetParams[index] == ':') // As in ":map.icon-size=32"
+                index++;
 
-            if (IndexOfOutsideQuotes(remaining, '=') == -1) { // "a;b" sets a and b to ""
-                Add(remaining, string.Empty);
-                continue;
+            ReadWord("!=" + separators);
+            var key = HttpUtility.UrlDecode(winsetParams.Substring(keyStart, index - keyStart));
+            var isNot = Skip("!=").Contains('!');
+            var value = ReadWord("=" + separators); // Nothing in "a;b", which sets a and b to ""
+            var hasValue = value.Length > 0;
+
+            // What was decoded is put in quotes, because the DMF parser would take a space or a quote in it for syntax:
+            // "command=say+%22hi%22" only ran "say"
+            if (!value.StartsWith('"') && !value.StartsWith('\'') && HttpUtility.UrlDecode(value) is var decoded && decoded != value)
+                value = new DMFPropertyString(decoded).AsArg();
+
+            Skip("");
+            if (index < winsetParams.Length && winsetParams[index] == '=') { // The rest of "a=b=c" means nothing
+                SkipUntil(separators);
+                hasValue = false;
             }
 
-            // What's left without a '=', such as the second word of an unquoted value, means nothing
-            while (IndexOfOutsideQuotes(remaining, '=') is var equalsPos and not -1) {
-                var valueStart = remaining.Substring(equalsPos + 1).TrimStart();
+            // A '?' or ':' only makes a condition with a value before it and something after it. "a=Really?" sets a.
+            var separator = index < winsetParams.Length && winsetParams[index] is '?' or ':' ? winsetParams[index++] : ' ';
+            if (Skip(";&").Length > 0 || (separator != ' ' && (!hasValue || index == winsetParams.Length)))
+                separator = ';';
 
-                int valueLength;
-                if (IndexOfOutsideQuotes(valueStart, '?') != -1) // A conditional, "a=b ? c=d e=f", is read whole by the DMF parser
-                    valueLength = -1;
-                else if (valueStart.StartsWith('\'') && valueStart.IndexOf('\'', 1) is var closingQuote and not -1) // A file name
-                    valueLength = closingQuote + 1;
-                else
-                    valueLength = IndexOfOutsideQuotes(valueStart, ' ', '\t', '\r', '\n');
-
-                if (valueLength == -1)
-                    valueLength = valueStart.Length;
-
-                Add(remaining.Substring(0, equalsPos).TrimEnd(), valueStart.Substring(0, valueLength));
-                remaining = valueStart.Substring(valueLength).TrimStart();
-            }
+            if (key.Length > 0)
+                result.Add(new(key, value) { IsNot = isNot, Separator = separator });
         }
 
         return result;
 
-        void Add(string rawKey, string rawValue) {
-            var key = DecodeOutsideQuotes(rawKey);
-            // A conditional isn't one value, so it can't be put in quotes
-            var value = IndexOfOutsideQuotes(rawValue, '?') == -1 ? DecodeValue(rawValue) : DecodeOutsideQuotes(rawValue);
+        // Skips spaces and the given characters, and returns the characters
+        string Skip(string characters) {
+            var skipped = string.Empty;
 
-            result.Add(new(key, value));
+            for (; index < winsetParams.Length; index++) {
+                if (characters.Contains(winsetParams[index]))
+                    skipped += winsetParams.Substring(index, 1); // Adding the char makes a span the client's sandbox doesn't allow
+                else if (!char.IsWhiteSpace(winsetParams[index]))
+                    break;
+            }
+
+            return skipped;
+        }
+
+        void SkipUntil(string ends) {
+            while (index < winsetParams.Length && !ends.Contains(winsetParams[index]))
+                index++;
+        }
+
+        // Reads text up to a space or one of the characters. If it starts with quotes, that's what is in them.
+        string ReadWord(string ends) {
+            var start = index;
+            var quote = index < winsetParams.Length ? winsetParams[index] : '\0';
+            if (quote is not ('"' or '\'')) {
+                SkipUntil(ends + " \t\r\n");
+                return winsetParams.Substring(start, index - start);
+            }
+
+            for (index++; index < winsetParams.Length && winsetParams[index] != quote; index++) {
+                if (winsetParams[index] == '\\')
+                    index++; // Skip the escaped character
+            }
+
+            // Quotes left open run to the end of the text
+            index = Math.Min(index + 1, winsetParams.Length);
+            var quoted = winsetParams.Substring(start, index - start);
+            SkipUntil(ends + " \t\r\n");
+            return quoted;
+        }
+    }
+
+    /// <summary>
+    /// Gives the parameters of a winset that apply, for a condition such as "a=b ? c=d e=f : g=h", as BYOND reads them:
+    /// a ';' ends a condition, a condition in the part that applies is read as usual, and in the part that doesn't,
+    /// the next one's '?' ends that part, whatever the condition is.
+    /// </summary>
+    /// <param name="parameters">The parameters, from <see cref="EnumerateWinsetParams"/></param>
+    /// <param name="isTrue">Whether a condition is true. It's asked for after what comes before the condition was given.</param>
+    public static IEnumerable<WinsetParam> FollowWinsetConditions(IEnumerable<WinsetParam> parameters, Func<WinsetParam, bool> isTrue) {
+        var inCondition = false; // Whether a ':' starts what applies if the condition is false
+        var skipping = false;
+
+        foreach (var parameter in parameters) {
+            if (!skipping && !parameter.IsCondition)
+                yield return parameter;
+
+            switch (parameter.Separator) {
+                case '?':
+                    inCondition = !skipping;
+                    skipping = inCondition && !isTrue(parameter);
+                    break;
+                case ':':
+                    skipping = inCondition && !skipping;
+                    inCondition = false;
+                    break;
+                case ';':
+                    inCondition = false;
+                    skipping = false;
+                    break;
+            }
         }
     }
 
@@ -87,99 +176,6 @@ public static class ParamsHelpers {
         }
 
         return result.ToString();
-    }
-
-    private static IEnumerable<string> SplitOutsideQuotes(string text, params char[] separators) {
-        var start = 0;
-        var inQuotes = false;
-
-        for (var i = 0; i < text.Length; i++) {
-            var c = text[i];
-
-            if (inQuotes && c == '\\') {
-                i++; // Skip the escaped character
-            } else if (c == '"') {
-                inQuotes = !inQuotes;
-            } else if (!inQuotes && Array.IndexOf(separators, c) != -1) {
-                yield return text.Substring(start, i - start);
-                start = i + 1;
-            }
-        }
-
-        yield return text.Substring(start);
-    }
-
-    private static int IndexOfOutsideQuotes(string text, params char[] searchFor) {
-        var inQuotes = false;
-
-        for (var i = 0; i < text.Length; i++) {
-            var c = text[i];
-
-            if (inQuotes && c == '\\') {
-                i++;
-            } else if (c == '"') {
-                inQuotes = !inQuotes;
-            } else if (!inQuotes && Array.IndexOf(searchFor, c) != -1) {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
-    /// <summary>
-    /// Url-decodes a value, unless it's in quotes. What was decoded is put in quotes, because the DMF parser would take
-    /// a space or a quote in it for syntax: "command=say+%22hi%22" only ran "say".
-    /// </summary>
-    private static string DecodeValue(string text) {
-        if (text.StartsWith('"') || text.StartsWith('\''))
-            return text;
-
-        // As in BYOND, a ':' or a '=' that isn't encoded ends the value
-        var end = IndexOfOutsideQuotes(text, ':', '=');
-        if (end != -1)
-            text = text.Substring(0, end);
-
-        var decoded = HttpUtility.UrlDecode(text);
-        return decoded == text ? text : new DMFPropertyString(decoded).AsArg();
-    }
-
-    /// <summary>
-    /// URL-decodes the parts of the text that aren't in double quotes
-    /// </summary>
-    private static string DecodeOutsideQuotes(string text) {
-        if (!text.Contains('"'))
-            return HttpUtility.UrlDecode(text);
-
-        var builder = new StringBuilder(text.Length);
-        var unquotedStart = 0;
-        var inQuotes = false;
-        var quoteStart = 0;
-
-        for (var i = 0; i < text.Length; i++) {
-            var c = text[i];
-
-            if (inQuotes && c == '\\') {
-                i++;
-            } else if (c == '"') {
-                if (inQuotes) {
-                    builder.Append(text, quoteStart, i - quoteStart + 1);
-                    unquotedStart = i + 1;
-                } else {
-                    builder.Append(HttpUtility.UrlDecode(text.Substring(unquotedStart, i - unquotedStart)));
-                    quoteStart = i;
-                }
-
-                inQuotes = !inQuotes;
-            }
-        }
-
-        if (inQuotes) // Unterminated quote, keep the rest as it is
-            builder.Append(text, quoteStart, text.Length - quoteStart);
-        else
-            builder.Append(HttpUtility.UrlDecode(text.Substring(unquotedStart)));
-
-        return builder.ToString();
     }
 
     /// <summary>

@@ -85,8 +85,8 @@ public sealed class DMFParser(DMFLexer lexer, ISerializationManager serializatio
             if (key == "id")
                 continue;
 
-            // "element.attribute=value", a ternary or a command does more than set this element's attributes
-            if (parsed is { Element: not null } or { TrueStatements: not null } || key == "command") {
+            // "element.attribute=value" or a command does more than set this element's attributes
+            if (parsed is { Element: not null } || key == "command") {
                 attributes = null;
                 return false;
             }
@@ -293,22 +293,6 @@ public sealed class DMFParser(DMFLexer lexer, ISerializationManager serializatio
                     valueText = "";
                 else
                     Error($"Invalid attribute value ({valueText})");
-            else if (Check(TokenType.Ternary)) {
-                List<DMFWinSet> trueStatements = new();
-                List<DMFWinSet> falseStatements = new();
-                while(TryGetAttribute(out var statement)){
-                    trueStatements.Add(statement);
-                }
-
-                if(Check(TokenType.Colon)){ //not all ternarys have an else
-                    while(TryGetAttribute(out var statement)){
-                        falseStatements.Add(statement);
-                    }
-                }
-
-                winSet = new DMFWinSet(element, attributeToken.Text, valueText, trueStatements, falseStatements);
-                return true;
-            }
 
             Newline();
             winSet = new DMFWinSet(element, attributeToken.Text, valueText);
@@ -327,7 +311,6 @@ public sealed class DMFParser(DMFLexer lexer, ISerializationManager serializatio
                 continue;
             }
 
-            //TODO implement the conditional check
             if (winset.Value == "none")
                 continue;
 
@@ -347,7 +330,6 @@ public sealed class DMFParser(DMFLexer lexer, ISerializationManager serializatio
                 continue;
             }
 
-            //TODO implement the conditional check
             if (winset.Value == "none")
                 continue;
 

@@ -988,14 +988,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         if (string.IsNullOrEmpty(controlId)) {
             var parsedWinsets = winsets
-                .Select(winset => (winset.Key, DMFParser.GlobalWinSet(winset.Key, winset.Value, _serializationManager)))
-                .ToList();
-            var lastWinsets = LastOfEach(parsedWinsets);
+                .Where(winset => !winset.IsCondition)
+                .Distinct()
+                .ToDictionary(winset => winset, winset => DMFParser.GlobalWinSet(winset.Key, winset.Value, _serializationManager));
+            var lastWinsets = LastOfEach(winsets.Where(parsedWinsets.ContainsKey).Select(winset => (winset.Key, parsedWinsets[winset])));
 
             // id=abc overrides the elements of other winsets without an element
             string? elementOverride = lastWinsets.GetValueOrDefault("id")?.Value;
 
-            if (DMFParser.TryGetParentedWinSet(lastWinsets, out var parentedId, out var parentedAttributes)) {
+            if (!winsets.Any(winset => winset.IsCondition) && DMFParser.TryGetParentedWinSet(lastWinsets, out var parentedId, out var parentedAttributes)) {
                 foreach (var key in parentedAttributes.Keys.ToList())
                     parentedAttributes[key] = HandleEmbeddedWinget(parentedId, parentedAttributes[key], out _);
 
@@ -1004,13 +1005,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             }
 
             // Every one in order, repeated ones too. Several commands all run, each with what was set before it.
-            foreach (var (winsetKey, parsed) in parsedWinsets) {
-                if (winsetKey is "id" || parsed is null) { // "id" is used to set the target, not an actual winset
+            foreach (var winset in ParamsHelpers.FollowWinsetConditions(winsets, condition => IsConditionTrue(condition, elementOverride))) {
+                var parsed = parsedWinsets[winset];
+
+                if (winset.Key is "id" || parsed is null) { // "id" is used to set the target, not an actual winset
                     continue;
-                } else if (winsetKey is "command" ) {
+                } else if (winset.Key is "command" ) {
                     RunCommand(HandleEmbeddedWinget(controlId, parsed.Value, out _));
                     continue;
-                } else if (winsetKey is "browser-options" && elementOverride == null) {
+                } else if (winset.Key is "browser-options" && elementOverride == null) {
                     // Client-wide browser options (devtools, find, refresh, byondstorage) don't apply to our browser
                     _sawmill.Debug($"Ignoring unsupported browser-options \"{parsed.Value}\"");
                     continue;
@@ -1019,43 +1022,14 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 string? elementId = parsed.Element ?? elementOverride;
 
                 if (elementId == null) {
-                    _sawmill.Error($"Invalid global winset \"{winsetKey}={parsed.Value}\"");
+                    _sawmill.Error($"Invalid global winset \"{winset.Key}={parsed.Value}\"");
                 } else {
-                    if(parsed.TrueStatements is not null) {
-                        InterfaceElement? conditionalElement = FindElementWithId(elementId);
-                        if(conditionalElement is null)
-                            _sawmill.Error($"Invalid element on ternary condition \"{elementId}\"");
-                        else
-                            // In "a.b!=c ? ..." the '!' is read as the end of the attribute's name
-                            if(conditionalElement.TryGetProperty(parsed.Attribute.TrimEnd('!'), out var conditionalCheckValue) && conditionalCheckValue.Equals(parsed.Value) != parsed.Attribute.EndsWith('!')) {
-                                foreach(DMFWinSet statement in parsed.TrueStatements) {
-                                    string statementElementId = statement.Element ?? elementId;
-                                    InterfaceElement? statementElement = FindElementWithId(statementElementId);
-                                    if(statementElement is not null) {
-                                        statementElement.SetProperty(statement.Attribute, HandleEmbeddedWinget(statementElementId, statement.Value, out _), manualWinset: true);
-                                    } else {
-                                        _sawmill.Error($"Invalid element on ternary \"{statementElementId}\"");
-                                    }
-                                }
-                            } else if (parsed.FalseStatements is not null){
-                                foreach(DMFWinSet statement in parsed.FalseStatements) {
-                                    string statementElementId = statement.Element ?? elementId;
-                                    InterfaceElement? statementElement = FindElementWithId(statementElementId);
-                                    if(statementElement is not null) {
-                                        statementElement.SetProperty(statement.Attribute, HandleEmbeddedWinget(statementElementId, statement.Value, out _), manualWinset: true);
-                                    } else {
-                                        _sawmill.Error($"Invalid element on ternary \"{statementElementId}\"");
-                                    }
-                                }
-                            }
-                    } else {
-                        InterfaceElement? element = FindElementWithId(elementId);
+                    InterfaceElement? element = FindElementWithId(elementId);
 
-                        if (element != null) {
-                            element.SetProperty(parsed.Attribute, HandleEmbeddedWinget(elementId, parsed.Value, out _), manualWinset: true);
-                        } else {
-                            _sawmill.Error($"Invalid element \"{elementId}\"");
-                        }
+                    if (element != null) {
+                        element.SetProperty(parsed.Attribute, HandleEmbeddedWinget(elementId, parsed.Value, out _), manualWinset: true);
+                    } else {
+                        _sawmill.Error($"Invalid element \"{elementId}\"");
                     }
                 }
             }
@@ -1066,6 +1040,21 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
             WinSetElement(controlId, attributes, winsetParams);
         }
+    }
+
+    /// <summary>
+    /// Whether the "element.attribute=value" or "element.attribute!=value" before a '?' in a winset is true
+    /// </summary>
+    private bool IsConditionTrue(WinsetParam condition, string? elementOverride) {
+        var parsed = DMFParser.GlobalWinSet(condition.Key, condition.Value, _serializationManager);
+        var elementId = parsed?.Element ?? elementOverride;
+        var element = elementId == null ? null : FindElementWithId(elementId);
+
+        if (element == null)
+            _sawmill.Error($"Invalid element in the condition \"{condition.Key}={condition.Value}\"");
+
+        var isEqual = element != null && element.TryGetProperty(parsed!.Attribute, out var value) && value.Equals(parsed.Value);
+        return isEqual != condition.IsNot;
     }
 
     private static Dictionary<string, T> LastOfEach<T>(IEnumerable<(string Key, T Value)> winsets) {
