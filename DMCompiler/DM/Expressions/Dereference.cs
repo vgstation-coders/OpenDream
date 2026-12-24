@@ -367,7 +367,10 @@ internal sealed class ScopeReference(DMObjectTree objectTree, Location location,
             return true;
         }
 
-        if (dmVar.IsConst || expression is IConstantPath) {
+        // An atom's or image's appearance is made at runtime
+        var isAppearance = identifier == "appearance" && dmVar.ValType.IsNoCompileTimeSet;
+
+        if (dmVar.IsConst || (expression is IConstantPath && !isAppearance)) {
             return dmVar.Value!.TryAsConstant(compiler, out constant);
         }
 

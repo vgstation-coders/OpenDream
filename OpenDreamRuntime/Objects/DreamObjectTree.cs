@@ -10,6 +10,7 @@ using OpenDreamRuntime.Procs;
 using OpenDreamRuntime.Procs.DebugAdapter;
 using OpenDreamRuntime.Rendering;
 using OpenDreamRuntime.Resources;
+using OpenDreamShared.Dream;
 using Robust.Server.GameObjects;
 using Robust.Server.GameStates;
 using Robust.Shared.Map;
@@ -612,6 +613,10 @@ public sealed class TreeEntry {
                 // Unimplemented
                 value = DreamValue.Null;
                 return false;
+            case "appearance" when IsSubtypeOf(ObjectDefinition.ObjectTree.Atom) || IsSubtypeOf(ObjectDefinition.ObjectTree.Image):
+                // The type's variables don't hold it, as it's made from several of them
+                value = new(MutableAppearance.GetCopy(ObjectDefinition.AtomManager.GetAppearanceFromDefinition(ObjectDefinition)));
+                return true;
             default:
                 var success =
                     (ObjectDefinition.Variables.TryGetValue(field, out value)) ||
