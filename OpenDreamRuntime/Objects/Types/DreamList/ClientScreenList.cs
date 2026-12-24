@@ -28,6 +28,11 @@ public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOve
         if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
             return;
 
+        // What's already in the list stays where it is, as in BYOND. Most things aren't in any, so there's nothing to search.
+        if (movable.ScreenCount > 0 && FindLastElementIndex(value) != -1)
+            return;
+
+        movable.ScreenCount++;
         screenOverlaySystem?.AddScreenObject(connection, movable);
         Elements.Add(value);
         value.IncRef();
@@ -37,12 +42,22 @@ public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOve
         if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
             return;
 
+        var index = movable.ScreenCount > 0 ? FindLastElementIndex(value) : -1;
+        if (index == -1)
+            return;
+
+        movable.ScreenCount--;
         screenOverlaySystem?.RemoveScreenObject(connection, movable);
-        if (Elements.Remove(value))
-            value.DecRef();
+        Elements.RemoveAt(index);
+        value.DecRef();
+    }
+
+    public override void Insert(int index, DreamValue value) {
+        Add(value); // BYOND puts it at the end whatever the index is
     }
 
     public override void Cut(int start = 1, int end = 0) {
+        if (start == 0) start = 1;
         if (end == 0 || end > Elements.Count + 1) end = Elements.Count + 1;
         if (end <= start)
             return;
@@ -53,8 +68,10 @@ public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOve
         Elements.RemoveRange(start - 1, count);
 
         for (int i = 0; i < count; i++) {
-            if (removed[i].TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
+            if (removed[i].TryGetValueAsDreamObject<DreamObjectMovable>(out var movable)) {
+                movable.ScreenCount--;
                 screenOverlaySystem?.RemoveScreenObject(connection, movable);
+            }
         }
 
         ReleaseRented(removed, count); // Once they are out of the list, as in DreamList.Cut()

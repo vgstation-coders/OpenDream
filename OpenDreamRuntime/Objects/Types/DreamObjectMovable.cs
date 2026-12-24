@@ -12,6 +12,9 @@ public class DreamObjectMovable : DreamObjectAtom {
     public readonly DMISpriteComponent SpriteComponent;
     public DreamObjectAtom? Loc;
 
+    /// <summary>How many clients have this in their screen</summary>
+    public int ScreenCount;
+
     // TODO: Cache this shit. GetWorldPosition is slow.
     public Vector2i Position => (Vector2i?)TransformSystem?.GetWorldPosition(_transformComponent) ?? (0, 0);
     public int X => Position.X;
@@ -88,6 +91,11 @@ public class DreamObjectMovable : DreamObjectAtom {
     }
 
     protected override void HandleDeletion() {
+        if (ScreenCount > 0) { // It leaves every screen, as in BYOND
+            foreach (var client in DreamManager.Clients)
+                ((DreamObjectClient)client).Screen.Remove(new(this));
+        }
+
         SetLoc(null);
         WalkManager.StopWalks(this);
         Particles = null;
