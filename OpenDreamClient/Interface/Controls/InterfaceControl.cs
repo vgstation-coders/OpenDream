@@ -125,10 +125,12 @@ public abstract class InterfaceControl : InterfaceElement {
     public override bool TryGetProperty(string property, [NotNullWhen(true)] out IDMFProperty? value) {
         switch (property) {
             case "size":
+                Window?.EnsureLaidOut();
                 // SetSize because Size won't update if the element isn't visible
                 value = new DMFPropertySize(UIElement.SetSize);
                 return true;
             case "pos":
+                Window?.EnsureLaidOut();
                 value = new DMFPropertyPos(UIElement.Position);
                 return true;
             case "parent" when Window != null:

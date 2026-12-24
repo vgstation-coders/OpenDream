@@ -4,6 +4,7 @@ using System.Numerics;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls;
+using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
 using Robust.Client.Graphics;
@@ -192,30 +193,126 @@ public sealed class ControlWindowLayoutTests : ContentUnitTest {
         Assert.That(window.GetClydeWindow(), Is.Null);
     }
 
-    /// <summary>
-    /// A control placed in a hidden window is placed in the window as it will be, so that has to be laid out by then
-    /// </summary>
-    [Test]
-    public void HiddenWindowIsLaidOutForWhatNeedsIt() {
-        var serializationManager = IoCManager.Resolve<ISerializationManager>();
-        var window = new ControlWindow(new WindowDescriptor("hidden") {
+    private static ControlWindow CreateHiddenWindow() {
+        return new ControlWindow(new WindowDescriptor("hidden") {
             IsVisible = new DMFPropertyBool(false),
             StatusBar = new DMFPropertyBool(false),
             Size = new DMFPropertySize(500, 400)
         });
+    }
+
+    private static InterfaceControl AddControl(ControlWindow window, string type, string pos, string size, string anchor1, string anchor2) {
+        var serializationManager = IoCManager.Resolve<ISerializationManager>();
         window.AddChild(window.WindowDescriptor.CreateChildDescriptor(serializationManager, new Dictionary<string, string> {
-            ["id"] = "label",
-            ["type"] = "label",
-            ["pos"] = "0,0",
-            ["size"] = "100x100",
-            ["anchor1"] = "0,0",
-            ["anchor2"] = "100,100"
+            ["id"] = type,
+            ["type"] = type,
+            ["pos"] = pos,
+            ["size"] = size,
+            ["anchor1"] = anchor1,
+            ["anchor2"] = anchor2
         })!);
 
-        window.ChildControls.Single().SetProperty("size", "500x400", manualWinset: true);
+        return window.ChildControls.Single();
+    }
 
-        Assert.That(window.ChildControls.Single().AnchorPosition, Is.EqualTo(new Vector2i(500, 400)));
+    private static string? Get(InterfaceControl control, string property) {
+        return control.TryGetProperty(property, out var value) ? value.AsRaw() : null;
+    }
+
+    /// <summary>
+    /// A window that was never shown has the sizes and positions that it will have, for whatever reads them: winget(),
+    /// a page, or a [[size]] in a command. So does one that was closed. Neither needs an OS window for that.
+    /// </summary>
+    [Test]
+    public void HiddenWindowIsLaidOutWhenItsLayoutIsRead() {
+        var window = CreateHiddenWindow();
+        var label = AddControl(window, "label", "250,200", "100x40", "50,50", "70,60");
+
+        Assert.That(Get(window, "size"), Is.EqualTo("500x400"));
+        Assert.That(Get(window, "inner-size"), Is.EqualTo("500x400"));
+        Assert.That(Get(window, "outer-size"), Is.EqualTo("500x400"));
+        Assert.That(Get(label, "pos"), Is.EqualTo("250,200"));
+
+        window.SetProperty("size", "1000x800", manualWinset: true);
+        Assert.That(Get(window, "size"), Is.EqualTo("1000x800"));
+        Assert.That(Get(label, "pos"), Is.EqualTo("500,400"));
+        Assert.That(Get(label, "size"), Is.EqualTo("200x80"));
+        Assert.That(window.GetClydeWindow(), Is.Null);
+
+        window.SetProperty("is-visible", "true", manualWinset: true);
+        window.CloseChildWindow();
+        window.SetProperty("size", "500x400", manualWinset: true);
+        label.SetProperty("pos", "10,20", manualWinset: true);
+        Assert.That(Get(window, "size"), Is.EqualTo("500x400"));
+        Assert.That(Get(label, "pos"), Is.EqualTo("10,20"));
+        Assert.That(window.GetClydeWindow(), Is.Null);
+    }
+
+    /// <summary>
+    /// A control placed in a window that was never laid out is placed in the window as it will be, also in a pane in it
+    /// </summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public void ControlIsPlacedInAWindowNotLaidOutYet(bool shown) {
+        var window = CreateHiddenWindow();
+        var child = AddControl(window, "label", "0,0", "500x400", "0,0", "100,100");
+        var pane = CreatePane();
+        child.UIElement.AddChild(pane.UIElement);
+        var bar = pane.ChildControls.Single();
+
+        window.SetProperty("size", "1000x800", manualWinset: true);
+        if (shown)
+            window.SetProperty("is-visible", "true", manualWinset: true);
+        bar.SetProperty("size", "200x100", manualWinset: true);
+
+        Assert.That(bar.AnchorPosition, Is.EqualTo(new Vector2i(1000, 800)));
+        Assert.That(Get(bar, "size"), Is.EqualTo("200x100"));
+        Assert.That(window.GetClydeWindow()?.IsVisible, shown ? Is.True : Is.Null);
+    }
+
+    /// <summary>
+    /// The pane that a CHILD's lock names has the size it has at the skin's size of the window, whatever size it's opened at
+    /// </summary>
+    [Test]
+    public void LockedPaneKeepsItsSizeInAWindowResizedWhileHidden() {
+        var window = CreateHiddenWindow();
+        var splitter = new Splitter { Vertical = true, SplitterPercentage = 0.4f, Lock = Splitter.LockMode.Left, Left = new Control(), Right = new Control() };
+        AddControl(window, "label", "0,0", "500x400", "0,0", "100,100").UIElement.AddChild(splitter);
+
+        window.SetProperty("size", "1000x800", manualWinset: true);
+        window.EnsureLaidOut();
+
+        Assert.That(splitter.SplitterPercentage, Is.EqualTo(0.2f).Within(0.001f));
+    }
+
+    /// <summary>
+    /// A page runs in a hidden window, so that gets its OS window, like the one it would have had when it was shown.
+    /// One that was closed doesn't.
+    /// </summary>
+    [Test]
+    public void HiddenWindowGetsItsOSWindowForAPage() {
+        var window = CreateHiddenWindow();
+        window.EnsureLaidOut();
+
+        window.EnsureOSWindow();
         Assert.That(window.GetClydeWindow()?.IsVisible, Is.False);
+
+        window.CloseChildWindow();
+        window.EnsureOSWindow();
+        Assert.That(window.GetClydeWindow(), Is.Null);
+    }
+
+    /// <summary>
+    /// A map in a hidden window was never drawn, and has a view size nevertheless. If reading it fails, the winget() that
+    /// asked for it never returns.
+    /// </summary>
+    [Test]
+    public void HiddenMapHasAViewSize() {
+        var viewport = new ScalingViewport { ViewportSize = new Vector2i(320, 320) };
+        viewport.Measure(new Vector2(500, 400));
+        viewport.Arrange(UIBox2.FromDimensions(Vector2.Zero, new Vector2(500, 400)));
+
+        Assert.That(viewport.GetDrawBox().Size, Is.EqualTo(new Vector2i(400, 400)));
     }
 
     /// <summary>
@@ -227,7 +324,8 @@ public sealed class ControlWindowLayoutTests : ContentUnitTest {
         var child = new Control();
         child.AddChild(window.UIElement);
 
-        window.PrepareLayout();
+        window.EnsureLaidOut();
+        window.EnsureOSWindow();
         window.SetProperty("is-visible", "true", manualWinset: true);
 
         Assert.That(window.GetClydeWindow(), Is.Null);

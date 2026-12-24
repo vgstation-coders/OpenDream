@@ -429,15 +429,6 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     private void RxWinGet(MsgWinGet message) {
-        // The size and pos of what's in a window come from laying it out, which one that was never shown has yet to be
-        if (message.QueryValue.Split(';', StringSplitOptions.TrimEntries)
-            .Any(query => query.Split(' ')[0] is "size" or "pos" or "inner-size" or "outer-size")) {
-            foreach (var id in ExpandElementIds(message.ControlId)) {
-                if (FindElementWithId(id) is InterfaceControl control)
-                    (control as ControlWindow ?? control.Window)?.PrepareLayout();
-            }
-        }
-
         // Run this later to ensure any pending UI measurements have occured
         _timerManager.AddTimer(new Timer(100, false, () => {
             MsgPromptResponse response = new() {

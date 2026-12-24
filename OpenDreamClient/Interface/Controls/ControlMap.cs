@@ -218,6 +218,8 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
     public override bool TryGetProperty(string property, [NotNullWhen(true)] out IDMFProperty? value) {
         switch (property) {
             case "view-size": // Size of the final viewport (resized and all) rather than the whole container
+                Window?.EnsureOSWindow();
+                Window?.EnsureLaidOut();
                 value = new DMFPropertyVec2(Viewport.GetDrawBox().Size);
                 return true;
             case "mouse-pos":
