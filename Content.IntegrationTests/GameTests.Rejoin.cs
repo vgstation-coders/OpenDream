@@ -76,8 +76,8 @@ public sealed partial class GameTests {
             await Client.WaitRunTicks(2); // Lays it out
         }
 
-        /// <summary>Adds a map during the round, as vgstation13 does for its popups</summary>
-        public async Task AddSecondaryMap() {
+        /// <summary>Adds a map during the round, as tgui does for a camera console</summary>
+        public async Task<ControlMap> AddSecondaryMap() {
             var interfaceManager = Client.ResolveDependency<IDreamInterfaceManager>();
             await Client.WaitPost(() => {
                 interfaceManager.LoadInterfaceFromSource(CreditsInterface);
@@ -88,6 +88,8 @@ public sealed partial class GameTests {
             var map = interfaceManager.Windows["mainwindow"].ChildControls.OfType<ControlMap>()
                 .Single(control => control.Id.Value == "popupmap");
             Assert.That(map.SecondaryView, Is.Not.Null);
+            Assert.That(map.Viewport.Eye, Is.Not.Null);
+            return map;
         }
 
         public async Task Disconnect() {
@@ -197,11 +199,12 @@ public sealed partial class GameTests {
         var client = await StartRejoinClient(false);
 
         for (var i = 0; i < 2; i++) {
-            await client.AddSecondaryMap();
+            var map = await client.AddSecondaryMap();
             await client.ShowCredits(true);
             await client.Disconnect();
             await client.RunFor(1);
             Assert.That(client.CurrentState, Is.TypeOf<InGameState>());
+            Assert.That(map.Viewport.Eye, Is.Null); // Or it would go on drawing a map that's gone
 
             await client.ShowCredits(false);
             await client.Client.WaitRunTicks(5);

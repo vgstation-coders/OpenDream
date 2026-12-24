@@ -107,8 +107,11 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
 
     public override void Shutdown() {
         // The interface outlasts this, and only removes its maps afterwards
-        foreach (var view in _secondaryMaps)
+        foreach (var view in _secondaryMaps) {
             _mapOverlay.RemoveSecondaryMap(view);
+            view.Control.Viewport.Eye = null; // Or it goes on drawing a map that's gone
+        }
+
         _secondaryMaps.Clear();
 
         RenderTargetPool = default!;
