@@ -6,6 +6,7 @@
 #define OPENDREAM_LIGHTS_EXIST 1 // Remove this if opendream_light() or opendream_lumcount() is ever removed
 #define OPENDREAM_SKY_EXISTS 1 // Remove this if opendream_sky() or /area/var/opendream_outdoors is ever removed
 #define OPENDREAM_KEY_HOOK_EXISTS 1 // Remove this if /world/proc/opendream_key(), /client/var/opendream_user_id or /client/var/opendream_account_created is ever removed
+#define OPENDREAM_SKINS_EXIST 1 // Remove this if including more than one .dmf is ever an error again
 
 #define NORTH 1
 #define SOUTH 2
