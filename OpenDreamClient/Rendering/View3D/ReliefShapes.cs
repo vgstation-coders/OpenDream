@@ -10,7 +10,8 @@ namespace OpenDreamClient.Rendering.View3D;
 /// The shapes that <see cref="SpriteRelief"/> gives the 2D sprites of pipes, cables, valves and pumps, as textures of each of
 /// their layers from the ground up. <see cref="ReliefDrawer"/> draws them.
 /// </summary>
-internal sealed class ReliefShapes(IView3DOverlay overlay, View3DTiles tiles, TextureMasks textureMasks, IClyde clyde) {
+internal sealed class ReliefShapes(IView3DOverlay overlay, ClientView3DRulesManager rules, View3DTiles tiles, TextureMasks textureMasks,
+    IClyde clyde) {
     /// <summary>
     /// How wide and high the textures the shapes' layers are kept in are
     /// </summary>
@@ -86,13 +87,6 @@ internal sealed class ReliefShapes(IView3DOverlay overlay, View3DTiles tiles, Te
     }
 
     /// <summary>
-    /// Whether a tile's floor is drawn over an atom
-    /// </summary>
-    public static bool IsCovered(View3DTiles tiles, RendererMetaData atom, Vector2i tile) {
-        return tiles.TurfPlanes.TryGetValue(tile, out var plane) && plane > atom.Plane;
-    }
-
-    /// <summary>
     /// The shape of a sprite, on top of what's drawn below it on its tile
     /// </summary>
     /// <returns>
@@ -127,11 +121,15 @@ internal sealed class ReliefShapes(IView3DOverlay overlay, View3DTiles tiles, Te
         _shapes[sprite.View3D.AtomTile] = (shape, sprite.View3D.Atom);
         return shape;
 
-        // Into a wall it goes straight on
+        // Into a wall it goes straight on, and so it does under a floor if it's down there already
         bool DivesTo(int x, int y) {
-            var next = sprite.View3D.AtomTile + new Vector2i(x, y);
+            if (sprite.View3D.Lift < 0)
+                return false;
 
-            return IsCovered(tiles, sprite.View3D.Atom!, next) && !tiles.IsWall(next);
+            var pipe = sprite.View3D.Atom!;
+            var next = sprite.View3D.AtomTile + new Vector2i(x, y);
+            return (tiles.IsCovered(pipe, next) && !tiles.IsWall(next)) ||
+                   (tiles.Holes.ContainsKey(next) && pipe.Plane < rules.Current.FloorPlane);
         }
     }
 

@@ -15,7 +15,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// Space stays black, unless it's a gap among tiles the player can't see.
 /// </remarks>
 internal sealed class Fog(IView3DOverlay overlay, View3DCamera camera, ClientView3DRulesManager rules, View3DTiles tiles, View3DSight sight,
-    OpenTurfs openTurfs, TileLighting lighting) {
+    TurfMatcher openTurfs, TileLighting lighting) {
     /// <summary>
     /// The light of the fog, where there's nothing else to go by
     /// </summary>

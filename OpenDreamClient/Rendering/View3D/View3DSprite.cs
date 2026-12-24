@@ -29,6 +29,11 @@ internal sealed class View3DSprite {
     public RendererMetaData? Atom;
 
     /// <summary>
+    /// The map atom is a turf
+    /// </summary>
+    public bool IsTurf;
+
+    /// <summary>
     /// The bottom-left corner of the tile the map atom is on, in map coordinates
     /// </summary>
     public Vector2 AtomBase;
@@ -49,7 +54,7 @@ internal sealed class View3DSprite {
     public Vector2 Ground;
 
     /// <summary>
-    /// How high off the ground this stands, in tiles: on the top of the table it's on
+    /// How high off the ground this is, in tiles: on the top of the table it's on, or less than 0 under the floor
     /// </summary>
     public float Lift;
 
@@ -222,6 +227,7 @@ internal sealed class View3DSprite {
         Box = View3DBox.Wall;
         Seen = View3DSeen.Normally;
         Atom = null;
+        IsTurf = false;
         AtomBase = Vector2.Zero;
         AtomTile = Vector2i.Zero;
         Anchor2D = Vector2.Zero;

@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using NUnit.Framework;
 using OpenDreamClient.Rendering;
@@ -69,6 +70,47 @@ public sealed class SpriteReliefTests {
 
             Assert.That(here.Bottom, Is.LessThan(next.Top), $"{x}");
             Assert.That(next.Bottom, Is.LessThan(here.Top), $"{x}");
+        }
+    }
+
+    [Test]
+    public void CablesRiseGradually() {
+        var pipe = Build(Pipe, new byte[Size * Size]);
+        var cable = Build(Cable, pipe.Tops);
+
+        for (var x = 1; x < Size; x++)
+            Assert.That(Math.Abs(cable.Tops[15 * Size + x] - cable.Tops[15 * Size + x - 1]), Is.LessThanOrEqualTo(1), $"{x}");
+
+        // It's off the ground next to the pipe, with a shade on the ground under it
+        Assert.Multiple(() => {
+            Assert.That(FindColumn(cable, 11, 15).Bottom, Is.GreaterThan(1));
+            Assert.That(cable.Shade[15 * Size + 11].A, Is.Not.Zero);
+            Assert.That(cable.Shade[15 * Size + 16].A, Is.Zero); // On the pipe
+            Assert.That(FindColumn(cable, 1, 15).Bottom, Is.Zero);
+        });
+    }
+
+    [Test]
+    public void CablesAreDownAtTheTilesEdge() {
+        // Too near to the edge for all of the climb. The next tile's cable starts on the ground.
+        var pipe = Build(MakeSprite(new UIBox2i(3, 0, 9, Size)), new byte[Size * Size]);
+        var cable = Build(Cable, pipe.Tops);
+
+        Assert.Multiple(() => {
+            Assert.That(cable.Tops[15 * Size], Is.EqualTo(2));
+            Assert.That(cable.Tops[15 * Size + 6], Is.EqualTo(7));
+            Assert.That(cable.Tops[15 * Size + Size - 1], Is.EqualTo(2));
+        });
+    }
+
+    [Test]
+    public void CablesPartlyOnAPipeStayLevel() {
+        var pipe = Build(MakeSprite(new UIBox2i(0, 10, Size, 16)), new byte[Size * Size]);
+        var cable = Build(Cable, pipe.Tops); // One row of it is on the pipe, and one next to it
+
+        for (var x = 0; x < Size; x++) {
+            Assert.That(cable.Tops[15 * Size + x], Is.EqualTo(cable.Tops[15 * Size]), $"{x}");
+            Assert.That(cable.Tops[16 * Size + x], Is.EqualTo(cable.Tops[15 * Size]), $"{x}");
         }
     }
 

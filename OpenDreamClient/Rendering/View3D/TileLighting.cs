@@ -5,7 +5,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// <summary>
 /// About what light there is on the tiles, from their lighting sprites or the lightmap
 /// </summary>
-internal sealed class TileLighting(IView3DOverlay overlay, View3DTiles tiles, OpenTurfs openTurfs) {
+internal sealed class TileLighting(IView3DOverlay overlay, View3DTiles tiles, TurfMatcher openTurfs) {
     /// <summary>
     /// The light of floor that's too dark to see, and the least there is on anything that's seen
     /// </summary>

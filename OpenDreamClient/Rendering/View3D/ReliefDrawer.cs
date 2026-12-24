@@ -6,7 +6,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// Draws pipes and cables with no floor over them (<see cref="View3DKind.Relief"/>), which stand out of the ground with the
 /// shapes from <see cref="ReliefShapes"/>
 /// </summary>
-internal sealed class ReliefDrawer(QuadBatch batch, View3DCamera camera, ReliefShapes shapes) {
+internal sealed class ReliefDrawer(QuadBatch batch, View3DCamera camera, ReliefShapes shapes, HoleDrawer holes) {
     /// <summary>
     /// What can be clicked is being drawn or listed, instead of what's shown
     /// </summary>
@@ -46,14 +46,21 @@ internal sealed class ReliefDrawer(QuadBatch batch, View3DCamera camera, ReliefS
         if (_queue.Count == 0)
             return;
 
-        var highest = 0;
-        foreach (var (_, shape) in _queue)
-            highest = Math.Max(highest, shape.Bottom + shape.Layers.Length - 1);
+        int lowest = 0, highest = 0;
+        foreach (var (quad, shape) in _queue) {
+            var ground = GroundOf(quad);
+            lowest = Math.Min(lowest, ground);
+            highest = Math.Max(highest, ground + shape.Bottom + shape.Layers.Length - 1);
+        }
 
-        for (var height = IsMouseMap ? 1 : 0; height <= highest; height++) {
-            var z = height / (float)camera.IconSize;
+        for (var level = lowest; level <= highest; level++) {
+            var z = level / (float)camera.IconSize;
 
             foreach (var (quad, shape) in _queue) {
+                var height = level - GroundOf(quad);
+                if (height < (IsMouseMap ? 1 : 0))
+                    continue;
+
                 var layer = height == 0 ? 0 : height - shape.Bottom;
                 if (layer >= shape.Layers.Length || (layer <= 0 && height != 0))
                     continue;
@@ -63,10 +70,20 @@ internal sealed class ReliefDrawer(QuadBatch batch, View3DCamera camera, ReliefS
                 batch.SetCorner(1, new Vector3(quad.Corner1, z), uv.BottomRight);
                 batch.SetCorner(2, new Vector3(quad.Corner2, z), uv.TopRight);
                 batch.SetCorner(3, new Vector3(quad.Corner3, z), uv.TopLeft);
-                batch.Queue(page, quad.Shader, quad.Color);
+                if (level < 0)
+                    holes.Queue(quad.Sprite.View3D, page, quad.Shader, quad.Color, batch.World, batch.UV);
+                else
+                    batch.Queue(page, quad.Shader, quad.Color);
             }
         }
 
         Clear();
+    }
+
+    /// <summary>
+    /// How high the ground under a sprite is, in pixels
+    /// </summary>
+    private int GroundOf(SpriteQuad.Saved quad) {
+        return (int)MathF.Round(quad.Sprite.View3D.Lift * camera.IconSize);
     }
 }

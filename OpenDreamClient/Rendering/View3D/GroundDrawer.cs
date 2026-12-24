@@ -21,10 +21,10 @@ internal enum PlanePass : byte {
 
 /// <summary>
 /// Draws what the 3D view adds to the planes, among their own sprites: fog, shadows, the cover over ground that's out of
-/// sight, and the light on what stands up
+/// sight, the sides of holes in the floor, and the light on what stands up
 /// </summary>
 internal sealed class GroundDrawer(IView3DOverlay overlay, View3DTiles tiles, WorldPlane world, Fog fog, FogDrawer fogDrawer,
-    ShadeDrawer shade, CardShadows shadows, StandingLight standing, ModelDrawer models, ReliefDrawer reliefs) {
+    ShadeDrawer shade, CardShadows shadows, StandingLight standing, ModelDrawer models, ReliefDrawer reliefs, HoleDrawer holes) {
     private PlanePass _pass;
     private int _nextFog;
 
@@ -33,12 +33,14 @@ internal sealed class GroundDrawer(IView3DOverlay overlay, View3DTiles tiles, Wo
     /// </summary>
     public void Clear() {
         standing.Clear();
+        holes.Clear();
     }
 
     /// <summary>
     /// Draws what goes under a plane's sprites
     /// </summary>
     public void Begin(DreamPlane plane) {
+        holes.DrawSides(plane);
         _nextFog = 0;
         if (plane == world.Plane)
             _pass = PlanePass.World;

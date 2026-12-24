@@ -93,6 +93,11 @@ public sealed class View3DRulesTests : ContentUnitTest {
                           wall_height: 2
                           table_height: 0.5
                           table_front: 6
+                          under_floor_plane: -4
+                          floor_plane: -1
+                          under_floor_depth: 0.125
+                          bare_floors: [{ state: plating }]
+                          clear_floors: [{ name: glass }, { name: catwalk }]
                           turn_verbs: [MoveKey]
                           lobby_verbs:
                           - new-player-panel
@@ -109,6 +114,11 @@ public sealed class View3DRulesTests : ContentUnitTest {
             Assert.That(rules.WallHeight, Is.EqualTo(2));
             Assert.That(rules.TableHeight, Is.EqualTo(0.5f));
             Assert.That(rules.TableFront, Is.EqualTo(6));
+            Assert.That(rules.UnderFloorPlane, Is.EqualTo(-4));
+            Assert.That(rules.FloorPlane, Is.EqualTo(-1));
+            Assert.That(rules.UnderFloorDepth, Is.EqualTo(0.125f));
+            Assert.That(rules.BareFloors, Has.Count.EqualTo(1));
+            Assert.That(rules.ClearFloors, Has.Count.EqualTo(2));
             Assert.That(rules.TurnVerbs, Is.EqualTo(new[] { "MoveKey" }));
             Assert.That(rules.LobbyVerbs, Is.EqualTo(new[] { "new-player-panel", "join" }));
             Assert.That(rules.VerbCategory, Is.EqualTo("OOC"));
@@ -131,6 +141,8 @@ public sealed class View3DRulesTests : ContentUnitTest {
     [TestCase("table_height: -1", "line 2: table_height: it has to be more than 0 and at most 10 tiles")]
     [TestCase("table_height: NaN", "line 2: table_height: it has to be more than 0 and at most 10 tiles")]
     [TestCase("table_height: tall", "line 2: table_height")]
+    [TestCase("under_floor_depth: -0.25", "line 2: under_floor_depth: it has to be from 0 to 1 tiles")]
+    [TestCase("under_floor_depth: 8", "line 2: under_floor_depth: it has to be from 0 to 1 tiles")]
     [TestCase("table_front: -1", "line 2: table_front: it can't be less than 0")]
     [TestCase("table_front: 99999999999", "line 2: table_front")]
     [TestCase("verb_category: [OOC]", "line 2: verb_category")]

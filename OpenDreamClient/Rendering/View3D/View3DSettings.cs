@@ -19,6 +19,7 @@ internal sealed class View3DSettings {
     public bool FullResolution { get; private set; }
     public bool Shadows { get; private set; }
     public bool Fog { get; private set; }
+    public bool UnderFloor { get; private set; }
 
     /// <param name="cvars">Keeps the settings up to date</param>
     /// <param name="onViewChanged">The camera may see other tiles now</param>
@@ -44,5 +45,6 @@ internal sealed class View3DSettings {
         cvars.OnValueChanged(OpenDreamCVars.View3DFullResolution, value => FullResolution = value, true);
         cvars.OnValueChanged(OpenDreamCVars.View3DShadows, value => Shadows = value, true);
         cvars.OnValueChanged(OpenDreamCVars.View3DFog, value => Fog = value, true);
+        cvars.OnValueChanged(OpenDreamCVars.View3DUnderFloor, value => UnderFloor = value, true);
     }
 }

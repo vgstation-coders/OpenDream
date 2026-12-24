@@ -17,6 +17,9 @@ public sealed class View3DRulesParser(ISerializationManager serialization) {
     /// <summary>The tallest walls and tables there can be, in tiles</summary>
     private const float MaxHeight = 10;
 
+    /// <summary>The furthest down that what's under a floor can be, in tiles</summary>
+    private const float MaxDepth = 1;
+
     /// <param name="yaml">The YAML</param>
     /// <param name="mistakes">What's wrong with it, each with its line</param>
     /// <returns>Null if it isn't a list of settings at all</returns>
@@ -71,6 +74,8 @@ public sealed class View3DRulesParser(ISerializationManager serialization) {
         var rules = Read<View3DRules>(setting);
         if (rules.WallHeight is not (> 0 and <= MaxHeight) || rules.TableHeight is not (> 0 and <= MaxHeight))
             mistakes.Add($"line {name.Start.Line}: {name}: it has to be more than 0 and at most {MaxHeight} tiles");
+        if (rules.UnderFloorDepth is not (>= 0 and <= MaxDepth))
+            mistakes.Add($"line {name.Start.Line}: {name}: it has to be from 0 to {MaxDepth} tiles");
         if (rules.TableFront < 0)
             mistakes.Add($"line {name.Start.Line}: {name}: it can't be less than 0");
         if (setting[0].Value is SequenceDataNode entries) {

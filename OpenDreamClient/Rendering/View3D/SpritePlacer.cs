@@ -5,7 +5,8 @@ namespace OpenDreamClient.Rendering.View3D;
 /// lighting goes onto the boxes on its tile, cards that meet a box hang on it, what's on a table is lifted onto it, and
 /// everything gets its distance from the camera
 /// </summary>
-internal sealed class SpritePlacer(IView3DOverlay overlay, View3DCamera camera, ClientView3DRulesManager rules, View3DTiles tiles) {
+internal sealed class SpritePlacer(IView3DOverlay overlay, View3DCamera camera, ClientView3DRulesManager rules, View3DTiles tiles,
+    UnderFloor underFloor) {
     /// <summary>
     /// Further than anything in view is from anything else, see <see cref="View3DSeen"/>
     /// </summary>
@@ -28,6 +29,7 @@ internal sealed class SpritePlacer(IView3DOverlay overlay, View3DCamera camera, 
     /// </summary>
     public void Place() {
         Clear();
+        underFloor.FindHoles();
 
         foreach (var sprite in overlay.Sprites) {
             switch (sprite.View3D.Kind) {
@@ -50,6 +52,7 @@ internal sealed class SpritePlacer(IView3DOverlay overlay, View3DCamera camera, 
             }
 
             FindDepth(sprite);
+            underFloor.Lower(sprite);
             if (sprite.View3D.Heading != 0 && sprite.KeepTogetherGroup != null) {
                 foreach (var member in sprite.KeepTogetherGroup)
                     member.View3D.Heading = sprite.View3D.Heading;

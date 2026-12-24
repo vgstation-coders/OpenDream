@@ -121,6 +121,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.view3d_fog", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
+    /// The 3D view draws bare plating, and the pipes and cables on it, lower than finished floors. Which turfs those are is up
+    /// to the game: see View3DRules.
+    /// </summary>
+    public static readonly CVarDef<bool> View3DUnderFloor =
+        CVarDef.Create("opendream.view3d_under_floor", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
     /// Apply each game state from the server as soon as it arrives, like BYOND, instead of on RT's steady client clock, which
     /// keeps at least one state waiting and so shows every change 1-2 ticks after it arrives. Turn it off on a connection
     /// that delivers states unevenly; then net.buffer_size sets how many states are kept waiting to smooth that over.

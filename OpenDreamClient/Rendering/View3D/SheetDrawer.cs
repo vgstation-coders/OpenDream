@@ -3,21 +3,29 @@ namespace OpenDreamClient.Rendering.View3D;
 /// <summary>
 /// Draws sprites that are still flat in 3D: on the ground, on top of a bed, or against the side of a box
 /// </summary>
-internal sealed class SheetDrawer(QuadBatch batch, View3DCamera camera, Fog fog) {
+internal sealed class SheetDrawer(IView3DOverlay overlay, QuadBatch batch, View3DCamera camera, View3DTiles tiles, Fog fog, HoleDrawer holes) {
     private readonly Vector3[] _piece = new Vector3[4];
 
     /// <summary>
-    /// Draws a sprite lying on the ground
+    /// Draws a sprite lying on the ground, or under the floor
     /// </summary>
     public void DrawFlat(SpriteQuad quad) {
-        // The lights on a valve or pump are on top of it
         var sprite = quad.Sprite;
-        var lift = sprite.View3D.IsBoxyRelief && sprite != sprite.View3D.Atom ? SpriteRelief.BoxHeight / (float)camera.IconSize : 0;
+        var lift = sprite.View3D.Lift;
+        if (lift < 0 && sprite.View3D.IsTurf && overlay.IsMouseMapShader(quad.Shader))
+            lift = 0; // Its whole tile can be clicked, with the sides of the hole
+        if (sprite.View3D.IsBoxyRelief && sprite != sprite.View3D.Atom)
+            lift += SpriteRelief.BoxHeight / (float)camera.IconSize; // The lights on a valve or pump are on top of it
 
         for (var i = 0; i < 4; i++)
             batch.World[i] = new Vector3(quad.Corners[i], lift);
 
-        QueueInPieces(quad);
+        QueueInPieces(quad, isUnderFloor: lift < 0);
+        if (lift < 0 && sprite.View3D.IsTurf && tiles.Holes.TryGetValue(sprite.View3D.AtomTile, out var hole) &&
+            hole.IsClear == (sprite != sprite.View3D.Atom)) { // Under a catwalk, the plating is an overlay
+            holes.DrawPastUnseen(quad, hole, lift);
+            holes.DrawShade(hole, lift);
+        }
     }
 
     /// <summary>
@@ -61,7 +69,9 @@ internal sealed class SheetDrawer(QuadBatch batch, View3DCamera camera, Fog fog)
     /// Queues the sprite with its corners in <see cref="QuadBatch.World"/>, in pieces about the size of a tile. Textures are
     /// drawn onto a quad without regard to distance, so on a larger one they'd be well out of place.
     /// </summary>
-    private void QueueInPieces(SpriteQuad quad) {
+    /// <param name="quad">The sprite</param>
+    /// <param name="isUnderFloor">It's seen through a hole in the floor</param>
+    private void QueueInPieces(SpriteQuad quad, bool isUnderFloor = false) {
         const int maxPieces = 16; // Each way
 
         var world = batch.World;
@@ -69,7 +79,10 @@ internal sealed class SheetDrawer(QuadBatch batch, View3DCamera camera, Fog fog)
         var columns = Math.Clamp((int)MathF.Round((world[1] - world[0]).Length()), 1, maxPieces);
         var rows = Math.Clamp((int)MathF.Round((world[3] - world[0]).Length()), 1, maxPieces);
         if (columns == 1 && rows == 1) {
-            batch.QueueWhole(quad);
+            if (isUnderFloor)
+                holes.Queue(quad.Sprite.View3D, quad.Source, quad.Shader, quad.Color, world, uvs);
+            else
+                batch.QueueWhole(quad);
             return;
         }
 
@@ -79,7 +92,10 @@ internal sealed class SheetDrawer(QuadBatch batch, View3DCamera camera, Fog fog)
                 SetCorner(1, column + 1, row);
                 SetCorner(2, column + 1, row + 1);
                 SetCorner(3, column, row + 1);
-                batch.Queue(quad.Source, quad.Shader, quad.Color, _piece, batch.UV);
+                if (isUnderFloor)
+                    holes.Queue(quad.Sprite.View3D, quad.Source, quad.Shader, quad.Color, _piece, batch.UV);
+                else
+                    batch.Queue(quad.Source, quad.Shader, quad.Color, _piece, batch.UV);
             }
         }
 

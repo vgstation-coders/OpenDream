@@ -79,6 +79,16 @@ internal sealed class View3DTiles {
     public readonly Dictionary<Vector2i, int> TurfPlanes = new();
 
     /// <summary>
+    /// The tiles with something on them that takes a floor at its usual height: a wall, a window, a table, a conveyor belt
+    /// </summary>
+    public readonly HashSet<Vector2i> Level = new();
+
+    /// <summary>
+    /// The tiles that show what's under the floor. <see cref="UnderFloor"/> says which those are.
+    /// </summary>
+    public readonly Dictionary<Vector2i, UnderFloor.Hole> Holes = new();
+
+    /// <summary>
     /// The tiles filled by a window, a grating or anything else like a wall, which machines face away from. Not doors, or
     /// machines would turn as they open.
     /// </summary>
@@ -141,6 +151,8 @@ internal sealed class View3DTiles {
         HighFog.Clear();
         WallTurfs.Clear();
         TurfPlanes.Clear();
+        Level.Clear();
+        Holes.Clear();
         (Filled, FilledLast) = (FilledLast, Filled);
         Filled.Clear();
         (Machines, MachinesLast) = (MachinesLast, Machines);
@@ -188,6 +200,13 @@ internal sealed class View3DTiles {
     public bool IsSolid(Vector2i tile) {
         return Find(tile) is { } info &&
                (info.OpaqueTurf || (info.Opaque && (Boxes.Contains(tile) || !OpaqueCards.Contains(tile))));
+    }
+
+    /// <summary>
+    /// Whether a tile's floor is drawn over an atom, and hides it
+    /// </summary>
+    public bool IsCovered(RendererMetaData atom, Vector2i tile) {
+        return TurfPlanes.TryGetValue(tile, out var plane) && plane > atom.Plane && !Holes.ContainsKey(tile);
     }
 
     /// <summary>

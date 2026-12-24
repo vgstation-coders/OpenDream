@@ -7,7 +7,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// down to the ground, so the two join up.
 /// </summary>
 internal sealed class ShadeDrawer(IView3DOverlay overlay, QuadBatch batch, View3DSettings settings, View3DTiles tiles,
-    View3DSight sight, OpenTurfs openTurfs, TileLighting lighting, Fog fog, FogDrawer fogDrawer) {
+    View3DSight sight, TurfMatcher openTurfs, TileLighting lighting, Fog fog, FogDrawer fogDrawer) {
     /// <summary>
     /// How light it is at the corners of the tile being shaded: bottom left, bottom right, top left and top right
     /// </summary>

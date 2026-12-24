@@ -57,6 +57,35 @@ public sealed partial class View3DRules {
     [DataField("open_turfs")] public List<AtomRule> OpenTurfs = new();
 
     /// <summary>
+    /// The lowest plane of what's under a floor: the plane of bare plating. What's on the planes from this one up to below
+    /// <see cref="FloorPlane"/> is under the floor.
+    /// </summary>
+    [DataField("under_floor_plane")] public int UnderFloorPlane = -1;
+
+    /// <summary>
+    /// The plane of finished floors, which cover what's under them
+    /// </summary>
+    [DataField("floor_plane")] public int FloorPlane;
+
+    /// <summary>
+    /// How far below a finished floor the pipes, cables and plating under it are, in tiles
+    /// </summary>
+    [DataField("under_floor_depth")] public float UnderFloorDepth = 0.25f;
+
+    /// <summary>
+    /// Turfs with no floor over what's under it, such as bare plating. They're drawn lower than other floors, with what lies
+    /// on them. What stands on them stays as high as it is on a floor. A tile with part of a room on it (a wall, a window, a
+    /// table, a conveyor belt) stays level.
+    /// </summary>
+    [DataField("bare_floors")] public List<AtomRule> BareFloors = new();
+
+    /// <summary>
+    /// Floors that show what's under them, such as catwalks and glass. That's drawn lower, and the floor and what lies on it
+    /// aren't.
+    /// </summary>
+    [DataField("clear_floors")] public List<AtomRule> ClearFloors = new();
+
+    /// <summary>
     /// Turfs drawn as walls though they're see-through
     /// </summary>
     [DataField("clear_walls")] public List<AtomRule> ClearWalls = new();

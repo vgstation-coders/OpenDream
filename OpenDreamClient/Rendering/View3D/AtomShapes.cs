@@ -56,6 +56,17 @@ internal static class AtomShapes {
     }
 
     /// <summary>
+    /// Whether an atom's sprite leaves the top half of its icon empty
+    /// </summary>
+    public static bool IsLow(RendererMetaData atom) {
+        if (atom.MainIcon is not { DMI: { } dmi } icon)
+            return false;
+
+        var topHalf = new UIBox2i(0, 0, dmi.IconSize.X, dmi.IconSize.Y / 2);
+        return dmi.GetState(icon.IconState) != null && dmi.GetFilledPixels(icon.IconState, icon.Direction, topHalf) == null;
+    }
+
+    /// <summary>
     /// Whether a movable's pixel offset moves it off its own tile
     /// </summary>
     public static bool IsOffItsTile(RendererMetaData atom, Vector2 atomBase, int iconSize) {

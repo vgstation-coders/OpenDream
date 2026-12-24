@@ -29,6 +29,8 @@ namespace OpenDreamClient.Rendering.View3D;
 /// <item>An atom whose icon has 3D textures for its icon state is a box made from them
 /// (<see cref="Resources.ResourceTypes.Icon3DResource"/>).</item>
 /// <item>Pipes and cables with no floor over them stand out of the ground, rounded (<see cref="SpriteRelief"/>).</item>
+/// <item>Bare plating is lower than a finished floor, with the pipes and cables on it (<see cref="UnderFloor"/>). What
+/// stands there is as high up as on a floor.</item>
 /// <item>What's on a table or a bed is lifted onto it. Whoever lies on a bed turns with it.</item>
 /// </list>
 /// Cards and what hangs on walls show the dir, and the smoothing junction, that faces the camera, so they stay put in
@@ -77,7 +79,9 @@ internal sealed class DreamView3D {
     private readonly ClientView3DRulesManager _rules;
     private readonly View3DCamera _camera = new();
     private readonly View3DTiles _tiles = new();
-    private readonly OpenTurfs _openTurfs;
+    private readonly TurfMatcher _openTurfs;
+    private readonly TurfMatcher _bareFloors;
+    private readonly TurfMatcher _clearFloors;
 
     private readonly ModelIcons _icons;
     private readonly ModelLayout _models;
@@ -122,23 +126,27 @@ internal sealed class DreamView3D {
         _settings = new(cvars, onViewChanged);
 
         _batch = new(overlay, _camera);
-        _openTurfs = new(overlay, _rules);
+        _openTurfs = new(overlay, _rules, list => list.OpenTurfs);
+        _bareFloors = new(overlay, _rules, list => list.BareFloors);
+        _clearFloors = new(overlay, _rules, list => list.ClearFloors);
         Sight = new(_tiles);
         World = new(overlay, _tiles, clyde);
 
         _icons = new(resources);
         _models = new(overlay, _rules, _tiles, _icons);
         var shadows = new CardShadows(_batch, _camera, _settings, _tiles, clyde);
-        _classifier = new(overlay, _rules, _tiles, Sight, _icons, _models, shadows);
+        var underFloor = new UnderFloor(_camera, _rules, _settings, _tiles, _bareFloors, _clearFloors);
+        _classifier = new(overlay, _rules, _tiles, Sight, _icons, _models, shadows, underFloor);
 
         var lighting = new TileLighting(overlay, _tiles, _openTurfs);
         _fog = new(overlay, _camera, _rules, _tiles, Sight, _openTurfs, lighting);
-        _placer = new(overlay, _camera, _rules, _tiles);
+        _placer = new(overlay, _camera, _rules, _tiles, underFloor);
 
         _sides = new(_camera, _tiles, _fog);
-        _reliefShapes = new(overlay, _tiles, textureMasks, clyde);
-        _sheetDrawer = new(_batch, _camera, _fog);
-        _reliefDrawer = new(_batch, _camera, _reliefShapes);
+        var holes = new HoleDrawer(overlay, _batch, _camera, _rules, _tiles);
+        _reliefShapes = new(overlay, _rules, _tiles, textureMasks, clyde);
+        _sheetDrawer = new(overlay, _batch, _camera, _tiles, _fog, holes);
+        _reliefDrawer = new(_batch, _camera, _reliefShapes, holes);
         _modelDrawer = new(_camera, new ModelFaces(_batch, _camera, timing));
         _panelDrawer = new(overlay, _batch, _camera, _rules, _tiles);
         _fenceDrawer = new(_batch, _camera, _tiles);
@@ -152,7 +160,7 @@ internal sealed class DreamView3D {
         var fogDrawer = new FogDrawer(overlay, _batch, _rules, _tiles, _fog, clyde, timing);
         var shade = new ShadeDrawer(overlay, _batch, _settings, _tiles, Sight, _openTurfs, lighting, _fog, fogDrawer);
         var standing = new StandingLight(overlay, _camera, _tiles, lighting, silhouette);
-        _ground = new(overlay, _tiles, World, _fog, fogDrawer, shade, shadows, standing, _modelDrawer, _reliefDrawer);
+        _ground = new(overlay, _tiles, World, _fog, fogDrawer, shade, shadows, standing, _modelDrawer, _reliefDrawer, holes);
     }
 
     /// <summary>
@@ -217,6 +225,8 @@ internal sealed class DreamView3D {
         _tiles.Visibility = visibility;
         _tiles.LightingPlane = lightingPlane;
         _openTurfs.Begin(map);
+        _bareFloors.Begin(map);
+        _clearFloors.Begin(map);
     }
 
     /// <inheritdoc cref="AtomClassifier.Classify"/>
@@ -433,6 +443,7 @@ internal sealed class DreamView3D {
             return drawn.AtomBase + onTop with { Y = front + onTop.Y * (1 - front) };
         }
 
-        return ground;
+        // The whole tile of bare plating can be clicked at the height of the floor, but the pipes on it are further down
+        return drawn is { Lift: < 0, IsTurf: false } ? _camera.RaiseTo(drawn.Lift, ground) : ground;
     }
 }

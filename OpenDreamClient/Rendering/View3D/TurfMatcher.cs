@@ -4,9 +4,12 @@ using Robust.Shared.Map.Components;
 namespace OpenDreamClient.Rendering.View3D;
 
 /// <summary>
-/// Finds the turfs that stay black where the player can't see, such as space (<see cref="View3DRules.OpenTurfs"/>)
+/// Finds the turfs that one of the lists in <see cref="View3DRules"/> picks, whether they're drawn this frame or not
 /// </summary>
-internal sealed class OpenTurfs(IView3DOverlay overlay, ClientView3DRulesManager rules) {
+/// <param name="overlay">Knows the turfs</param>
+/// <param name="rules">The game's rules</param>
+/// <param name="list">The list in them</param>
+internal sealed class TurfMatcher(IView3DOverlay overlay, ClientView3DRulesManager rules, Func<View3DRules, List<AtomRule>> list) {
     /// <summary>
     /// Whether turfs are some of them, by their appearance
     /// </summary>
@@ -29,17 +32,19 @@ internal sealed class OpenTurfs(IView3DOverlay overlay, ClientView3DRulesManager
     }
 
     public bool Contains(Vector2i tile) {
-        if (rules.Current.OpenTurfs.Count == 0 || _map is not { } map)
+        var picked = list(rules.Current);
+        if (picked.Count == 0 || _map is not { } map)
             return false;
 
         var turfId = overlay.FindTurfId(map, tile);
-        if (_known.TryGetValue(turfId, out var open))
-            return open;
+        if (_known.TryGetValue(turfId, out var contained))
+            return contained;
         if (overlay.FindTurfAppearance(turfId) is not { } appearance) // Not loaded yet
             return false;
 
-        open = rules.Current.OpenTurfs.Match(appearance.Plane, appearance.Layer, appearance.Name, appearance.IconState);
-        _known.Add(turfId, open);
-        return open;
+        var plane = DreamViewOverlay.ResolvePlane(appearance.Plane);
+        contained = picked.Match(plane, appearance.Layer, appearance.Name, appearance.IconState);
+        _known.Add(turfId, contained);
+        return contained;
     }
 }

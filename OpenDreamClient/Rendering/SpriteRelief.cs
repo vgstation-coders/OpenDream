@@ -12,7 +12,8 @@ namespace OpenDreamClient.Rendering;
 /// sprite is there and how far in from its edge the pixel is: a pipe is as high as it's wide, and round. The columns are
 /// drawn a layer at a time, one pixel high each, from the ground up. The camera is always above them, so each layer covers
 /// what's under it.
-/// What's drawn above something else in 2D lies on top of it: a cable goes over the pipe it crosses.
+/// What's drawn above something else in 2D lies on top of it: a cable goes over the pipe it crosses. It rises to it gradually,
+/// and leaves a gap between it and the ground there.
 /// </remarks>
 public static class SpriteRelief {
     /// <summary>
@@ -36,6 +37,17 @@ public static class SpriteRelief {
     private const float DiveLength = 7;
 
     /// <summary>
+    /// How far before what it crosses a sprite starts rising, for each pixel it has to rise. It's less where the sprite ends
+    /// before that.
+    /// </summary>
+    private const float ClimbLength = 2;
+
+    /// <summary>
+    /// How light the slope of a sprite that rises over another one is, next to its top
+    /// </summary>
+    private const float SlopeLight = 0.9f;
+
+    /// <summary>
     /// The furthest from an edge that's looked for, in pixels. Further in, it's all the same height.
     /// </summary>
     private const int Reach = 10;
@@ -43,6 +55,7 @@ public static class SpriteRelief {
     private const byte FilledAlpha = 128;
 
     private static readonly (int X, int Y)[] Steps = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+    private static readonly (int X, int Y)[] DiagonalSteps = [(1, 1), (-1, 1), (1, -1), (-1, -1)];
 
     /// <summary>
     /// The layers of one sprite, and how high it leaves the tile
@@ -143,6 +156,16 @@ public static class SpriteRelief {
         var newTops = (byte[])tops.Clone();
         var highest = 0;
 
+        var grounds = new int[size * size];
+        for (var y = 0; y < size; y++) {
+            for (var x = 0; x < size; x++) {
+                if (TileIndex(x, y) is var tile and not -1)
+                    grounds[y * size + x] = under[tile];
+            }
+        }
+
+        SmoothClimbs(grounds, pixels, thickness, size);
+
         for (var y = 0; y < size; y++) {
             for (var x = 0; x < size; x++) {
                 var i = y * size + x;
@@ -150,7 +173,7 @@ public static class SpriteRelief {
                     continue;
 
                 var tile = TileIndex(x, y);
-                var ground = tile == -1 ? 0 : under[tile];
+                var ground = grounds[i];
                 var painted = tile == -1 ? 0 : tops[tile];
                 var thick = thickness[i] == 0 ? 0 : Math.Max(1, (int)MathF.Round(thickness[i] * DiveScale(x, y)));
 
@@ -162,7 +185,8 @@ public static class SpriteRelief {
             }
         }
 
-        // Where it goes up or down steeply, its columns reach down to the ones next to them
+        // Where it goes up or down, its columns reach down to the ones next to them
+        var climbs = new int[size * size]; // How far down along the sprite, rather than at its round sides
         var lowest = highest;
         for (var y = 0; y < size; y++) {
             for (var x = 0; x < size; x++) {
@@ -172,8 +196,11 @@ public static class SpriteRelief {
 
                 foreach (var (stepX, stepY) in Steps) {
                     int nextX = x + stepX, nextY = y + stepY;
-                    if (nextX >= 0 && nextY >= 0 && nextX < size && nextY < size && columnTops[nextY * size + nextX] != 0)
-                        columnBottoms[i] = Math.Min(columnBottoms[i], columnTops[nextY * size + nextX] - 1);
+                    if (nextX < 0 || nextY < 0 || nextX >= size || nextY >= size || columnTops[nextY * size + nextX] == 0)
+                        continue;
+
+                    columnBottoms[i] = Math.Min(columnBottoms[i], columnTops[nextY * size + nextX] - 1);
+                    climbs[i] = Math.Max(climbs[i], grounds[i] - grounds[nextY * size + nextX]);
                 }
 
                 lowest = Math.Min(lowest, columnBottoms[i]);
@@ -186,8 +213,12 @@ public static class SpriteRelief {
 
             layers[layer] = new Rgba32[size * size];
             for (var i = 0; i < columnTops.Length; i++) {
-                if (height >= columnBottoms[i] && height < columnTops[i])
-                    layers[layer][i] = ShadeSide(pixels[i], height - columnBottoms[i] + 1, columnTops[i] - columnBottoms[i]);
+                if (height < columnBottoms[i] || height >= columnTops[i])
+                    continue;
+
+                layers[layer][i] = height < columnTops[i] - 1 && height >= columnTops[i] - 1 - climbs[i]
+                    ? Darken(pixels[i], SlopeLight)
+                    : ShadeSide(pixels[i], height - columnBottoms[i] + 1, columnTops[i] - columnBottoms[i]);
             }
         }
 
@@ -218,8 +249,14 @@ public static class SpriteRelief {
             for (var y = 0; y < size; y++) {
                 for (var x = 0; x < size; x++) {
                     var tile = TileIndex(x, y);
-                    if (tile == -1 || newTops[tile] != 0)
+                    if (tile == -1)
                         continue;
+
+                    if (newTops[tile] != 0) {
+                        if (columnBottoms[y * size + x] > 0 && tops[tile] == 0) // It's above the bare ground here
+                            shade[y * size + x] = new Rgba32(0, 0, 0, 90);
+                        continue;
+                    }
 
                     var nearest = int.MaxValue; // Squared
                     for (var j = Math.Max(0, y - 2); j <= Math.Min(size - 1, y + 2); j++) {
@@ -239,6 +276,90 @@ public static class SpriteRelief {
     }
 
     /// <summary>
+    /// Makes a sprite rise gradually to what it lies on, rather than all at once
+    /// </summary>
+    /// <param name="grounds">How high what's under each pixel of the sprite is. It's changed to how high the sprite is there.</param>
+    /// <param name="pixels">The sprite, row by row from the top</param>
+    /// <param name="thickness">How thick it is, see <see cref="FindThickness"/></param>
+    /// <param name="size">How wide and high it is</param>
+    private static void SmoothClimbs(int[] grounds, Rgba32[] pixels, byte[] thickness, int size) {
+        var under = (int[])grounds.Clone();
+        var highest = 0;
+        for (var i = 0; i < under.Length; i++) {
+            if (thickness[i] != 0)
+                highest = Math.Max(highest, under[i]);
+        }
+
+        if (highest == 0)
+            return;
+
+        var sprite = new bool[size * size];
+        var edges = new bool[size * size]; // Where it leaves its icon, and goes on on the next tile
+        for (var i = 0; i < sprite.Length; i++) {
+            sprite[i] = pixels[i].A != 0;
+            edges[i] = sprite[i] && (i % size == 0 || i % size == size - 1 || i / size == 0 || i / size == size - 1);
+        }
+
+        // It's as high as the highest of the climbs to everything it lies on
+        for (var height = 1; height <= highest; height++) {
+            var level = height;
+            var fromTop = FindDistances(sprite, size, i => thickness[i] != 0 && under[i] >= level);
+
+            // It has to be down at its edges, to meet the sprite on the next tile. It's up at one if any of its width there is.
+            var alongEdge = FindDistances(edges, size, i => fromTop[i] == 0);
+            var fromEdge = FindDistances(sprite, size, i => edges[i] && float.IsPositiveInfinity(alongEdge[i]));
+
+            for (var i = 0; i < under.Length; i++) {
+                if (fromTop[i] is 0 or float.PositiveInfinity)
+                    continue;
+
+                var into = fromTop[i] / Math.Min(ClimbLength * height, fromTop[i] + fromEdge[i]);
+                if (into < 1)
+                    grounds[i] = Math.Max(grounds[i], (int)MathF.Round(height * (1 - into * into * (3 - 2 * into))));
+            }
+        }
+    }
+
+    /// <summary>
+    /// How far each pixel of a shape is from the nearest one that it starts from, without leaving the shape. Infinity if it
+    /// can't be reached.
+    /// </summary>
+    private static float[] FindDistances(bool[] shape, int size, Func<int, bool> isStart) {
+        var distances = new float[size * size];
+        var queue = new Queue<int>();
+        for (var i = 0; i < distances.Length; i++) {
+            distances[i] = float.PositiveInfinity;
+            if (!shape[i] || !isStart(i))
+                continue;
+
+            distances[i] = 0;
+            queue.Enqueue(i);
+        }
+
+        while (queue.TryDequeue(out var i)) {
+            foreach (var step in Steps)
+                Visit(i, step, 1);
+            foreach (var step in DiagonalSteps)
+                Visit(i, step, MathF.Sqrt(2));
+        }
+
+        return distances;
+
+        void Visit(int from, (int X, int Y) step, float length) {
+            int x = from % size + step.X, y = from / size + step.Y;
+            if (x < 0 || y < 0 || x >= size || y >= size)
+                return;
+
+            var to = y * size + x;
+            if (!shape[to] || distances[to] <= distances[from] + length)
+                return;
+
+            distances[to] = distances[from] + length;
+            queue.Enqueue(to);
+        }
+    }
+
+    /// <summary>
     /// How high a quarter circle is, part of the way in from its foot. Both from 0 to 1.
     /// </summary>
     private static float Rise(float into) {
@@ -254,7 +375,10 @@ public static class SpriteRelief {
         if (height == top)
             return pixel;
 
-        var light = 0.45f + 0.35f * height / top;
+        return Darken(pixel, 0.45f + 0.35f * height / top);
+    }
+
+    private static Rgba32 Darken(Rgba32 pixel, float light) {
         return new Rgba32((byte)(pixel.R * light), (byte)(pixel.G * light), (byte)(pixel.B * light), pixel.A);
     }
 }

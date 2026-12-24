@@ -10,7 +10,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// atom to be known.
 /// </summary>
 internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesManager rules, View3DTiles tiles,
-    View3DSight sight, ModelIcons icons, ModelLayout models, CardShadows shadows) {
+    View3DSight sight, ModelIcons icons, ModelLayout models, CardShadows shadows, UnderFloor underFloor) {
     /// <summary>
     /// What's known about the atom being classified
     /// </summary>
@@ -211,7 +211,7 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesMa
     private bool StandsOutOfGround(in Atom atom, out bool boxy) {
         boxy = rules.Current.Fittings.Match(atom.Sprite);
 
-        return (boxy || rules.Current.Pipes.Match(atom.Sprite)) && !ReliefShapes.IsCovered(tiles, atom.Sprite, atom.Tile);
+        return (boxy || rules.Current.Pipes.Match(atom.Sprite)) && !tiles.IsCovered(atom.Sprite, atom.Tile);
     }
 
     private void NoteOpacity(in Atom atom) {
@@ -232,8 +232,30 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesMa
             return false;
 
         // Any sight of its tile will do for part of a room, so that a row of windows or tables has no gaps
-        var partOfRoom = atom.IsTable || atom.IsDoorModel || atom.Kind is View3DKind.Block or View3DKind.Panel or View3DKind.Grating or View3DKind.Fence;
-        return partOfRoom ? !sight.SeesSomeOf(atom.Tile) : !sight.SeesMiddleOf(atom.Base);
+        return IsPartOfRoom(atom) ? !sight.SeesSomeOf(atom.Tile) : !sight.SeesMiddleOf(atom.Base);
+    }
+
+    /// <summary>
+    /// Whether an atom is a wall, a window, a door, a table or the like, rather than something in the room
+    /// </summary>
+    private static bool IsPartOfRoom(in Atom atom) {
+        return atom.IsTable || atom.IsDoorModel || atom.Kind is View3DKind.Block or View3DKind.Panel or View3DKind.Grating or View3DKind.Fence;
+    }
+
+    /// <summary>
+    /// Whether an atom is what's left of a broken grille, which doesn't take a whole floor to stand on
+    /// </summary>
+    private static bool IsStub(in Atom atom) {
+        return atom is { Kind: View3DKind.Grating, IsCurtain: false } && AtomShapes.IsLow(atom.Sprite);
+    }
+
+    /// <summary>
+    /// Whether an atom lies flat among what stands up, like a conveyor belt or an open firelock, which cover their tile as a
+    /// floor would. Something turned on its side doesn't.
+    /// </summary>
+    private bool IsOnFloor(in Atom atom) {
+        return atom is { IsTurf: false, Kind: View3DKind.Flat } && rules.Current.UprightPlane != 0 &&
+               atom.Sprite.Plane == rules.Current.UprightPlane && !AtomShapes.IsOnItsSide(atom.Sprite.TransformToApply);
     }
 
     /// <param name="atom">The atom</param>
@@ -285,6 +307,11 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesMa
     /// Notes what an atom is for those on the tiles around it
     /// </summary>
     private void NoteTile(in Atom atom) {
+        if (atom is { IsTurf: true, Kind: View3DKind.Flat })
+            underFloor.NoteTurf(atom.Tile, atom.Base);
+        else if ((IsPartOfRoom(atom) && !IsStub(atom)) || IsOnFloor(atom))
+            tiles.Level.Add(atom.Tile);
+
         if (atom.IsTable) {
             tiles.Tables[atom.Tile] = atom.Sprite;
         } else if (atom.Kind == View3DKind.Block) {
@@ -320,8 +347,10 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesMa
         var along = DoorDrawer.IsWideEastWest(atom.Sprite, size.Y, iconSize) ? new Vector2i(1, 0) : new Vector2i(0, 1);
 
         tiles.Doors[atom.Tile] = atom.Sprite;
-        for (var i = 1; i < size.X / iconSize; i++)
+        for (var i = 1; i < size.X / iconSize; i++) {
             tiles.Boxes.Add(atom.Tile + along * i);
+            tiles.Level.Add(atom.Tile + along * i);
+        }
     }
 
     /// <summary>
@@ -384,6 +413,7 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesMa
         into.AtomBase = atom.Base;
         into.AtomTile = atom.Tile;
         into.Atom = atom.Sprite;
+        into.IsTurf = atom.IsTurf;
         into.Anchor2D = atom.Anchor;
         into.Ground = atom.Ground;
         into.HangsOnWindow = atom.IsWindowHigh;

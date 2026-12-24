@@ -79,10 +79,12 @@ internal sealed partial class DreamViewOverlay : IView3DOverlay {
         }
 
         return lightingPlane;
-
-        // A plane with FLOAT_PLANE taken off, as it is for anything without a parent
-        static int ResolvePlane(int plane) => plane < -10000 ? plane + 32767 : plane;
     }
+
+    /// <summary>
+    /// A plane with FLOAT_PLANE taken off, as it is for anything without a parent
+    /// </summary>
+    public static int ResolvePlane(int plane) => plane < -10000 ? plane + 32767 : plane;
 
     /// <summary>
     /// Starts drawing a plane's sprites onto its render target, which may be bigger than one pixel per icon pixel
