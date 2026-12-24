@@ -11,8 +11,9 @@ public static class ParamsHelpers {
     /// <summary>
     /// Enumerates every parameter of a winset() string. These are list2params() strings, except that a value in
     /// double quotes may contain ';', '&amp;' and '=', and is kept exactly as written (quotes included).
-    /// Like BYOND, spaces around a key or value are ignored, so "background-color = #fff" works. A space after a value
-    /// ends it, and another parameter can follow without a ';', as in "mainwindow.macro=macro input.focus=true".
+    /// Like BYOND, spaces around a key or value are ignored, so "background-color = #fff" works. A space or a line
+    /// break after a value ends it, and another parameter can follow without a ';', as in "mainwindow.macro=macro input.focus=true".
+    /// The values are for the DMF parser to read, so one that has been decoded is in quotes.
     /// A repeated parameter is only given once, with its last value.
     /// </summary>
     public static List<KeyValuePair<string, string>> EnumerateWinsetParams(string winsetParams) {
@@ -40,7 +41,7 @@ public static class ParamsHelpers {
                 else if (valueStart.StartsWith('\'') && valueStart.IndexOf('\'', 1) is var closingQuote and not -1) // A file name
                     valueLength = closingQuote + 1;
                 else
-                    valueLength = IndexOfOutsideQuotes(valueStart, ' ');
+                    valueLength = IndexOfOutsideQuotes(valueStart, ' ', '\t', '\r', '\n');
 
                 if (valueLength == -1)
                     valueLength = valueStart.Length;
@@ -54,7 +55,8 @@ public static class ParamsHelpers {
 
         void Add(string rawKey, string rawValue) {
             var key = DecodeOutsideQuotes(rawKey);
-            var value = DecodeOutsideQuotes(rawValue);
+            // A conditional isn't one value, so it can't be put in quotes
+            var value = IndexOfOutsideQuotes(rawValue, '?') == -1 ? DecodeValue(rawValue) : DecodeOutsideQuotes(rawValue);
 
             if (index.TryGetValue(key, out var existing)) {
                 result[existing] = new(key, value);
@@ -106,7 +108,7 @@ public static class ParamsHelpers {
         yield return text.Substring(start);
     }
 
-    private static int IndexOfOutsideQuotes(string text, char searchFor) {
+    private static int IndexOfOutsideQuotes(string text, params char[] searchFor) {
         var inQuotes = false;
 
         for (var i = 0; i < text.Length; i++) {
@@ -116,12 +118,24 @@ public static class ParamsHelpers {
                 i++;
             } else if (c == '"') {
                 inQuotes = !inQuotes;
-            } else if (!inQuotes && c == searchFor) {
+            } else if (!inQuotes && Array.IndexOf(searchFor, c) != -1) {
                 return i;
             }
         }
 
         return -1;
+    }
+
+    /// <summary>
+    /// Url-decodes a value, unless it's in quotes. What was decoded is put in quotes, because the DMF parser would take
+    /// a space or a quote in it for syntax: "command=say+%22hi%22" only ran "say".
+    /// </summary>
+    private static string DecodeValue(string text) {
+        if (text.StartsWith('"') || text.StartsWith('\''))
+            return text;
+
+        var decoded = HttpUtility.UrlDecode(text);
+        return decoded == text ? text : new DMFPropertyString(decoded).AsArg();
     }
 
     /// <summary>

@@ -613,22 +613,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         string? element = queryParams.Get("element");
         queryParams.Remove("element");
 
-        // Wrap each parameter in quotes so the entire value is used
-        foreach (var paramKey in queryParams.AllKeys) {
-            var paramValue = queryParams[paramKey];
-            if (paramValue == null)
-                continue;
-
-            queryParams.Set(paramKey, $"\"{paramValue}\"");
-        }
-
-        // Reassemble the query params without element then convert to winset syntax
-        var modifiedQuery = queryParams.ToString();
-        modifiedQuery = HttpUtility.UrlDecode(modifiedQuery);
-        modifiedQuery = modifiedQuery!.Replace('&', ';'); // TODO: More robust parsing
-
         // We can finally call winset
-        InterfaceManager.WinSet(element, modifiedQuery);
+        InterfaceManager.WinSet(element, ParamsHelpers.ToWinsetParams(queryParams.ToString() ?? string.Empty));
     }
 
     /// <summary>
