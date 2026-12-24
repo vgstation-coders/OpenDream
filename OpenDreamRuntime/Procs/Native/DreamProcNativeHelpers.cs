@@ -1,5 +1,6 @@
 using OpenDreamRuntime.Objects;
 using OpenDreamShared.Dream;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using OpenDreamRuntime.Objects.Types;
 using System.Text;
@@ -19,6 +20,11 @@ internal static partial class DreamProcNativeHelpers {
         'o', 'p', 'q', 'r', 's', 't', 'u', 'v',
         'w', 'x', 'y', 'z'
     ];
+
+    // What C's isspace() is true for
+    private const string CWhitespace = " \t\n\v\f\r";
+
+    private static readonly double[] PowersOfTen = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15];
 
     private static readonly AtomDirection[] AtomDirs = [
         AtomDirection.North, AtomDirection.South, AtomDirection.East, AtomDirection.West, AtomDirection.Northeast,
@@ -786,67 +792,171 @@ internal static partial class DreamProcNativeHelpers {
         }
     }
 
+    /// <summary>
+    /// Reads the number that a text starts with. Gives null if there isn't one.
+    /// </summary>
     /// <remarks>
-    /// It's a very BYONDish converter. Probably, you don't want to reuse it somewhere aside from the text2num implementation
+    /// It's a very BYONDish converter. Probably, you don't want to reuse it somewhere aside from the text2num implementation.<br/>
+    /// BYOND reads base 10 with C's strtod(), and every other base with its strtoul() on 32 bits. This does what those do.
     /// </remarks>
-    public static double? StringToDouble(ReadOnlySpan<char> value, int radix) {
-        if (value == null || value.IsEmpty)
-            return null;
-
+    public static double? StringToDouble(ReadOnlySpan<char> text, int radix) {
         if (radix < 2 || radix > 36)
             throw new DMException($"Invalid radix: {radix}");
 
-        bool negative = value[0] == '-';
-        if (negative || value[0] == '+')
-            value = value.Slice(1);
-
-        if (value.StartsWith("0x")) {
-            if (radix == 10 || radix == 16) {
-                radix = 16;
-                value = value.Slice(2);
-            }
-        }
-
-        int letterDigitsVariety = Math.Max(radix - 10, 0);
-
-        double? result = null;
-        int fractionalGrade = 0;
-
-        foreach (char c in value) {
-            if (c == '.') {
-                if (fractionalGrade != 0)
-                    break;
-                fractionalGrade = 1;
-                continue;
-            }
-
-            int digit = c;
-            if (!char.IsAsciiDigit(c)) {
-                if (c >= 'A' && c < 'A' + letterDigitsVariety) {
-                    digit -= 'A' - 10;
-                } else if (c >= 'a' && c < 'a' + letterDigitsVariety) {
-                    digit -= 'a' - 10;
-                } else {
-                    break;
-                }
-            } else {
-                digit -= '0';
-            }
-
-            result ??= 0;
-            if (fractionalGrade == 0)
-                result = result * radix + digit;
-            else {
-                result += digit / Math.Pow(radix, fractionalGrade);
-                fractionalGrade++;
-            }
-        }
-
-        if (negative && result != null)
-            result *= -1;
-
-        return result;
+        return radix == 10 ? ReadInDecimal(text) : ReadInRadix(text, radix);
     }
+
+    private static double? ReadInDecimal(ReadOnlySpan<char> text) {
+        text = text.TrimStart(CWhitespace);
+
+        bool negative = text.StartsWith('-');
+        if (negative || text.StartsWith('+'))
+            text = text[1..];
+
+        double? result = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            ? ReadHexadecimal(text[2..])
+            : ReadDecimal(text);
+
+        if (result is null || !float.IsFinite((float)result)) // Not a number, or too large for one
+            return null;
+
+        return negative ? -result : result;
+    }
+
+    private static double? ReadDecimal(ReadOnlySpan<char> text) {
+        long digits = 0; // As if there was no decimal point. Only right for the first 18 of them.
+        int end = 0;
+        for (; end < text.Length && char.IsAsciiDigit(text[end]); end++)
+            digits = digits * 10 + (text[end] - '0');
+
+        int digitCount = end;
+        int fractionDigitCount = 0;
+        if (end < text.Length && text[end] == '.') {
+            for (end++; end < text.Length && char.IsAsciiDigit(text[end]); end++) {
+                digits = digits * 10 + (text[end] - '0');
+                fractionDigitCount++;
+            }
+
+            digitCount += fractionDigitCount;
+        }
+
+        if (digitCount == 0)
+            return null;
+
+        int mantissaEnd = end;
+        if (end < text.Length && text[end] is 'e' or 'E') {
+            int exponentEnd = end + 1;
+            if (exponentEnd < text.Length && text[exponentEnd] is '+' or '-')
+                exponentEnd++;
+
+            // Without a number after it, the E isn't part of this one
+            while (exponentEnd < text.Length && char.IsAsciiDigit(text[exponentEnd]))
+                end = ++exponentEnd;
+        }
+
+        // Nearly all of them are short. These doubles are exact, so the quotient is as close as can be.
+        if (end == mantissaEnd && digitCount < PowersOfTen.Length)
+            return digits / PowersOfTen[fractionDigitCount];
+
+        return double.Parse(text[..end], NumberStyles.Float, CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Reads what comes after the 0x of a C hexadecimal number, such as 1F, 1.8 or 1.8p4 (1.5 * 2^4)
+    /// </summary>
+    private static double ReadHexadecimal(ReadOnlySpan<char> text) {
+        double result = 0;
+        int exponent = 0;
+        bool inFraction = false;
+
+        for (int i = 0; i < text.Length; i++) {
+            if (char.IsAsciiHexDigit(text[i])) {
+                result = result * 16 + GetDigit(text[i]);
+                if (inFraction)
+                    exponent -= 4;
+            } else if (text[i] == '.' && !inFraction) {
+                inFraction = true;
+            } else {
+                if (text[i] is 'p' or 'P')
+                    exponent += ReadExponent(text[(i + 1)..]);
+                break;
+            }
+        }
+
+        return Math.ScaleB(result, exponent);
+    }
+
+    private static double? ReadInRadix(ReadOnlySpan<char> text, int radix) {
+        bool negative = text.StartsWith('-');
+        if (negative)
+            text = text[1..];
+
+        int length = ReadUnsigned(text, radix, out uint whole);
+        if (length == 0)
+            return null;
+
+        double result = whole;
+        text = text[length..];
+        if (text.StartsWith('.')) {
+            text = text[1..];
+            length = ReadUnsigned(text, radix, out uint fraction);
+            result += fraction / Math.Pow(radix, length);
+            text = text[length..];
+        }
+
+        // Where E isn't a digit, a power of the radix can follow it
+        if (text.StartsWith('e') || text.StartsWith('E'))
+            result *= Math.Pow(radix, ReadExponent(text[1..].TrimStart(CWhitespace)));
+
+        return negative ? 0 - (float)result : result; // Unlike in base 10, there's no -0
+    }
+
+    /// <summary>
+    /// C's strtoul() on 32 bits. A number that doesn't fit becomes the highest one, and a negative one wraps around.
+    /// </summary>
+    /// <returns>How much of the text it read, 0 if that has no number</returns>
+    private static int ReadUnsigned(ReadOnlySpan<char> text, int radix, out uint value) {
+        int start = text.Length - text.TrimStart(CWhitespace).Length;
+        bool negative = text[start..].StartsWith('-');
+        if (negative || text[start..].StartsWith('+'))
+            start++;
+        if (radix == 16 && text[start..].StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            start += 2;
+
+        int end = start;
+        ulong result = 0;
+        while (end < text.Length && GetDigit(text[end]) < radix)
+            result = Math.Min(result * (uint)radix + (uint)GetDigit(text[end++]), uint.MaxValue + 1UL);
+
+        value = result > uint.MaxValue ? uint.MaxValue : (uint)result;
+        if (negative && result <= uint.MaxValue)
+            value = 0 - value;
+
+        return end > start ? end : 0;
+    }
+
+    private static int ReadExponent(ReadOnlySpan<char> text) {
+        bool negative = text.StartsWith('-');
+        if (negative || text.StartsWith('+'))
+            text = text[1..];
+
+        int exponent = 0;
+        foreach (char c in text) {
+            if (!char.IsAsciiDigit(c))
+                break;
+
+            exponent = Math.Min(exponent * 10 + (c - '0'), 99999); // Any number is 0 or infinite long before that
+        }
+
+        return negative ? -exponent : exponent;
+    }
+
+    private static int GetDigit(char c) => c switch {
+        >= '0' and <= '9' => c - '0',
+        >= 'a' and <= 'z' => c - 'a' + 10,
+        >= 'A' and <= 'Z' => c - 'A' + 10,
+        _ => int.MaxValue
+    };
 
     public static string ToBase(int value, int radix) {
         if(radix > 36) {

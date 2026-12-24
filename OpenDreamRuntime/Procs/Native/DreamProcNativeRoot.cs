@@ -2892,18 +2892,14 @@ internal static class DreamProcNativeRoot {
 
         if (value.TryGetValueAsString(out string? valueAsString)) {
             bundle.GetArgument(1, "radix").TryGetValueAsInteger(out var radix);
-            valueAsString = valueAsString.Trim();
-
             double? valueAsDouble = DreamProcNativeHelpers.StringToDouble(valueAsString, radix);
             if (valueAsDouble.HasValue)
                 return new DreamValue(valueAsDouble.Value);
             return DreamValue.Null;
         } else if (value.Type == DreamValueType.Float) {
             return value;
-        } else if (value.IsNull) {
-            return DreamValue.Null;
         } else {
-            throw new DMException($"Invalid argument to text2num: {value}");
+            return DreamValue.Null;
         }
     }
 
