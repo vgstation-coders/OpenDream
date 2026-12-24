@@ -202,6 +202,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// </summary>
     protected override void DisposeBehavior() {
         _cvars.Dispose();
+        foreach (var renderer in _unusedSecondaryMapRenderers)
+            renderer.Dispose();
+
         base.DisposeBehavior();
     }
 

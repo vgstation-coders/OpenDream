@@ -1,10 +1,12 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
+using OpenDreamClient.Interface.Controls;
 using OpenDreamClient.States;
 using OpenDreamClient.States.MainMenu;
 using OpenDreamShared.Network.Messages;
@@ -72,6 +74,20 @@ public sealed partial class GameTests {
             await Client.WaitPost(() => Client.ResolveDependency<IDreamInterfaceManager>()
                 .WinSet("mainwindow.credits", $"is-visible={(shown ? "true" : "false")}"));
             await Client.WaitRunTicks(2); // Lays it out
+        }
+
+        /// <summary>Adds a map during the round, as vgstation13 does for its popups</summary>
+        public async Task AddSecondaryMap() {
+            var interfaceManager = Client.ResolveDependency<IDreamInterfaceManager>();
+            await Client.WaitPost(() => {
+                interfaceManager.LoadInterfaceFromSource(CreditsInterface);
+                interfaceManager.WinSet("mainwindow.popupmap", "parent=mainwindow;type=map;size=100x100");
+            });
+            await Client.WaitRunTicks(2);
+
+            var map = interfaceManager.Windows["mainwindow"].ChildControls.OfType<ControlMap>()
+                .Single(control => control.Id.Value == "popupmap");
+            Assert.That(map.SecondaryView, Is.Not.Null);
         }
 
         public async Task Disconnect() {
@@ -170,6 +186,34 @@ public sealed partial class GameTests {
         await client.Client.WaitRunTicks(5);
         Assert.That(client.Redials, Is.EqualTo(new[] { "ss14://game.example.com:1212" }));
         await client.Disconnect();
+    }
+
+    /// <summary>
+    /// A map added during the round doesn't keep the client from leaving, and one can be added again on the next server.
+    /// This leaves after the credits, as .reconnect can't fail here: the test network only disconnects after it's done.
+    /// </summary>
+    [Test]
+    public async Task LeaveWithSecondaryMap() {
+        var client = await StartRejoinClient(false);
+
+        for (var i = 0; i < 2; i++) {
+            await client.AddSecondaryMap();
+            await client.ShowCredits(true);
+            await client.Disconnect();
+            await client.RunFor(1);
+            Assert.That(client.CurrentState, Is.TypeOf<InGameState>());
+
+            await client.ShowCredits(false);
+            await client.Client.WaitRunTicks(5);
+            Assert.That(client.CurrentState, Is.TypeOf<MainMenuState>());
+
+            await client.Client.WaitPost(() =>
+                client.Client.ResolveDependency<IClientNetManager>().ClientConnect(null!, 0, "Rejoiner"));
+            await client.RunTicksWithServer(20);
+            Assert.That(client.Client.ResolveDependency<IBaseClient>().RunLevel, Is.EqualTo(ClientRunLevel.InGame));
+        }
+
+        await client.Disconnect(); // The next test uses the same name
     }
 
     /// <summary>
