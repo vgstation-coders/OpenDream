@@ -150,7 +150,7 @@ public class DreamObject {
     /// <summary>
     ///     Del() the object, cleaning up its variables and refs to allow the .NET GC to collect it.
     /// </summary>
-    public void Delete() {
+    public virtual void Delete() {
         if (Deleting || Deleted)
             return;
 

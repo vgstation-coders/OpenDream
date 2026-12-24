@@ -26,6 +26,8 @@ public sealed class DummyDreamMapManager : IDreamMapManager {
 
     public void SetTurf(DreamObjectTurf turf, DreamObjectDefinition type, DreamProcArguments creationArguments) { }
 
+    public void SetDefaultTurf(DreamObjectTurf turf) { }
+
     public void SetTurfAppearance(DreamObjectTurf turf, ImmutableAppearance appearance) { }
 
     public void SetTurfAppearance(DreamObjectTurf turf, MutableAppearance appearance) { }

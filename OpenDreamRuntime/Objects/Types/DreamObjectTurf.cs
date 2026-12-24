@@ -5,6 +5,9 @@ using OpenDreamShared.Dream;
 namespace OpenDreamRuntime.Objects.Types;
 
 public sealed class DreamObjectTurf : DreamObjectAtom {
+    // A turf lasts as long as its place on the map. BYOND never garbage collects them.
+    public override bool ShouldGarbageCollect => false;
+
     public readonly int X, Y, Z;
     public readonly TurfContentsList Contents;
 
@@ -21,6 +24,8 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
 
     public IDreamMapManager.Cell Cell;
     public bool IsDense;
+
+    private bool _isBeingReplaced;
 
     public DreamObjectTurf(DreamObjectDefinition objectDefinition, int x, int y, int z) : base(objectDefinition) {
         X = x;
@@ -72,6 +77,28 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
             if (movable is DreamObjectMob mob)
                 mob.Connection?.OutputDreamValue(b);
         }
+    }
+
+    /// <summary>
+    /// Like BYOND, calls Del() and then puts a new world.turf in this one's place, so there's never a hole in the map.
+    /// References to the turf now refer to the new one, which keeps the area and everything on the turf.
+    /// </summary>
+    public override void Delete() {
+        if (_isBeingReplaced || Deleting || Deleted)
+            return;
+
+        _isBeingReplaced = true;
+        SpawnProc("Del").Dispose();
+        _isBeingReplaced = false;
+
+        DreamMapManager.SetDefaultTurf(this);
+    }
+
+    /// <summary>
+    /// Deletes the turf without replacing it, for when its place on the map is gone
+    /// </summary>
+    public void DeleteWithCell() {
+        base.Delete();
     }
 
     protected override void HandleDeletion() {
