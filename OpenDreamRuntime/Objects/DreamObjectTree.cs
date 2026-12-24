@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using DMCompiler.Json;
@@ -235,6 +236,8 @@ public sealed partial class DreamObjectTree {
 
         JsonElement jsonElement = (JsonElement)value;
         switch (jsonElement.ValueKind) {
+            case JsonValueKind.Null: // In a list
+                return DreamValue.Null;
             case JsonValueKind.String:
                 var str = jsonElement.GetString();
                 if (str == null)
@@ -307,6 +310,13 @@ public sealed partial class DreamObjectTree {
                         }
 
                         return new DreamValue(aList);
+                    }
+                    case JsonVariableType.Matrix: {
+                        var values = jsonElement.GetProperty("values");
+
+                        return new DreamValue(DreamObjectMatrix.MakeMatrix(this,
+                            values[0].GetSingle(), values[1].GetSingle(), values[2].GetSingle(),
+                            values[3].GetSingle(), values[4].GetSingle(), values[5].GetSingle()));
                     }
                     case JsonVariableType.PositiveInfinity:
                         return new DreamValue(float.PositiveInfinity);
@@ -387,13 +397,19 @@ public sealed partial class DreamObjectTree {
         //Thus, the enumeration of GetAllDescendants()
         var mapSystem = _entitySystemManager.GetEntitySystem<SharedMapSystem>();
         uint treeIndex = 0;
-        foreach (TreeEntry type in GetAllDescendants(Root)) {
+        foreach (TreeEntry type in GetAllDescendants(Root))
+            type.TreeIndex = treeIndex++;
+
+        // A type's color can be a list and its transform a matrix, so those two and their ancestors come before the rest
+        foreach (TreeEntry type in GetAllDescendants(Root).Prepend(Matrix).Prepend(Datum).Prepend(List).Prepend(Root)) {
+            if (type.ObjectDefinition != null)
+                continue;
+
             int typeId = type.Id;
             DreamTypeJson jsonType = types[typeId];
             var definition = new DreamObjectDefinition(_dreamManager, _refManager, this, _atomManager, _dreamMapManager, mapSystem, _dreamResourceManager, _walkManager, _entityManager, _serializationManager, _appearanceSystem, _transformSystem, _pvsOverrideSystem, _metaDataSystem, _verbSystem, _particlesSystem, type);
 
             type.ObjectDefinition = definition;
-            type.TreeIndex = treeIndex++;
 
             LoadVariablesFromJson(definition, jsonType);
 
@@ -457,6 +473,7 @@ public sealed partial class DreamObjectTree {
                 using var value = GetDreamValueFromJsonElement(jsonVariable.Value);
 
                 objectDefinition.SetVariableDefinition(jsonVariable.Key, value);
+                value.IncRef();
             }
         }
 
@@ -616,6 +633,11 @@ public sealed class TreeEntry {
             case "appearance" when IsSubtypeOf(ObjectDefinition.ObjectTree.Atom) || IsSubtypeOf(ObjectDefinition.ObjectTree.Image):
                 // The type's variables don't hold it, as it's made from several of them
                 value = new(MutableAppearance.GetCopy(ObjectDefinition.AtomManager.GetAppearanceFromDefinition(ObjectDefinition)));
+                return true;
+            case "transform" when IsSubtypeOf(ObjectDefinition.ObjectTree.Atom) || IsSubtypeOf(ObjectDefinition.ObjectTree.Image):
+            case "color" when ObjectDefinition.Variables.TryGetValue(field, out var color) && color.TryGetValueAsDreamList(out _):
+                // A new one each time, as changing one mustn't change the type's
+                value = ObjectDefinition.AtomManager.GetAppearanceVar(ObjectDefinition.AtomManager.GetAppearanceFromDefinition(ObjectDefinition), field);
                 return true;
             default:
                 var success =

@@ -778,35 +778,6 @@ public sealed partial class AtomManager {
         }
 
         _definitionAppearanceCache.Add(def, appearance);
-        nameVar.Dispose();
-        descVar.Dispose();
-        iconVar.Dispose();
-        stateVar.Dispose();
-        colorVar.Dispose();
-        alphaVar.Dispose();
-        glideSizeVar.Dispose();
-        dirVar.Dispose();
-        invisibilityVar.Dispose();
-        opacityVar.Dispose();
-        luminosityVar.Dispose();
-        mouseVar.Dispose();
-        xVar.Dispose();
-        yVar.Dispose();
-        layerVar.Dispose();
-        planeVar.Dispose();
-        renderSourceVar.Dispose();
-        renderTargetVar.Dispose();
-        blendModeVar.Dispose();
-        appearanceFlagsVar.Dispose();
-        maptextVar.Dispose();
-        maptextWidthVar.Dispose();
-        maptextHeightVar.Dispose();
-        maptextXVar.Dispose();
-        maptextYVar.Dispose();
-        mouseOverPointer.Dispose();
-        mouseDragPointer.Dispose();
-        mouseDropPointer.Dispose();
-        mouseDropZone.Dispose();
         return appearance;
     }
 
