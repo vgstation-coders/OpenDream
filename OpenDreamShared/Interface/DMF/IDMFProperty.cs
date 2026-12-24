@@ -165,13 +165,15 @@ public struct DMFPropertyVec2 : IDMFProperty, IEquatable<DMFPropertyVec2> {
     }
 
     public DMFPropertyVec2(string value) {
+        // Like in BYOND, there can be spaces around both numbers
+        value = value.Trim();
         if (value.Equals("none", StringComparison.InvariantCultureIgnoreCase)) {
             X = 0;
             Y = 0;
             return;
         }
 
-        string[] parts = value.Split([',', 'x', ' ']);
+        string[] parts = value.Split([',', 'x', ' '], StringSplitOptions.RemoveEmptyEntries);
 
         X = (int)float.Parse(parts[0], CultureInfo.InvariantCulture);
         Y = (int)float.Parse(parts[1], CultureInfo.InvariantCulture);
@@ -482,7 +484,8 @@ public struct DMFPropertyColor : IDMFProperty {
 public struct DMFPropertyBool(bool value) : IDMFProperty {
     public bool Value = value;
 
-    public DMFPropertyBool(string value) : this(value.Equals("1") || value.Equals("true", StringComparison.OrdinalIgnoreCase)) {
+    // BYOND allows spaces around a number, but not around "true"
+    public DMFPropertyBool(string value) : this(value.Trim().Equals("1") || value.Equals("true", StringComparison.OrdinalIgnoreCase)) {
     }
 
     public string AsArg() {

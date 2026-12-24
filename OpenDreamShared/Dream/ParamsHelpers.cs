@@ -134,6 +134,11 @@ public static class ParamsHelpers {
         if (text.StartsWith('"') || text.StartsWith('\''))
             return text;
 
+        // As in BYOND, a ':' or a '=' that isn't encoded ends the value
+        var end = IndexOfOutsideQuotes(text, ':', '=');
+        if (end != -1)
+            text = text.Substring(0, end);
+
         var decoded = HttpUtility.UrlDecode(text);
         return decoded == text ? text : new DMFPropertyString(decoded).AsArg();
     }
