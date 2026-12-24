@@ -20,6 +20,9 @@ public sealed class DreamObjectImage : DreamObject {
     /// <summary>How many clients have this in their images</summary>
     public int ClientCount;
 
+    /// <summary>What the clients that have this in their images were told it's on: an entity, or a turf's coordinates</summary>
+    public (NetEntity Entity, Vector3 TurfCoords)? ClientTarget;
+
     /// <summary>
     /// A /mutable_appearance's own vars. Its overlays, underlays and verbs vars are lists apart from this,
     /// so use <see cref="UpdateMutableAppearance"/> where those matter too.
@@ -427,21 +430,25 @@ public sealed class DreamObjectImage : DreamObject {
 
         // Clients keep an image with what it's on, so those that have this take it off the old loc and put it on the new one
         var viewers = ClientCount == 0 ? [] : DreamManager.Clients.Cast<DreamObjectClient>()
-            .Where(client => client.Images.ContainsKey(new(this))).ToArray();
+            .Where(client => client.Images.ContainsKey(new(this))).Take(ClientCount).ToArray();
 
         foreach (var viewer in viewers)
             EntityManager.System<ServerClientImagesSystem>().RemoveImageObject(viewer.Connection, this);
 
         _loc = loc; // An image holds no reference to its loc, as in BYOND, so there is none to release here
+        ClientTarget = null;
 
         foreach (var viewer in viewers)
             EntityManager.System<ServerClientImagesSystem>().AddImageObject(viewer.Connection, this);
     }
 
     protected override void HandleDeletion() {
-        if (ClientCount > 0) { // It leaves every client's images, as in BYOND
-            foreach (var client in DreamManager.Clients)
-                ((DreamObjectClient)client).Images.Remove(new(this));
+        // It leaves every client's images, as in BYOND
+        foreach (var client in DreamManager.Clients) {
+            if (ClientCount == 0)
+                break;
+
+            ((DreamObjectClient)client).Images.Remove(new(this));
         }
 
         if (Entity != EntityUid.Invalid) {

@@ -91,9 +91,12 @@ public class DreamObjectMovable : DreamObjectAtom {
     }
 
     protected override void HandleDeletion() {
-        if (ScreenCount > 0) { // It leaves every screen, as in BYOND
-            foreach (var client in DreamManager.Clients)
-                ((DreamObjectClient)client).Screen.Remove(new(this));
+        // It leaves every screen, as in BYOND
+        foreach (var client in DreamManager.Clients) {
+            if (ScreenCount == 0)
+                break;
+
+            ((DreamObjectClient)client).Screen.Remove(new(this));
         }
 
         SetLoc(null);

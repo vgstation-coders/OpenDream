@@ -23,12 +23,17 @@ public sealed class ClientImagesList(DreamObjectTree objectTree, ServerClientIma
         throw new DMException("Cannot write to an index of a client images list");
     }
 
+    // An AI can have thousands of images. The usual search is slow, as it looks at every element to see if it's deleted.
+    public override bool ContainsKey(DreamValue value) {
+        return FindLastElementIndex(value) != -1;
+    }
+
     public override void Add(DreamValue value) {
-        if (!value.TryGetValueAsDreamObject<DreamObjectImage>(out var image))
+        if (!value.TryGetValueAsDreamObject<DreamObjectImage>(out var image) || image.Deleted)
             return;
 
         // What's already in the list stays where it is, as in BYOND. Most things aren't in any, so there's nothing to search.
-        if (image.ClientCount > 0 && FindLastElementIndex(value) != -1)
+        if (image.ClientCount > 0 && ContainsKey(value))
             return;
 
         image.ClientCount++;

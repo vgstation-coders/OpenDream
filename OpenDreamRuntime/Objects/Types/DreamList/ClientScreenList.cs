@@ -25,7 +25,7 @@ public sealed class ClientScreenList(DreamObjectTree objectTree, ServerScreenOve
     }
 
     public override void Add(DreamValue value) {
-        if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
+        if (!value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable) || movable.Deleted)
             return;
 
         // What's already in the list stays where it is, as in BYOND. Most things aren't in any, so there's nothing to search.

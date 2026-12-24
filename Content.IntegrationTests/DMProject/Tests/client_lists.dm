@@ -63,6 +63,22 @@
 	steps += "delete: [names(L)]"
 	return jointext(steps, "\n")
 
+// Something that was deleted can't be listed. BYOND gives a runtime error for each of these, and lists only a.
+/obj/client_lists/proc/add_deleted(client/C, images, turf/T)
+	var/list/L = images ? C.images : C.screen
+	var/a = make("a", images, T)
+	var/b = make("b", images, T)
+	var/deleted = b
+	del(b)
+
+	if(images)
+		C.images = list(a, deleted)
+	else
+		C.screen = list(a, deleted)
+	L += deleted
+	L |= list(deleted)
+	return names(L)
+
 /obj/client_lists/proc/move_images(client/C, turf/T)
 	for(var/image/I in C.images)
 		I.loc = T

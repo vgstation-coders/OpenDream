@@ -1,6 +1,8 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Reflection;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenDreamClient.Rendering;
@@ -32,7 +34,11 @@ public sealed partial class GameTests {
             connection.Eye = connection.Mob;
 
             test = CreateMovable("/obj/client_lists", null);
-            using var steps = test.SpawnProc("do_steps", null, new(connection.Client), images ? DreamValue.True : DreamValue.False, new(turf));
+            DreamValue[] args = [new(connection.Client), images ? DreamValue.True : DreamValue.False, new(turf)];
+            using var deleted = test.SpawnProc("add_deleted", null, args);
+            Assert.That(deleted, Is.EqualTo(new DreamValue("a")));
+
+            using var steps = test.SpawnProc("do_steps", null, args);
             Assert.That(steps.MustGetValueAsString().Split('\n'), Is.EqualTo(new[] {
                 "add twice: a",
                 "add a list: a,b,c",
@@ -93,6 +99,102 @@ public sealed partial class GameTests {
         IEnumerable<NetEntity> GetClientImages(DreamObjectTurf imagesTurf) {
             var imagesSystem = _client.ResolveDependency<IEntityManager>().System<ClientImagesSystem>();
             return imagesSystem.TryGetClientImages(EntityUid.Invalid, new Vector3(imagesTurf.X, imagesTurf.Y, imagesTurf.Z), out var result) ? result : [];
+        }
+    }
+
+    /// <summary>
+    /// An image on something the client hasn't been sent, as it's out of range, is drawn once that comes near. It never was,
+    /// not even if it was added again. The client forgets the image when it's removed, wherever the thing is by then.
+    /// </summary>
+    [Test]
+    public async Task ClientImagesOnWhatIsOutOfRange([Values] bool deleteTarget) {
+        DreamConnection connection = null;
+        DreamObjectMovable target = null;
+        DreamObjectTurf turf = null;
+        DreamObjectImage added = null, moved = null;
+        await _server.WaitAssertion(() => {
+            var objectTree = _server.ResolveDependency<DreamObjectTree>();
+            connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session != null);
+
+            Assert.That(_server.ResolveDependency<IDreamMapManager>().TryGetTurfAt((3, 3), 1, out turf));
+            connection.Mob = (DreamObjectMob)CreateMovable("/mob/test", turf);
+            connection.Eye = connection.Mob;
+
+            // Clients are sent nothing that isn't on the map
+            target = CreateMovable("/obj/client_lists", null);
+            added = CreateImage(new(target));
+            moved = CreateImage(DreamValue.Null);
+            connection.Client!.Images.Add(new(added));
+            connection.Client.Images.Add(new(moved));
+            moved.SetVariable("loc", new(target));
+
+            DreamObjectImage CreateImage(DreamValue loc) {
+                var image = objectTree.CreateObject<DreamObjectImage>(objectTree.Image);
+                image.InitSpawn(new(new DreamValue("screen_flick.dmi"), loc));
+                return image;
+            }
+        });
+
+        try {
+            await AssertDrawn(false);
+            await _server.WaitPost(() => target.SetLoc(turf));
+            await AssertDrawn(true, added, moved);
+
+            // It goes out of range and comes back
+            await _server.WaitPost(() => target.SetLoc(null));
+            await RunTicksSync(_client, _server, 10);
+            await _server.WaitPost(() => target.SetLoc(turf));
+            await AssertDrawn(true, added, moved);
+
+            await _server.WaitPost(() => connection.Client!.Images.Remove(new(added)));
+            await AssertDrawn(true, moved);
+
+            // The client is told what to forget even if nothing is left of what the image was on
+            await _server.WaitPost(() => target.SetLoc(null));
+            await RunTicksSync(_client, _server, 10);
+            await _server.WaitPost(() => {
+                if (deleteTarget)
+                    target.Delete();
+                connection.Client!.Images.Remove(new(moved));
+            });
+            await RunTicksSync(_client, _server, 5);
+            await _client.WaitAssertion(() => Assert.Multiple(() => {
+                Assert.That(GetHeld("_amClientImages"), Is.Empty);
+                Assert.That(GetHeld("_turfClientImages"), Is.Empty);
+            }));
+        } finally {
+            await _server.WaitPost(() => {
+                connection.Client!.Images.Cut();
+                added.Delete();
+                moved.Delete();
+                target.Delete();
+            });
+            await RunTicksSync(_client, _server, 5);
+        }
+
+        async Task AssertDrawn(bool sent, params DreamObjectImage[] images) {
+            await RunTicksSync(_client, _server, 10);
+
+            var targetEntity = NetEntity.Invalid;
+            NetEntity[] expected = null;
+            await _server.WaitPost(() => {
+                var entityManager = _server.ResolveDependency<IEntityManager>();
+                targetEntity = entityManager.GetNetEntity(target.Entity);
+                expected = images.Select(image => entityManager.GetNetEntity(image.Entity)).ToArray();
+            });
+            await _client.WaitAssertion(() => {
+                var entityManager = _client.ResolveDependency<IEntityManager>();
+                Assert.That(entityManager.TryGetEntity(targetEntity, out var uid), Is.EqualTo(sent));
+                if (sent) {
+                    entityManager.System<ClientImagesSystem>().TryGetClientImages(uid.Value, null, out var drawn);
+                    Assert.That(drawn ?? [], Is.EquivalentTo(expected));
+                }
+            });
+        }
+
+        ICollection GetHeld(string field) {
+            return (ICollection)typeof(ClientImagesSystem).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(_client.ResolveDependency<IEntityManager>().System<ClientImagesSystem>());
         }
     }
 }

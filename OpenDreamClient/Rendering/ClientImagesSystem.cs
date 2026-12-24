@@ -4,10 +4,9 @@ using OpenDreamShared.Rendering;
 namespace OpenDreamClient.Rendering;
 
 internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
-    [Dependency] private IEntityManager _entityManager = default!;
-
     private readonly Dictionary<Vector3, List<NetEntity>> _turfClientImages = new();
-    private readonly Dictionary<EntityUid, List<NetEntity>> _amClientImages = new();
+    private readonly Dictionary<NetEntity, List<NetEntity>> _amClientImages = new(); // The client may not have been sent the entity yet
+    private readonly Dictionary<EntityUid, List<NetEntity>> _shownAmClientImages = new(); // The same lists, for the entities it has this frame
 
     public override void Initialize() {
         SubscribeNetworkEvent<AddClientImageEvent>(AddClientImage);
@@ -24,6 +23,19 @@ internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
     public void ClearClientImages() {
         _turfClientImages.Clear();
         _amClientImages.Clear();
+        _shownAmClientImages.Clear();
+    }
+
+    /// <summary>
+    /// Finds the entities that images are on. Drawing asks for the images of everything it draws,
+    /// and looking up each one's NetEntity then would take far longer.
+    /// </summary>
+    public override void FrameUpdate(float frameTime) {
+        _shownAmClientImages.Clear();
+        foreach (var (attachedTo, images) in _amClientImages) {
+            if (TryGetEntity(attachedTo, out var entity))
+                _shownAmClientImages[entity.Value] = images;
+        }
     }
 
     public bool TryGetClientImages(EntityUid entity, Vector3? tileCoords, [NotNullWhen(true)] out List<NetEntity>? result) {
@@ -31,7 +43,7 @@ internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
             if (!_turfClientImages.TryGetValue(tileCoords.Value, out result))
                 return false;
         } else {
-            if (!_amClientImages.TryGetValue(entity, out result))
+            if (!_shownAmClientImages.TryGetValue(entity, out result))
                 return false;
         }
 
@@ -39,34 +51,32 @@ internal sealed partial class ClientImagesSystem : SharedClientImagesSystem {
     }
 
     public void AddClientImage(AddClientImageEvent e) {
-        EntityUid ent = _entityManager.GetEntity(e.AttachedEntity);
-        if (ent == EntityUid.Invalid) {
+        if (e.AttachedEntity == NetEntity.Invalid) {
             if (!_turfClientImages.TryGetValue(e.TurfCoords, out var iconList))
                 iconList = new List<NetEntity>();
             iconList.Add(e.ImageEntity);
             _turfClientImages[e.TurfCoords] = iconList;
         } else {
-            if (!_amClientImages.TryGetValue(ent, out var iconList))
+            if (!_amClientImages.TryGetValue(e.AttachedEntity, out var iconList))
                 iconList = new List<NetEntity>();
             iconList.Add(e.ImageEntity);
-            _amClientImages[ent] = iconList;
+            _amClientImages[e.AttachedEntity] = iconList;
         }
     }
 
     public void RemoveClientImage(RemoveClientImageEvent e) {
-        EntityUid ent = _entityManager.GetEntity(e.AttachedEntity);
-        if (ent == EntityUid.Invalid) {
+        if (e.AttachedEntity == NetEntity.Invalid) {
             if (!_turfClientImages.TryGetValue(e.TurfCoords, out var iconList))
                 return;
             iconList.Remove(e.ImageEntity);
             if (iconList.Count == 0)
                 _turfClientImages.Remove(e.TurfCoords);
         } else {
-            if (!_amClientImages.TryGetValue(ent, out var iconList))
+            if (!_amClientImages.TryGetValue(e.AttachedEntity, out var iconList))
                 return;
             iconList.Remove(e.ImageEntity);
             if (iconList.Count == 0)
-                _amClientImages.Remove(ent);
+                _amClientImages.Remove(e.AttachedEntity);
         }
     }
 }
