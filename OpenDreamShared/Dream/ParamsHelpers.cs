@@ -14,11 +14,10 @@ public static class ParamsHelpers {
     /// Like BYOND, spaces around a key or value are ignored, so "background-color = #fff" works. A space or a line
     /// break after a value ends it, and another parameter can follow without a ';', as in "mainwindow.macro=macro input.focus=true".
     /// The values are for the DMF parser to read, so one that has been decoded is in quotes.
-    /// A repeated parameter is only given once, with its last value.
+    /// A repeated parameter is given every time: a winset may run several commands.
     /// </summary>
     public static List<KeyValuePair<string, string>> EnumerateWinsetParams(string winsetParams) {
         var result = new List<KeyValuePair<string, string>>();
-        var index = new Dictionary<string, int>();
 
         foreach (var rawSegment in SplitOutsideQuotes(winsetParams, ';', '&')) {
             // Trimmed before decoding, so an encoded space (%20) is kept
@@ -58,31 +57,33 @@ public static class ParamsHelpers {
             // A conditional isn't one value, so it can't be put in quotes
             var value = IndexOfOutsideQuotes(rawValue, '?') == -1 ? DecodeValue(rawValue) : DecodeOutsideQuotes(rawValue);
 
-            if (index.TryGetValue(key, out var existing)) {
-                result[existing] = new(key, value);
-            } else {
-                index[key] = result.Count;
-                result.Add(new(key, value));
-            }
+            result.Add(new(key, value));
         }
     }
 
     /// <summary>
     /// Makes winset params of url-encoded names and values, with every value in quotes so that all of it is used,
-    /// whatever is in it
+    /// whatever is in it. They stay in order, with those that are repeated.
     /// </summary>
-    public static string ToWinsetParams(string urlEncoded) {
-        var parameters = HttpUtility.ParseQueryString(urlEncoded);
+    /// <param name="urlEncoded">The names and values, separated by '&amp;'</param>
+    /// <param name="except">The name of a parameter to leave out</param>
+    public static string ToWinsetParams(string urlEncoded, string? except = null) {
         var result = new StringBuilder();
 
-        foreach (var name in parameters.AllKeys) {
-            if (string.IsNullOrEmpty(name))
+        foreach (var parameter in urlEncoded.Split('&')) {
+            var equalsPos = parameter.IndexOf('=');
+            if (equalsPos < 1)
+                continue;
+
+            var name = HttpUtility.UrlDecode(parameter.Substring(0, equalsPos));
+            if (name == except)
                 continue;
 
             if (result.Length > 0)
                 result.Append(';');
 
-            result.Append(name).Append('=').Append(new DMFPropertyString(parameters[name]).AsArg());
+            var value = HttpUtility.UrlDecode(parameter.Substring(equalsPos + 1));
+            result.Append(name).Append('=').Append(new DMFPropertyString(value).AsArg());
         }
 
         return result.ToString();

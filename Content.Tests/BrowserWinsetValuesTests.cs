@@ -15,10 +15,17 @@ public sealed class BrowserWinsetValuesTests {
     [TestCase("text=a%3Bb%26c%3Dd", "text", "a;b&c=d")] // Not three params
     [TestCase("text=C%3A%5Cdir", "text", "C:\\dir")]
     [TestCase("text=", "text", "")]
+    [TestCase("command=say+a&label.text=b&command=say+c", "command", "say a", "label.text", "b", "command", "say c")]
     public void KeepsWholeValues(string fromPage, params string[] expected) {
         var winset = ParamsHelpers.EnumerateWinsetParams(ParamsHelpers.ToWinsetParams(fromPage));
         var read = winset.SelectMany(pair => new[] { pair.Key, DMFParser.ElementWinSetValue(pair.Value) });
 
         Assert.That(read, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void ElementOfALinkIsNotAParameter() {
+        // byond://winset?element=label&text=a
+        Assert.That(ParamsHelpers.ToWinsetParams("element=label&text=a", except: "element"), Is.EqualTo("text=\"a\""));
     }
 }

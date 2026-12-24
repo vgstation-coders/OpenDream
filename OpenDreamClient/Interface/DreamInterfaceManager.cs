@@ -987,15 +987,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         var winsets = ParamsHelpers.EnumerateWinsetParams(winsetParams);
 
         if (string.IsNullOrEmpty(controlId)) {
-            var parsedWinsets = winsets.ToDictionary(
-                winset => winset.Key,
-                winset => DMFParser.GlobalWinSet(winset.Key, winset.Value, _serializationManager)
-            );
+            var parsedWinsets = winsets
+                .Select(winset => (winset.Key, DMFParser.GlobalWinSet(winset.Key, winset.Value, _serializationManager)))
+                .ToList();
+            var lastWinsets = LastOfEach(parsedWinsets);
 
             // id=abc overrides the elements of other winsets without an element
-            string? elementOverride = parsedWinsets.GetValueOrDefault("id")?.Value;
+            string? elementOverride = lastWinsets.GetValueOrDefault("id")?.Value;
 
-            if (DMFParser.TryGetParentedWinSet(parsedWinsets, out var parentedId, out var parentedAttributes)) {
+            if (DMFParser.TryGetParentedWinSet(lastWinsets, out var parentedId, out var parentedAttributes)) {
                 foreach (var key in parentedAttributes.Keys.ToList())
                     parentedAttributes[key] = HandleEmbeddedWinget(parentedId, parentedAttributes[key], out _);
 
@@ -1003,6 +1003,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 return;
             }
 
+            // Every one in order, repeated ones too. Several commands all run, each with what was set before it.
             foreach (var (winsetKey, parsed) in parsedWinsets) {
                 if (winsetKey is "id" || parsed is null) { // "id" is used to set the target, not an actual winset
                     continue;
@@ -1061,12 +1062,18 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         } else {
             // Kept, a value's quotes broke commands: on-close="uiclose [id]" ran "uiclose,
             // so the server never heard that a tgui window was closed from its title bar
-            var attributes = winsets
-                .Select(pair => (pair.Key, DMFParser.ElementWinSetValue(pair.Value)))
-                .ToDictionary();
+            var attributes = LastOfEach(winsets.Select(pair => (pair.Key, DMFParser.ElementWinSetValue(pair.Value))));
 
             WinSetElement(controlId, attributes, winsetParams);
         }
+    }
+
+    private static Dictionary<string, T> LastOfEach<T>(IEnumerable<(string Key, T Value)> winsets) {
+        var last = new Dictionary<string, T>();
+        foreach (var (key, value) in winsets)
+            last[key] = value;
+
+        return last;
     }
 
     /// <summary>

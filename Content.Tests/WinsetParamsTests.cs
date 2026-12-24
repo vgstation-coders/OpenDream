@@ -166,6 +166,16 @@ public sealed class WinsetParamsTests : ContentUnitTest {
         }));
     }
 
+    [TestCase("command=say+a;label.text=b;command=say+c;label.text=d")]
+    [TestCase("command=\"say a\" label.text=b command=\"say c\" label.text=d")]
+    public void RepeatedParametersStayInOrder(string winset) {
+        // BYOND runs both commands, and the second one sees what was set before it
+        var read = ParamsHelpers.EnumerateWinsetParams(winset)
+            .Select(pair => $"{pair.Key}: {DMFParser.ElementWinSetValue(pair.Value)}");
+
+        Assert.That(read, Is.EqualTo(new[] { "command: say a", "label.text: b", "command: say c", "label.text: d" }));
+    }
+
     [Test]
     public void ElementValuesLoseTheirQuotes() {
         // tgui tells the server its window closed with winset(client, id, "on-close=\"uiclose [id]\"")
