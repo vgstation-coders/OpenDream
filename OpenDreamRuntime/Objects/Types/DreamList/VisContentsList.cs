@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Linq;
 using OpenDreamRuntime.Rendering;
 using OpenDreamShared.Dream;
@@ -6,13 +7,19 @@ using Robust.Server.GameStates;
 namespace OpenDreamRuntime.Objects.Types;
 
 // atom or image vis_contents list
-// Operates on an object's appearance
+// Operates on an object's appearance. As in BYOND, it keeps what's in it alive, and what's deleted leaves it.
 public sealed class VisContentsList : DreamList {
     private readonly PvsOverrideSystem? _pvsOverrideSystem;
     private readonly ServerScreenOverlaySystem? _screenOverlaySystem;
 
-    private readonly List<DreamObjectAtom> _visContents = new();
+    /// <param name="Atom">What's shown</param>
+    /// <param name="Holder">This list among the atom's <see cref="DreamObjectAtom.VisHolders"/>, to take it out without a search</param>
+    private readonly record struct VisContent(DreamObjectAtom Atom, LinkedListNode<VisContentsList> Holder);
+
+    private readonly List<VisContent> _visContents = new();
     private readonly DreamObject _owner; // atom or image
+
+    public DreamObject Owner => _owner;
 
     public VisContentsList(DreamObjectDefinition listDef, PvsOverrideSystem? pvsOverrideSystem, DreamObject atom) : base(listDef) {
         IoCManager.InjectDependencies(this);
@@ -22,6 +29,16 @@ public sealed class VisContentsList : DreamList {
         EntityManager.EntitySysManager.TryGetEntitySystem(out _screenOverlaySystem);
     }
 
+    protected override void HandleDeletion() {
+        while (_visContents.Count > 0) { // Loops in case Del() code puts something back in
+            var count = _visContents.Count;
+
+            ReleaseRented(TakeOut(0, count), count);
+        }
+
+        base.HandleDeletion();
+    }
+
     [Obsolete("Deprecated. Use Enumerate() or ToArray() instead.")]
     public override List<DreamValue> CopyKeys() {
         return Enumerate().ToList();
@@ -29,15 +46,19 @@ public sealed class VisContentsList : DreamList {
 
     public override IEnumerable<DreamValue> Enumerate() {
         foreach (var visContent in _visContents)
-            yield return new(visContent);
+            yield return new(visContent.Atom);
     }
 
     public override void Cut(int start = 1, int end = 0) {
-        int count = _visContents.Count + 1;
-        if (end == 0 || end > count) end = count;
+        if (start == 0) start = 1;
+        if (end == 0 || end > _visContents.Count + 1) end = _visContents.Count + 1;
+        if (end <= start)
+            return;
 
-        _visContents.RemoveRange(start - 1, end - start);
+        var count = end - start;
+        var removed = TakeOut(start - 1, count);
         UpdateAppearance();
+        ReleaseRented(removed, count);
     }
 
     /// <summary>
@@ -47,20 +68,25 @@ public sealed class VisContentsList : DreamList {
     /// An update for each value would make and send every client an appearance for each, a camera console's 200 turfs
     /// growing one at a time.
     /// </remarks>
-    public void SetValues(IEnumerable<DreamValue> values) {
+    /// <param name="value">A list. BYOND empties this one for anything else, even something it could hold.</param>
+    public void SetValues(DreamValue value) {
         // All of them first: the values may be this list's own, as in vis_contents = vis_contents,
         // and one that can't be added leaves this list as it was
         var newContents = new List<DreamObjectAtom>();
-        foreach (var value in values) {
-            if (GetVisContent(value) is { } atom && !newContents.Contains(atom))
-                newContents.Add(atom);
+        if (value.TryGetValueAsDreamList(out var valueList)) {
+            foreach (var newValue in valueList.Enumerate()) {
+                if (GetVisContent(newValue) is { } atom)
+                    newContents.Add(atom);
+            }
         }
 
-        _visContents.Clear();
+        var count = _visContents.Count;
+        var removed = TakeOut(0, count);
         foreach (var atom in newContents)
-            AddVisContent(atom);
+            TryAddVisContent(atom);
 
         UpdateAppearance();
+        ReleaseRented(removed, count);
     }
 
     public override DreamValue GetElement(DreamValue key) {
@@ -69,7 +95,7 @@ public sealed class VisContentsList : DreamList {
         if (visContentsIndex > _visContents.Count)
             throw new DMException($"Atom only has {_visContents.Count} vis_contents element(s), cannot index {visContentsIndex}");
 
-        var value = _visContents[visContentsIndex - 1];
+        var value = _visContents[visContentsIndex - 1].Atom;
         value.IncRef();
         return new DreamValue(value);
     }
@@ -79,18 +105,14 @@ public sealed class VisContentsList : DreamList {
     }
 
     public override void Add(DreamValue value) {
-        if (GetVisContent(value) is not { } atom || _visContents.Contains(atom))
-            return; // vis_contents cannot contain nulls or duplicates
-
-        AddVisContent(atom);
-        UpdateAppearance();
+        if (GetVisContent(value) is { } atom && TryAddVisContent(atom))
+            UpdateAppearance();
     }
 
     public override void Remove(DreamValue value) {
-        if (!value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom) || !_visContents.Remove(atom))
-            return;
-
-        UpdateAppearance();
+        var index = IndexOf(value);
+        if (index != -1)
+            Cut(index + 1, index + 2);
     }
 
     /// <summary>
@@ -103,10 +125,8 @@ public sealed class VisContentsList : DreamList {
         var added = false;
         try {
             foreach (var value in bList.Enumerate().ToList()) { // It may be this list
-                if (GetVisContent(value) is { } atom && !_visContents.Contains(atom)) {
-                    AddVisContent(atom);
+                if (GetVisContent(value) is { } atom && TryAddVisContent(atom))
                     added = true;
-                }
             }
         } finally {
             // Even if a value couldn't be added, the ones before it were
@@ -125,40 +145,106 @@ public sealed class VisContentsList : DreamList {
         if (!b.TryGetValueAsDreamList(out var bList))
             return base.OperatorRemove(b);
 
-        var removed = false;
-        foreach (var value in bList.Enumerate().ToList()) { // It may be this list
-            if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom) && _visContents.Remove(atom))
-                removed = true;
-        }
+        if (bList == this) {
+            Cut();
+        } else {
+            // What's removed goes to the end first, to be cut at once
+            var kept = _visContents.Count;
+            foreach (var value in bList.Enumerate()) {
+                var index = IndexOf(value);
+                if (index == -1 || index >= kept)
+                    continue;
 
-        if (removed)
-            UpdateAppearance();
+                var visContent = _visContents[index];
+                _visContents.RemoveAt(index);
+                _visContents.Add(visContent);
+                kept--;
+            }
+
+            Cut(kept + 1);
+        }
 
         IncRef();
         return new DreamValue(this);
     }
 
     /// <returns>The atom a value puts in vis_contents, or null for a value that puts nothing in it</returns>
-    private static DreamObjectAtom? GetVisContent(DreamValue value) {
-        if (value.TryGetValueAsDreamObject<DreamObjectMovable>(out var movable))
-            return movable;
-
+    private DreamObjectAtom? GetVisContent(DreamValue value) {
         // Clients draw a turf from the map's tiles, and get what's on it from the view of the screen object holding it
         // (ServerScreenOverlaySystem)
-        if (value.TryGetValueAsDreamObject<DreamObjectTurf>(out var turf))
-            return turf;
-        if (value == DreamValue.Null)
-            return null;
+        if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom) && atom is DreamObjectMovable or DreamObjectTurf) {
+            // Something deleted has no entity, nor does what was in it. The server stops if it's told to send clients one.
+            if (atom.Deleting || atom.Deleted || (atom is DreamObjectMovable movable && !EntityManager.EntityExists(movable.Entity)))
+                return null;
 
-        throw new DMException($"Cannot add {value} to a vis_contents list");
+            return atom;
+        }
+
+        // TODO: BYOND takes images, and what's in a list in a list
+        if (value.TryGetValueAsDreamObject<DreamObjectImage>(out _) || value.TryGetValueAsDreamList(out _))
+            throw new DMException($"Cannot add {value} to a vis_contents list");
+
+        return null; // BYOND ignores anything else
     }
 
-    private void AddVisContent(DreamObjectAtom atom) {
-        _visContents.Add(atom);
+    /// <returns>False if the atom is in the list already, or would show itself</returns>
+    private bool TryAddVisContent(DreamObjectAtom atom) {
+        if (IndexOf(new(atom)) != -1 || ShowsOwner(atom))
+            return false;
+
+        atom.IncRef();
+        atom.VisHolders ??= new();
+        _visContents.Add(new(atom, atom.VisHolders.AddLast(this)));
 
         // TODO: Only override the entity's visibility if its parent atom is visible
         if (atom is DreamObjectMovable movable)
             _pvsOverrideSystem?.AddGlobalOverride(movable.Entity);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Whether an atom is the owner, or has it in its vis_contents however deep: clients would never be done drawing it.
+    /// BYOND doesn't add those either. Turfs and what's on them can show each other.
+    /// </summary>
+    private bool ShowsOwner(DreamObjectAtom atom) {
+        if (atom == _owner)
+            return true;
+        if (atom.VisContentsOrNull is not { } shown || atom is DreamObjectTurf || _owner is DreamObjectTurf)
+            return false;
+
+        foreach (var visContent in shown._visContents) {
+            if (ShowsOwner(visContent.Atom))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Takes some out without updating the appearance. Release them after that: it can delete them, and their Del() may
+    /// change this list.
+    /// </summary>
+    private DreamValue[] TakeOut(int index, int count) {
+        var removed = ArrayPool<DreamValue>.Shared.Rent(count);
+        for (int i = 0; i < count; i++) {
+            var (atom, holder) = _visContents[index + i];
+
+            holder.List!.Remove(holder);
+            removed[i] = new(atom);
+        }
+
+        _visContents.RemoveRange(index, count);
+        return removed;
+    }
+
+    private int IndexOf(DreamValue value) {
+        for (int i = 0; i < _visContents.Count; i++) {
+            if (value.RefEqualsObject(_visContents[i].Atom))
+                return i;
+        }
+
+        return -1;
     }
 
     /// <summary>
@@ -173,8 +259,8 @@ public sealed class VisContentsList : DreamList {
     /// Puts what's in this list in the owner's appearance: movables by their entity, turfs by their coordinates
     /// </summary>
     private void UpdateAppearance() {
-        // A deleted movable has no entity to give. It's not removed when it's deleted, so it goes now.
-        _visContents.RemoveAll(atom => atom.Deleted);
+        if (_owner.Deleting || _owner.Deleted)
+            return;
 
         var visTurfs = new List<VisTurf>();
 
@@ -182,8 +268,8 @@ public sealed class VisContentsList : DreamList {
             appearance.VisContents.Clear();
             appearance.VisTurfs.Clear();
 
-            foreach (var atom in _visContents) {
-                switch (atom) {
+            foreach (var visContent in _visContents) {
+                switch (visContent.Atom) {
                     case DreamObjectMovable movable:
                         appearance.VisContents.Add(EntityManager.GetNetEntity(movable.Entity));
                         break;
@@ -205,9 +291,6 @@ public sealed class VisContentsList : DreamList {
     }
 
     public override bool ContainsKey(DreamValue value) {
-        if (!value.TryGetValueAsDreamObject<DreamObjectAtom>(out var dreamObject))
-            return false;
-
-        return _visContents.Contains(dreamObject);
+        return IndexOf(value) != -1;
     }
 }

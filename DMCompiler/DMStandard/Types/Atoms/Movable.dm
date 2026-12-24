@@ -15,7 +15,7 @@
 	var/step_x = 0 as opendream_unimplemented
 	var/step_y = 0 as opendream_unimplemented
 	// Turfs and movables have these, areas don't
-	var/tmp/list/vis_locs = null as opendream_unimplemented|opendream_nocompiletimeset
+	var/tmp/list/vis_locs = null as opendream_nocompiletimeset
 	var/list/vis_contents = null
 	var/vis_flags = 0
 	var/step_size as opendream_unimplemented
