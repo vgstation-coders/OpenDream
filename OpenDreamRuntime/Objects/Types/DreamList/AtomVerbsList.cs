@@ -3,8 +3,8 @@ using System.Linq;
 namespace OpenDreamRuntime.Objects.Types;
 
 // atom's verbs list
-// Keeps track of an appearance's verbs (atom.verbs, mutable_appearance.verbs, etc)
-public sealed class VerbsList(DreamObjectTree objectTree, AtomManager atomManager, DreamObjectAtom atom) : DreamList(objectTree.List.ObjectDefinition) {
+// Keeps track of an appearance's verbs (atom.verbs, image.verbs, but not mutable_appearance.verbs, which is a normal list)
+public sealed class VerbsList(DreamObjectTree objectTree, AtomManager atomManager, DreamObject atom) : DreamList(objectTree.List.ObjectDefinition) {
     public override DreamValue GetElement(DreamValue key) {
         if (VerbSystem == null)
             return DreamValue.Null;

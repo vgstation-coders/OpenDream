@@ -672,6 +672,31 @@ public sealed partial class AtomManager {
         return false;
     }
 
+    /// <summary>
+    /// Creates the appearance that an atom or image has after its appearance var is set to this value.
+    /// Some of what it had stays, as in BYOND.
+    /// </summary>
+    public bool TryCreateAssignedAppearance(DreamObject target, DreamValue value, [NotNullWhen(true)] out MutableAppearance? appearance) {
+        if (!TryCreateAppearanceFrom(value, out appearance))
+            return false;
+
+        var oldAppearance = MustGetAppearance(target);
+
+        appearance.VisContents.Clear();
+        appearance.VisContents.AddRange(oldAppearance.VisContents);
+        appearance.VisTurfs.Clear();
+        appearance.VisTurfs.AddRange(oldAppearance.VisTurfs);
+
+        // Only a /mutable_appearance changes these. An atom, an image or the appearance of either doesn't.
+        if (!value.TryGetValueAsDreamObject<DreamObjectImage>(out var image) || !image.IsMutableAppearance) {
+            appearance.Direction = oldAppearance.Direction;
+            appearance.Verbs.Clear();
+            appearance.Verbs.AddRange(oldAppearance.Verbs);
+        }
+
+        return true;
+    }
+
     // TODO: This should probably return an ImmutableAppearance so they don't have to be sent through ServerAppearanceSystem.AddAppearance()
     public MutableAppearance GetAppearanceFromDefinition(DreamObjectDefinition def) {
         if (_definitionAppearanceCache.TryGetValue(def, out var appearance))

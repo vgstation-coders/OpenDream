@@ -13,10 +13,11 @@ public sealed class DreamObjectImage : DreamObject {
     private DreamList _underlays;
     private readonly DreamList _visContents;
     private readonly DreamList _filters;
+    private DreamList? _verbs; // A /mutable_appearance's verbs var, a normal list. Only made once it's used.
     public readonly bool IsMutableAppearance;
 
     /// <summary>
-    /// A /mutable_appearance's own vars. Its overlays and underlays vars are lists apart from this,
+    /// A /mutable_appearance's own vars. Its overlays, underlays and verbs vars are lists apart from this,
     /// so use <see cref="UpdateMutableAppearance"/> where those matter too.
     /// </summary>
     public MutableAppearance? MutableAppearance;
@@ -93,7 +94,7 @@ public sealed class DreamObjectImage : DreamObject {
     }
 
     /// <summary>
-    /// Gives <see cref="MutableAppearance"/> the overlays and underlays that are on a /mutable_appearance's lists now.
+    /// Gives <see cref="MutableAppearance"/> the overlays, underlays and verbs that are on a /mutable_appearance's lists now.
     /// </summary>
     /// <remarks>
     /// BYOND does this whenever the mutable appearance is used as an appearance, not when something is put on the lists:
@@ -109,6 +110,8 @@ public sealed class DreamObjectImage : DreamObject {
             MutableAppearance.Underlays.Clear();
             ConvertList(ref _overlays, MutableAppearance.Overlays);
             ConvertList(ref _underlays, MutableAppearance.Underlays);
+            if (_verbs != null)
+                AtomManager.SetAppearanceVar(MutableAppearance, "verbs", new(_verbs));
         } finally {
             _convertingLists = false;
         }
@@ -142,7 +145,7 @@ public sealed class DreamObjectImage : DreamObject {
     }
 
     /// <summary>
-    /// Fills a /mutable_appearance's overlays and underlays lists after <see cref="MutableAppearance"/> was set to a whole appearance
+    /// Fills a /mutable_appearance's overlays, underlays and verbs lists after <see cref="MutableAppearance"/> was set to a whole appearance
     /// </summary>
     private void TakeListsFromAppearance() {
         if (!IsMutableAppearance)
@@ -150,6 +153,8 @@ public sealed class DreamObjectImage : DreamObject {
 
         TakeList(ref _overlays, MutableAppearance!.Overlays);
         TakeList(ref _underlays, MutableAppearance.Underlays);
+        _verbs?.DecRef();
+        _verbs = null;
     }
 
     private void TakeList(ref DreamList list, List<ImmutableAppearance> appearances) {
@@ -187,12 +192,16 @@ public sealed class DreamObjectImage : DreamObject {
         oldList.DecRef();
     }
 
-    /// <summary>
-    /// Whether assigning this to an appearance var changes the dir too.<br/>
-    /// Only a /mutable_appearance does that. An atom, an image or the appearance of either doesn't.
-    /// </summary>
-    public static bool GivesDirection(DreamValue value) =>
-        value.TryGetValueAsDreamObject<DreamObjectImage>(out var image) && image.IsMutableAppearance;
+    private DreamList CreateVerbsList() {
+        var verbs = ObjectTree.CreateList(MutableAppearance!.Verbs.Count);
+
+        if (VerbSystem != null) {
+            foreach (var verbId in MutableAppearance.Verbs)
+                verbs.Add(new(VerbSystem.GetVerb(verbId)));
+        }
+
+        return verbs;
+    }
 
     // A mutable appearance has these at compile time only
     private bool IsCompileTimeOnly(string varName) =>
@@ -226,8 +235,13 @@ public sealed class DreamObjectImage : DreamObject {
                 _filters.IncRef();
                 value = new(_filters);
                 return true;
-            case "verbs": // Always empty, as in BYOND
-                value = new(ObjectTree.CreateList());
+            case "verbs" when IsMutableAppearance:
+                _verbs ??= CreateVerbsList();
+                _verbs.IncRef();
+                value = new(_verbs);
+                return true;
+            case "verbs":
+                value = new(new VerbsList(ObjectTree, AtomManager, this));
                 return true;
             default: {
                 // Only those of its vars: an image has no vis_flags, unlike a mutable appearance
@@ -251,19 +265,28 @@ public sealed class DreamObjectImage : DreamObject {
                 throw new DMException($"Undefined variable /var/{varName}");
             case "particles": // BYOND ignores it, though an image has no particles var
                 break;
-            case "verbs" when !IsMutableAppearance: // A mutable appearance ignores it
+            case "verbs" when !IsMutableAppearance: // Changed in place, as with verbs += /proc/x, never replaced
                 throw new DMException("Cannot write to atom.verbs.");
-            case "verbs":
+            case "verbs": {
+                // Takes one proc or a list of them, and leaves out anything else
+                var newVerbs = ObjectTree.CreateList();
+                foreach (var verb in value.TryGetValueAsDreamList(out var verbs) ? verbs.Enumerate() : [value]) {
+                    if (verb.TryGetValueAsProc(out _))
+                        newVerbs.Add(verb);
+                }
+
+                _verbs?.DecRef();
+                _verbs = newVerbs;
                 break;
+            }
             case "contents":
                 throw new DMException("special list may not be cut");
             case "appearance": // Appearance var is mutable, don't use AtomManager.SetAppearanceVar()
-                if (!AtomManager.TryCreateAppearanceFrom(value, out var newAppearance))
+                // A /mutable_appearance keeps nothing it had
+                if (!(IsMutableAppearance
+                        ? AtomManager.TryCreateAppearanceFrom(value, out var newAppearance)
+                        : AtomManager.TryCreateAssignedAppearance(this, value, out newAppearance)))
                     return; // Ignore attempts to set an invalid appearance
-
-                // The dir does not get changed, except by or on a /mutable_appearance
-                if (!IsMutableAppearance && !GivesDirection(value))
-                    newAppearance.Direction = AtomManager.MustGetAppearance(this).Direction;
 
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();
@@ -404,6 +427,7 @@ public sealed class DreamObjectImage : DreamObject {
         _underlays.DecRef();
         _visContents.DecRef();
         _filters.DecRef();
+        _verbs?.DecRef();
         base.HandleDeletion();
     }
 }

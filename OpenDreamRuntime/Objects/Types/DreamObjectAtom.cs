@@ -111,18 +111,8 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
             case "locs":
                 throw new DMException($"Cannot write to atom.{varName}.");
             case "appearance":
-                if (!AtomManager.TryCreateAppearanceFrom(value, out var newAppearance))
+                if (!AtomManager.TryCreateAssignedAppearance(this, value, out var newAppearance))
                     return; // Ignore attempts to set an invalid appearance
-
-                var oldAppearance = AtomManager.MustGetAppearance(this);
-
-                // The dir does not get changed, except by a /mutable_appearance
-                if (!DreamObjectImage.GivesDirection(value))
-                    newAppearance.Direction = oldAppearance.Direction;
-
-                // The verbs never get changed
-                newAppearance.Verbs.Clear();
-                newAppearance.Verbs.AddRange(oldAppearance.Verbs);
 
                 AtomManager.SetAtomAppearance(this, newAppearance);
                 newAppearance.Dispose();
