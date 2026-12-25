@@ -109,7 +109,7 @@ public sealed class DMFLexer(string source) {
                 Advance();
                 return new(TokenType.Colon, c);
             }
-            case '[' when GetLookup() is { } lookup: {
+            case '[' when GetLookup(source, _currentSourceIndex) is { } lookup: {
                 _currentSourceIndex += lookup.Length;
                 return new(TokenType.Lookup, lookup);
             }
@@ -149,14 +149,14 @@ public sealed class DMFLexer(string source) {
     }
 
     /// <summary>
-    /// The "[[element.param]]" that starts here. Any other '[' is text, as in "text=[Captain]".
+    /// The "[[element.param]]" that starts at that index. Any other '[' is text, as in "text=[Captain]".
     /// </summary>
-    private string? GetLookup() {
-        if (string.CompareOrdinal(source, _currentSourceIndex, "[[", 0, 2) != 0)
+    public static string? GetLookup(string source, int index) {
+        if (string.CompareOrdinal(source, index, "[[", 0, 2) != 0)
             return null;
 
-        var end = source.IndexOf("]]", _currentSourceIndex, StringComparison.Ordinal);
-        return end == -1 ? null : source.Substring(_currentSourceIndex, end + 2 - _currentSourceIndex);
+        var end = source.IndexOf("]]", index, StringComparison.Ordinal);
+        return end == -1 ? null : source.Substring(index, end + 2 - index);
     }
 
     private char GetCurrent() {

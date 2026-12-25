@@ -871,7 +871,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 if (winsetParams.StartsWith('"') && winsetParams.EndsWith('"'))
                     winsetParams = winsetParams.Substring(1, winsetParams.Length - 2); //clip quotes
 
-                WinSet(null, ExpandEmbeddedWingets(winsetParams));
+                // Sizes go in whole, as in vgstation13's "layout_size.text=[[mainwindow.inner-size]]". BYOND gives only the width.
+                WinSet(null, winsetParams, ParamsHelpers.EnumerateWinsetParams(winsetParams, value => ExpandEmbeddedWingets(value, raw: true)));
                 break;
 
             case not null when fullCommand.StartsWith(".output"): {
@@ -944,8 +945,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     public void WinSet(string? controlId, string winsetParams) {
         // The server runs these through list2params first
-        var winsets = ParamsHelpers.EnumerateWinsetParams(winsetParams);
+        WinSet(controlId, winsetParams, ParamsHelpers.EnumerateWinsetParams(winsetParams));
+    }
 
+    private void WinSet(string? controlId, string winsetParams, List<WinsetParam> winsets) {
         if (string.IsNullOrEmpty(controlId)) {
             // id=abc overrides the elements of other winsets without an element
             var idWinset = winsets.FindLast(winset => winset is { Key: "id", HasEquals: true, IsCondition: false });

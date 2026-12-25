@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Text;
-using System.Text.RegularExpressions;
 using System.Web;
 using OpenDreamShared.Interface.DMF;
 
@@ -35,8 +34,6 @@ public readonly record struct WinsetParam(string Key, string Value) {
 }
 
 public static class ParamsHelpers {
-    private static readonly Regex EmbeddedWinget = new(@"\[\[(.+?)\]\]");
-
     /// <summary>
     /// Enumerates every parameter of a winset() string. These are list2params() strings, except that a value in
     /// quotes may contain a space or any separator, and is kept exactly as written (quotes included).
@@ -46,9 +43,14 @@ public static class ParamsHelpers {
     /// A repeated parameter is given every time: a winset may run several commands.
     /// <see cref="FollowWinsetConditions"/> gives the ones that apply when some are conditions.
     /// </summary>
-    public static List<WinsetParam> EnumerateWinsetParams(string winsetParams) {
+    /// <param name="expandValue">
+    /// Fills in the [[element.param]]s of a value. What's put in stays part of that value, whatever is in it, so another
+    /// player's text can't set anything else or run a command. A command's own are left for when it runs.
+    /// </param>
+    public static List<WinsetParam> EnumerateWinsetParams(string winsetParams, Func<string, string>? expandValue = null) {
         const string separators = ";&?:";
         var result = new List<WinsetParam>();
+        var lookupsEnd = expandValue == null ? -1 : winsetParams.LastIndexOf("]]", StringComparison.Ordinal);
         var index = 0;
 
         Skip(";&");
@@ -64,10 +66,19 @@ public static class ParamsHelpers {
             var value = ReadWord("=" + separators); // Nothing in "a;b", which sets a and b to ""
             var hasValue = value.Length > 0;
 
-            // What was decoded is put in quotes, because the DMF parser would take a space or a quote in it for syntax:
-            // "command=say+%22hi%22" only ran "say"
-            if (!value.StartsWith('"') && !value.StartsWith('\'') && HttpUtility.UrlDecode(value) is var decoded && decoded != value)
-                value = new DMFPropertyString(decoded).AsArg();
+            // What was decoded or filled in is put in quotes, because the DMF parser would take a space or a quote in it
+            // for syntax: "command=say+%22hi%22" only ran "say"
+            var expand = key == "command" ? null : expandValue;
+            if (!value.StartsWith('"') && !value.StartsWith('\'')) {
+                // An encoded [[element.param]] is text, and what's filled in isn't decoded
+                var decoded = expand == null
+                    ? HttpUtility.UrlDecode(value)
+                    : ReplaceLookups(value, (lookup, _) => expand(lookup), HttpUtility.UrlDecode);
+                if (decoded != value)
+                    value = new DMFPropertyString(decoded).AsArg();
+            } else if (expand != null && value.Contains("[[")) {
+                value = new DMFPropertyString(expand(DMFParser.ElementWinSetValue(value))).AsArg();
+            }
 
             Skip("");
             if (index < winsetParams.Length && winsetParams[index] == '=') { // The rest of "a=b=c" means nothing
@@ -101,8 +112,11 @@ public static class ParamsHelpers {
         }
 
         void SkipUntil(string ends) {
-            while (index < winsetParams.Length && !ends.Contains(winsetParams[index]))
-                index++;
+            while (index < winsetParams.Length && !ends.Contains(winsetParams[index])) {
+                // All of "[[element.param as format]]" is one word where it's filled in
+                var lookup = index < lookupsEnd ? DMFLexer.GetLookup(winsetParams, index) : null;
+                index += lookup?.Length ?? 1;
+            }
         }
 
         // Reads text up to a space or one of the characters. If it starts with quotes, that's what is in them.
@@ -125,6 +139,26 @@ public static class ParamsHelpers {
             SkipUntil(ends + " \t\r\n");
             return quoted;
         }
+    }
+
+    /// <summary>
+    /// Replaces every [[element.param]], given with its index, and the text between them
+    /// </summary>
+    private static string ReplaceLookups(string text, Func<string, int, string> replaceLookup, Func<string, string> replaceText) {
+        var result = new StringBuilder();
+        var lookupsEnd = text.LastIndexOf("]]", StringComparison.Ordinal); // Looking for the end of every "[[" after it is slow
+        var start = 0; // Of the text after the last lookup
+
+        for (var index = 0; index < lookupsEnd; index++) {
+            if (DMFLexer.GetLookup(text, index) is not { } lookup)
+                continue;
+
+            result.Append(replaceText(text.Substring(start, index - start))).Append(replaceLookup(lookup, index));
+            start = index + lookup.Length;
+            index = start - 1;
+        }
+
+        return result.Append(replaceText(text.Substring(start))).ToString();
     }
 
     /// <summary>
@@ -166,22 +200,25 @@ public static class ParamsHelpers {
     /// <param name="raw">Whether to put values in as they are, for a command that doesn't take quotes</param>
     /// <param name="winget">Gives an element's parameter, from the element's id and "param" or "param as format"</param>
     public static string ExpandEmbeddedWingets(string text, bool raw, Func<string, string, string> winget) {
-        return EmbeddedWinget.Replace(text, match => {
-            var query = match.Groups[1].Value;
+        return ReplaceLookups(text, (lookup, index) => {
+            var query = lookup.Substring(2, lookup.Length - 4);
+            if (query == "" || query.Contains('\n'))
+                return lookup;
+
             var elementEnd = query.LastIndexOf('.');
             if (elementEnd == -1)
                 return string.Empty;
 
             var parameter = query.Substring(elementEnd + 1);
             if (!raw && !parameter.Contains(" as ")) {
-                var end = match.Index + match.Length;
-                var isQuoted = match.Index > 0 && text[match.Index - 1] == '"' && end < text.Length && text[end] == '"';
+                var end = index + lookup.Length;
+                var isQuoted = index > 0 && text[index - 1] == '"' && end < text.Length && text[end] == '"';
 
                 parameter += isQuoted ? " as escaped" : " as arg";
             }
 
             return winget(query.Substring(0, elementEnd), parameter);
-        });
+        }, between => between);
     }
 
     /// <summary>

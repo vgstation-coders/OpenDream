@@ -256,6 +256,16 @@ public sealed class WinsetParamsTests : ContentUnitTest {
         Assert.That(watch.Elapsed.TotalSeconds, Is.LessThan(1));
     }
 
+    [TestCase("a.b={0}")]
+    [TestCase("a.b=\"{0}\"")]
+    public void ManyUnclosedLookupsAreReadQuickly(string winset) {
+        var many = string.Concat(Enumerable.Repeat("[[", 400_000));
+        var watch = Stopwatch.StartNew();
+
+        ParamsHelpers.EnumerateWinsetParams(string.Format(winset, many), value => ParamsHelpers.ExpandEmbeddedWingets(value, raw: true, (_, _) => "x"));
+        Assert.That(watch.Elapsed.TotalSeconds, Is.LessThan(1));
+    }
+
     [Test]
     public void ConditionSeesWhatCameBefore() {
         var applied = new List<string>();
