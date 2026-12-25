@@ -482,7 +482,7 @@ public sealed partial class AtomManager {
                 return new(appearance.MouseOverPointer);
             case "appearance":
                 MutableAppearance appearanceCopy = appearance.ToMutable(); // Return a copy
-                return new(appearanceCopy);
+                return new(WithoutVisContents(appearanceCopy));
 
             // These should be handled by an atom if referenced through one
             case "overlays":
@@ -630,14 +630,18 @@ public sealed partial class AtomManager {
         }
     }
 
+    /// <summary>
+    /// Creates the appearance that an overlay, an image or an appearance var gets from this value.
+    /// It has no vis_contents: in BYOND those stay with the atom or image they were given to.
+    /// </summary>
     public bool TryCreateAppearanceFrom(DreamValue value, [NotNullWhen(true)] out MutableAppearance? appearance) {
         if (value.TryGetValueAsAppearance(out var copyFromAppearance)) {
-            appearance = MutableAppearance.GetCopy(copyFromAppearance);
+            appearance = WithoutVisContents(MutableAppearance.GetCopy(copyFromAppearance));
             return true;
         }
 
         if (value.TryGetValueAsDreamObject<DreamObjectImage>(out var copyFromImage)) {
-            appearance = MustGetAppearance(copyFromImage).ToMutable();
+            appearance = WithoutVisContents(MustGetAppearance(copyFromImage).ToMutable());
             return true;
         }
 
@@ -647,7 +651,7 @@ public sealed partial class AtomManager {
         }
 
         if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var copyFromAtom)) {
-            appearance = MustGetAppearance(copyFromAtom).ToMutable();
+            appearance = WithoutVisContents(MustGetAppearance(copyFromAtom).ToMutable());
             return true;
         }
 
@@ -670,6 +674,14 @@ public sealed partial class AtomManager {
         return false;
     }
 
+    /// <summary>Clears the vis_contents of a copy of an appearance, as they aren't a part of it in BYOND</summary>
+    public static MutableAppearance WithoutVisContents(MutableAppearance appearance) {
+        appearance.VisContents.Clear();
+        appearance.VisTurfs.Clear();
+
+        return appearance;
+    }
+
     /// <summary>
     /// Creates the appearance that an atom or image has after its appearance var is set to this value.
     /// Some of what it had stays, as in BYOND.
@@ -680,9 +692,7 @@ public sealed partial class AtomManager {
 
         var oldAppearance = MustGetAppearance(target);
 
-        appearance.VisContents.Clear();
         appearance.VisContents.AddRange(oldAppearance.VisContents);
-        appearance.VisTurfs.Clear();
         appearance.VisTurfs.AddRange(oldAppearance.VisTurfs);
 
         // Only a /mutable_appearance changes these. An atom, an image or the appearance of either doesn't.

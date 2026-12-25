@@ -75,7 +75,7 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
             case "appearance":
                 var appearanceCopy = AtomManager.MustGetAppearance(this).ToMutable();
 
-                value = new(appearanceCopy);
+                value = new(AtomManager.WithoutVisContents(appearanceCopy));
                 return true;
             case "overlays":
                 Overlays.IncRef();
