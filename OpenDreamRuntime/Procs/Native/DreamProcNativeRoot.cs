@@ -17,6 +17,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web;
+using DMCompiler;
 using DMCompiler.Bytecode;
 using DMCompiler.DM;
 using JetBrains.Annotations;
@@ -2347,8 +2348,10 @@ internal static class DreamProcNativeRoot {
             return new DreamValue((float)Math.Floor(a));
         } else {
             bundle.GetArgument(1, "B").TryGetValueAsFloat(out var b);
+            if (!SharedOperations.TryRound(a, b, out var rounded))
+                throw new DMException("Division by zero");
 
-            return new DreamValue((float)Math.Round(a / b) * b);
+            return new DreamValue(rounded);
         }
     }
 
