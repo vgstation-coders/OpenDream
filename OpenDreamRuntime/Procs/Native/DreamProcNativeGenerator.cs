@@ -23,6 +23,10 @@ internal static class DreamProcNativeGenerator {
 
                 return new DreamValue(resultObj);
             }
+            case GeneratorColor colorGen: {
+                var color = colorGen.Generate(IoCManager.Resolve<IRobustRandom>());
+                return new DreamValue((color.AByte == 255 ? color.ToHexNoAlpha() : color.ToHex()).ToLowerInvariant());
+            }
             default:
                 throw new DMException($"Invalid generator for Rand: {genObj}");
         }

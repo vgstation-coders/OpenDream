@@ -3,7 +3,6 @@ using OpenDreamClient.Audio;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamClient.Rendering;
-using OpenDreamClient.Rendering.Particles;
 using OpenDreamClient.Rendering.View3D;
 using OpenDreamClient.Replays;
 using OpenDreamClient.Resources;
@@ -27,7 +26,6 @@ public sealed partial class EntryPoint : GameClient {
     [Dependency] private ILightManager _lightManager = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private IClientNetManager _netManager = default!;
-    [Dependency] private ParticlesManager _particleManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     [Dependency] private DreamReplayManager _replayManager = default!;
     [Dependency] private IDreamSoundEngine _soundEngine = default!;
@@ -124,7 +122,6 @@ public sealed partial class EntryPoint : GameClient {
             case ModUpdateLevel.FramePostEngine:
                 _dreamInterface.FrameUpdate(frameEventArgs);
                 _uiStateManager.FrameUpdate();
-                _particleManager.FrameUpdate(frameEventArgs); //TODO remove when particles RT PR is merged
                 _replayManager.FrameUpdate();
                 _soundEngine.FrameUpdate();
                 break;

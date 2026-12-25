@@ -141,9 +141,7 @@ internal sealed partial class DreamViewOverlay {
             size = dmi.IconSize;
         else
             size = Vector2i.Zero;
-        if (sprite.Particles != null)
-            size = Vector2i.ComponentMax(size, sprite.Particles.RenderSize);
-        if (size == Vector2i.Zero && sprite.KeepTogetherGroup is not { Count: > 0 })
+        if (size == Vector2i.Zero && sprite.Particles == null && sprite.KeepTogetherGroup is not { Count: > 0 })
             return new Box2();
         if (sprite.View3D.Kind is not (View3DKind.None or View3DKind.Text or View3DKind.Upright))
             return null;
@@ -156,6 +154,8 @@ internal sealed partial class DreamViewOverlay {
         // A KEEP_TOGETHER group's other sprites, and filters such as outlines, can go past the edges of its icon
         var margin = sprite.KeepTogetherGroup is { Count: > 0 } ? GetKeepTogetherMargin(sprite) :
             sprite.MainIcon?.Appearance?.Filters.Length > 0 ? new Vector2(IconSize) : Vector2.Zero;
+        if (sprite.Particles != null) // Centered on it, and any filters are for them too
+            margin += Vector2.Max((Vector2)sprite.Particles.RenderSize / 2, Vector2.Zero);
         return matrix.TransformBox(new Box2(-margin, size + margin));
     }
 }

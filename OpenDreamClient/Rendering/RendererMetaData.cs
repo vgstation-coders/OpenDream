@@ -161,6 +161,25 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// <summary>The size of an atom's icon that had nothing to draw</summary>
     private Vector2i? _emptyIconSize;
 
+    /// <summary>
+    /// What clicks look at, which is what was drawn last
+    /// </summary>
+    public ClickableArea Clickable {
+        get => new(DrawnTexture, DrawnLayers, DrawnOffset, _emptyIconSize);
+        set => (DrawnTexture, DrawnLayers, DrawnOffset, _emptyIconSize) = value;
+    }
+
+    /// <param name="Texture">See <see cref="DrawnTexture"/></param>
+    /// <param name="Layers">See <see cref="DrawnLayers"/></param>
+    /// <param name="Offset">See <see cref="DrawnOffset"/></param>
+    /// <param name="EmptyIconSize">The size of an icon that had nothing to draw</param>
+    public readonly record struct ClickableArea(Texture? Texture, TextureLayers? Layers, Vector2 Offset, Vector2i? EmptyIconSize);
+
+    /// <summary>
+    /// What clicks look at instead, if <see cref="DrawnTexture"/> has particles in it. They can't be clicked.
+    /// </summary>
+    public ClickableArea? WithoutParticles;
+
     public RendererMetaData() {
         Reset();
     }
@@ -207,6 +226,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Maptext = null;
         MaptextSize = null;
         Particles = null;
+        WithoutParticles = null;
         WithoutFilters = false;
         ShadowMasked = false;
         DrawnOnScreen = false;

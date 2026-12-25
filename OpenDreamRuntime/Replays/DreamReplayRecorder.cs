@@ -8,6 +8,7 @@ using OpenDreamRuntime.Resources;
 using OpenDreamShared;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Network.Messages;
+using OpenDreamShared.Rendering;
 using OpenDreamShared.Replays;
 using Robust.Shared;
 using Robust.Shared.Configuration;
@@ -31,6 +32,7 @@ public sealed partial class DreamReplayRecorder {
     [Dependency] private IReplayRecordingManager _replay = default!;
     [Dependency] private IConfigurationManager _cfg = default!;
     [Dependency] private IResourceManager _resourceManager = default!;
+    [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     [Dependency] private DreamManager _dreamManager = default!;
     [Dependency] private DreamResourceManager _dreamResourceManager = default!;
@@ -251,6 +253,14 @@ public sealed partial class DreamReplayRecorder {
         }
     }
 
+    /// <summary>
+    /// Puts the icons of an object's particles into the replay, if one is being recorded
+    /// </summary>
+    public void AddParticleResources(DreamParticlesComponent.ParticleData particles) {
+        foreach (var icon in particles.Icons)
+            AddResource(icon.Icon);
+    }
+
     private void AddRecipient(int pendingIndex, NetUserId user) {
         var recipients = _pending[pendingIndex].Recipients;
         if (!recipients.Contains(user))
@@ -321,6 +331,10 @@ public sealed partial class DreamReplayRecorder {
 
             messages.Add(appearanceSystem.MakeNewAppearancesEvent(appearances.Values, appearances.Count));
         }
+
+        var particles = _entityManager.AllEntityQueryEnumerator<DreamParticlesComponent>();
+        while (particles.MoveNext(out var component))
+            AddParticleResources(component.Data);
 
         _entitySystemManager.TryGetEntitySystem<ServerScreenOverlaySystem>(out var screenSystem);
         _entitySystemManager.TryGetEntitySystem<ServerClientImagesSystem>(out var imagesSystem);

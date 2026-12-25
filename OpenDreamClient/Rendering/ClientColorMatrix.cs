@@ -37,7 +37,13 @@ internal sealed class ClientColorMatrix(ColorMatrix matrix) {
     /// <param name="color">The color to draw the sprite with. This changes it.</param>
     public ShaderInstance GetShader(ShaderInstance shader, RendererMetaData sprite, ref Color color) {
         // Its filters are applied after its matrix, so then its texture has both
-        var own = sprite.MainIcon!.NeedsFullRender(sprite) ? ColorMatrix.Identity : sprite.ColorMatrixToApply;
+        return GetShader(shader, sprite.MainIcon!.NeedsFullRender(sprite) ? ColorMatrix.Identity : sprite.ColorMatrixToApply, ref color);
+    }
+
+    /// <param name="shader">What would be drawn with. It needs the parameters of the blend mode shaders.</param>
+    /// <param name="own">The matrix of what's drawn, if it doesn't have it yet</param>
+    /// <param name="color">The color to draw with. This changes it.</param>
+    public ShaderInstance GetShader(ShaderInstance shader, in ColorMatrix own, ref Color color) {
         var spriteColor = _keepsAlpha ? color.WithAlpha(1f) : color;
         var total = AddTo(own, ref color);
         return own.Equals(ColorMatrix.Identity) ? GetShader(shader, spriteColor) : WithMatrix(shader, total);

@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using Robust.Shared.Maths;
 using Robust.Shared.Random;
 using Robust.Shared.Serialization;
 
@@ -248,5 +249,19 @@ public sealed class GeneratorCube(Vector3 low, Vector3 high, GeneratorDistributi
 
     public override string ToString() {
         return $"generator(\"cube\", {low}, {high}, {distribution})";
+    }
+}
+
+[Serializable, NetSerializable]
+public sealed class GeneratorColor(Color low, Color high, GeneratorDistribution distribution) : IGenerator {
+    public GeneratorColor(Color value) : this(value, value, GeneratorDistribution.Constant) { }
+
+    public Color Generate(IRobustRandom random) {
+        // Not Color.InterpolateBetween(): between two equal colors, that can end up slightly below them
+        return new Color(low.RGBA + (high.RGBA - low.RGBA) * IGenerator.GenerateNum(random, 0f, 1f, distribution));
+    }
+
+    public override string ToString() {
+        return $"generator(\"color\", {low.ToHex()}, {high.ToHex()}, {distribution})";
     }
 }

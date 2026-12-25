@@ -1,4 +1,5 @@
 using OpenDreamRuntime.Procs;
+using OpenDreamRuntime.Procs.Native;
 using OpenDreamShared.Dream;
 
 
@@ -69,9 +70,31 @@ public sealed class DreamObjectGenerator(DreamObjectDefinition objectDefinition)
                     high.DecRef();
                 }
             }
+            case "color": // TODO: rand() gives a color for color matrices too
+                Generator = new GeneratorColor(ParseColor(a), ParseColor(b), distribution);
+                break;
             default:
                 throw new DMException($"Invalid generator type {type}");
         }
+    }
+
+    private static Color ParseColor(DreamValue value) {
+        if (value.TryGetValueAsDreamList(out var list) && DreamProcNativeHelpers.TryParseColorMatrix(list, out var matrix))
+            return GetParticleColor(matrix);
+
+        return value.TryGetValueAsString(out var text) && ColorHelpers.TryParseColor(text, out var color) ? color : Color.White;
+    }
+
+    /// <summary>
+    /// The color that particles get from a color matrix. As in BYOND, that's what the matrix makes of white.
+    /// </summary>
+    public static Color GetParticleColor(in ColorMatrix matrix) {
+        return new Color(
+            Math.Clamp(matrix.c11 + matrix.c21 + matrix.c31 + matrix.c41 + matrix.c51, 0f, 1f),
+            Math.Clamp(matrix.c12 + matrix.c22 + matrix.c32 + matrix.c42 + matrix.c52, 0f, 1f),
+            Math.Clamp(matrix.c13 + matrix.c23 + matrix.c33 + matrix.c43 + matrix.c53, 0f, 1f),
+            Math.Clamp(matrix.c14 + matrix.c24 + matrix.c34 + matrix.c44 + matrix.c54, 0f, 1f)
+        );
     }
 
     public T RequireType<T>() where T : IGenerator {
