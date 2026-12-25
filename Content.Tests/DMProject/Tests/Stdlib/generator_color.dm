@@ -1,6 +1,7 @@
 /proc/RunTest()
 	var/generator/gen = generator("color", "#123456", "#123456")
-	ASSERT(gen.Rand() == "#123456")
+	for(var/i in 1 to 100)
+		ASSERT(gen.Rand() == "#123456")
 
 	gen = generator("color", "#ff000080", "#ff000080")
 	ASSERT(gen.Rand() == "#ff000080")
