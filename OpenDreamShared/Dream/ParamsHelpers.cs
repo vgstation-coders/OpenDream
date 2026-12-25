@@ -51,7 +51,8 @@ public static class ParamsHelpers {
 
             ReadWord("!=" + separators);
             var key = HttpUtility.UrlDecode(winsetParams.Substring(keyStart, index - keyStart));
-            var isNot = Skip("!=").Contains('!');
+            var isNot = Skip("!").Length > 0;
+            Skip("="); // A '!' after it is part of the value, as url_encode() and list2params() leave it as it is
             var value = ReadWord("=" + separators); // Nothing in "a;b", which sets a and b to ""
             var hasValue = value.Length > 0;
 

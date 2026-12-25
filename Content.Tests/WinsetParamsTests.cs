@@ -214,6 +214,19 @@ public sealed class WinsetParamsTests : ContentUnitTest {
         Assert.That(condition, Is.EqualTo(new WinsetParam("a.b", "c") { IsNot = isNot, Separator = '?' }));
     }
 
+    /// <summary>
+    /// list("input.command" = "!say") gets here like this. BYOND encodes that '!', and would skip one that isn't encoded.
+    /// </summary>
+    [TestCase("a.b=!c+d", "!c d")]
+    [TestCase("a.b=!c", "!c")]
+    [TestCase("a.b==!c", "!c")]
+    public void ValuesCanStartWithAnExclamationMark(string winset, string expected) {
+        var parameter = ParamsHelpers.EnumerateWinsetParams(winset).Single();
+
+        Assert.That(DMFParser.ElementWinSetValue(parameter.Value), Is.EqualTo(expected));
+        Assert.That(parameter.IsNot, Is.False);
+    }
+
     [Test]
     public void ConditionSeesWhatCameBefore() {
         var applied = new List<string>();
