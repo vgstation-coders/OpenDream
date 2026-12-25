@@ -32,6 +32,7 @@ namespace OpenDreamRuntime {
         private ServerVerbSystem? _serverVerbSystem;
         private ServerAppearanceSystem? _appearanceSystem;
         private DMISpriteSystem? _spriteSystem;
+        private ServerClientColorSystem? _clientColorSystem;
         private StopSignal? _stopSignal;
 
         public override void Init() {
@@ -76,6 +77,7 @@ namespace OpenDreamRuntime {
             _serverVerbSystem = _entitySystemManager.GetEntitySystem<ServerVerbSystem>();
             _appearanceSystem = _entitySystemManager.GetEntitySystem<ServerAppearanceSystem>();
             _spriteSystem = _entitySystemManager.GetEntitySystem<DMISpriteSystem>();
+            _clientColorSystem = _entitySystemManager.GetEntitySystem<ServerClientColorSystem>();
 
             int debugAdapterPort = _configManager.GetCVar(OpenDreamCVars.DebugAdapterLaunched);
             if (debugAdapterPort == 0) {
@@ -151,6 +153,7 @@ namespace OpenDreamRuntime {
                 _spriteSystem?.RegisterChangedAppearances();
                 _appearanceSystem?.SendQueuedAppearances();
                 _appearanceSystem?.SendScreenFlicks();
+                _clientColorSystem?.SendChangedColors();
                 _replayRecorder.Update();
                 _debugManager.Update();
             }

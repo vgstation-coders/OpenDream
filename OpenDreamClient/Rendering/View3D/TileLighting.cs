@@ -33,7 +33,7 @@ internal sealed class TileLighting(IView3DOverlay overlay, View3DTiles tiles, Tu
 
         Color light;
         if (sprite.ShowsLightmap) {
-            light = overlay.LightmapAt(tile);
+            light = overlay.LightmapAt(tile) * sprite.ColorToApply;
         } else {
             var matrix = sprite.ColorMatrixToApply;
             light = matrix.Equals(ColorMatrix.Identity)
@@ -44,6 +44,7 @@ internal sealed class TileLighting(IView3DOverlay overlay, View3DTiles tiles, Tu
                     (matrix.c13 + matrix.c23 + matrix.c33 + matrix.c43) / 4);
         }
 
+        light = AddClientColor(light, sprite);
         return new Color(Math.Clamp(light.R, LeastLight.R, 1), Math.Clamp(light.G, LeastLight.G, 1), Math.Clamp(light.B, LeastLight.B, 1));
     }
 
@@ -84,7 +85,7 @@ internal sealed class TileLighting(IView3DOverlay overlay, View3DTiles tiles, Tu
         }
 
         if (lighting.ShowsLightmap)
-            return overlay.LightmapAt(atom.View3D.Ground);
+            return AddClientColor(overlay.LightmapAt(atom.View3D.Ground) * lighting.ColorToApply, lighting);
 
         if (lighting.MainIcon is not { DMI: { } dmi } icon || dmi.IconSize != new Vector2i(overlay.IconSize, overlay.IconSize))
             return LightAt(atom.View3D.AtomTile);
@@ -98,9 +99,11 @@ internal sealed class TileLighting(IView3DOverlay overlay, View3DTiles tiles, Tu
         var matrix = lighting.ColorMatrixToApply;
         var color = lighting.ColorToApply;
 
-        return new Color(
+        return AddClientColor(new Color(
             Math.Clamp((pixel.R * matrix.c11 + pixel.G * matrix.c21 + pixel.B * matrix.c31 + pixel.A * matrix.c41 + matrix.c51) * color.R, 0, 1),
             Math.Clamp((pixel.R * matrix.c12 + pixel.G * matrix.c22 + pixel.B * matrix.c32 + pixel.A * matrix.c42 + matrix.c52) * color.G, 0, 1),
-            Math.Clamp((pixel.R * matrix.c13 + pixel.G * matrix.c23 + pixel.B * matrix.c33 + pixel.A * matrix.c43 + matrix.c53) * color.B, 0, 1));
+            Math.Clamp((pixel.R * matrix.c13 + pixel.G * matrix.c23 + pixel.B * matrix.c33 + pixel.A * matrix.c43 + matrix.c53) * color.B, 0, 1)), lighting);
     }
+
+    private static Color AddClientColor(Color light, RendererMetaData lighting) => lighting.ClientColor?.Apply(light) ?? light;
 }

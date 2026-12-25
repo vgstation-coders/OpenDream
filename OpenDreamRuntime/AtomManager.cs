@@ -603,6 +603,9 @@ public sealed partial class AtomManager {
             return;
 
         call = call with { Time = _gameTiming.CurTime };
+        if (atom is DreamObjectClient client)
+            _entitySystemManager.GetEntitySystem<ServerClientColorSystem>().Animate(client, call, animate);
+
         switch (atom) {
             case DreamObjectMovable movable: {
                 var start = movable.SpriteComponent.Appearance ??

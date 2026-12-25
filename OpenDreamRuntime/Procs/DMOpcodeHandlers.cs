@@ -2297,6 +2297,8 @@ namespace OpenDreamRuntime.Procs {
                     foreach (var arg in arguments) {
                         if (!atomManager.IsValidAppearanceVar(arg.Key))
                             continue;
+                        if (obj is DreamObjectClient && (arg.Key != "color" || isRelative)) // BYOND ignores ANIMATION_RELATIVE for it
+                            continue;
 
                         var animateValue = arg.Value;
 
