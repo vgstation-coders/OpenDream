@@ -34,6 +34,7 @@
 	plane_master.plane = 5
 
 /obj/client_color/proc/end(client/C)
+	animate(C)
 	C.color = "#ffffffff" // Its alpha too
 	for(var/obj/O in shown)
 		C.screen -= O
