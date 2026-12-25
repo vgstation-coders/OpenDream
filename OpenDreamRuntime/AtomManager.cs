@@ -738,7 +738,12 @@ public sealed partial class AtomManager {
         SetAppearanceVar(appearance, "desc", descVar);
         SetAppearanceVar(appearance, "icon", iconVar);
         SetAppearanceVar(appearance, "icon_state", stateVar);
-        SetAppearanceVar(appearance, "color", colorVar);
+        if (!colorVar.TryGetValueAsDreamList(out var colorList) || DreamProcNativeHelpers.TryParseColorMatrix(colorList, out _)) {
+            SetAppearanceVar(appearance, "color", colorVar);
+        } else { // An exception here would stop the server from starting
+            Logger.GetSawmill("opendream").Warning($"The color of {def.Type} isn't one that can be read, so it has none instead: {colorVar}");
+        }
+
         SetAppearanceVar(appearance, "alpha", alphaVar);
         SetAppearanceVar(appearance, "glide_size", glideSizeVar);
         SetAppearanceVar(appearance, "dir", dirVar);
@@ -778,35 +783,6 @@ public sealed partial class AtomManager {
         }
 
         _definitionAppearanceCache.Add(def, appearance);
-        nameVar.Dispose();
-        descVar.Dispose();
-        iconVar.Dispose();
-        stateVar.Dispose();
-        colorVar.Dispose();
-        alphaVar.Dispose();
-        glideSizeVar.Dispose();
-        dirVar.Dispose();
-        invisibilityVar.Dispose();
-        opacityVar.Dispose();
-        luminosityVar.Dispose();
-        mouseVar.Dispose();
-        xVar.Dispose();
-        yVar.Dispose();
-        layerVar.Dispose();
-        planeVar.Dispose();
-        renderSourceVar.Dispose();
-        renderTargetVar.Dispose();
-        blendModeVar.Dispose();
-        appearanceFlagsVar.Dispose();
-        maptextVar.Dispose();
-        maptextWidthVar.Dispose();
-        maptextHeightVar.Dispose();
-        maptextXVar.Dispose();
-        maptextYVar.Dispose();
-        mouseOverPointer.Dispose();
-        mouseDragPointer.Dispose();
-        mouseDropPointer.Dispose();
-        mouseDropZone.Dispose();
         return appearance;
     }
 

@@ -691,9 +691,7 @@ namespace OpenDreamRuntime.Procs {
                 return ProcStatus.Continue;
             }
 
-            if (!treeEntry.TryGetTypeVar(property, out DreamValue result)) {
-                result = DreamValue.Null;
-            }
+            using var result = treeEntry.TryGetTypeVar(property, out var typeVar) ? typeVar : DreamValue.Null;
 
             state.Push(result);
             return ProcStatus.Continue;
