@@ -10,6 +10,17 @@
 	if(got != expected)
 		CRASH("Got \"[got]\", not \"[expected]\"")
 
+// BYOND has the macros themselves in the text, as a character that isn't valid and one after it
+/proc/check_spaces(got, expected)
+	var/plain = ""
+	for(var/i = 1, i <= length(got), i++)
+		var/code = text2ascii(got, i)
+		if(code == 65533)
+			i++
+		else
+			plain += ascii2text(code)
+	check(plain, expected)
+
 /proc/RunTest()
 	var/const/constant = "\<const\>"
 	var/box = "box"
@@ -56,3 +67,13 @@
 	check(findtext("\red x", " "), 0)
 	check(findtext("\white x", " "), 0)
 	check(findtext("a\i x", " "), 0)
+
+	// One that ends a style or changes the color keeps it, and takes the one in front of it instead
+	check_spaces("\red a\black b", "a b")
+	check_spaces("\red a \black.b", "a.b")
+	check_spaces("\red a \red b \red c", "a b c")
+	check_spaces("\red a\blue b\green c", "a b c")
+	check_spaces("\b.a\bold b", ".a b")
+	check_spaces("\i.a\b b\i c\b d", ".ab c d")
+	check_spaces("\red [box] \black [box]", "box box")
+	check_spaces("\red.a \b\black b", ".a  b")
