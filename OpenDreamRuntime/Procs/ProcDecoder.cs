@@ -130,6 +130,7 @@ public struct ProcDecoder(IReadOnlyList<string> strings, byte[] bytecode) {
             case DreamProcOpcode.PopReference:
             case DreamProcOpcode.AppendNoPush:
             case DreamProcOpcode.NullRef:
+            case DreamProcOpcode.DeleteReference:
             case DreamProcOpcode.AssignNoPush:
             case DreamProcOpcode.ReturnReferenceValue:
             case DreamProcOpcode.CreatePointer:

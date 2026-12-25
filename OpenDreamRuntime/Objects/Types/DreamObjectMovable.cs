@@ -91,6 +91,18 @@ public class DreamObjectMovable : DreamObjectAtom {
     }
 
     protected override void HandleDeletion() {
+        // What's in it is deleted first, as in BYOND. Each leaves right before its Del() runs, so that can still move the
+        // ones after it out.
+        while (_contents.First is { } movable) {
+            movable.IncRef(); // Its loc may be all that keeps it
+            try {
+                movable.SetLoc(null);
+                movable.Delete();
+            } catch (Exception e) { // The rest still goes, and so does this
+                DreamManager.HandleException(e, e.ToString());
+            }
+        }
+
         // It leaves every screen, as in BYOND
         foreach (var client in DreamManager.Clients) {
             if (ScreenCount == 0)
@@ -240,6 +252,12 @@ public class DreamObjectMovable : DreamObjectAtom {
     }
 
     public void SetLoc(DreamObjectAtom? loc) {
+        // Once it's deleted, what only its variables kept goes too, and the Del() of that can still try to move it. In BYOND
+        // nothing refers to it anymore by then.
+        var isGone = Deleting && !EntityManager.EntityExists(Entity);
+        if (isGone)
+            loc = null;
+
         // An area as loc puts the atom on the area's first turf, which becomes its loc, as BYOND does.
         // An area with no turfs stays the loc, and the atom is off the map.
         if (loc is DreamObjectArea area)
@@ -260,7 +278,7 @@ public class DreamObjectMovable : DreamObjectAtom {
         (oldLoc as DreamObjectMovable)?._contents.OnExited(this);
         (loc as DreamObjectMovable)?._contents.OnEntered(this);
 
-        if (TransformSystem == null) {
+        if (TransformSystem == null || isGone) {
             oldLoc?.DecRef();
             return;
         }

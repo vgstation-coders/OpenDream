@@ -4,15 +4,23 @@
 public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObject(objectDefinition) {
     private OverlaysList Overlays => _overlays ??= new(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, false);
     private OverlaysList Underlays => _underlays ??= new(ObjectTree.List.ObjectDefinition, this, AppearanceSystem, true);
-    private VisContentsList VisContents => _visContents ??= new(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
+    public VisContentsList VisContents => _visContents ??= new(ObjectTree.List.ObjectDefinition, PvsOverrideSystem, this);
     private FiltersList Filters => _filters ??= new(ObjectTree.List.ObjectDefinition, this);
-    private DantomList VisLocs => _visLocs ??= ObjectTree.CreateList();
+    private VisLocsList VisLocs => _visLocs ??= new(ObjectTree.List.ObjectDefinition, this);
 
     private OverlaysList? _overlays;
     private OverlaysList? _underlays;
     private VisContentsList? _visContents;
     private FiltersList? _filters;
-    private DantomList? _visLocs; // TODO: Implement
+    private VisLocsList? _visLocs;
+
+    /// <summary>The vis_contents list, if something was ever put in it</summary>
+    public VisContentsList? VisContentsOrNull => _visContents;
+
+    /// <summary>
+    /// The vis_contents lists this is in, in the order it was put in them. Only for <see cref="VisContentsList"/> to change.
+    /// </summary>
+    public LinkedList<VisContentsList>? VisHolders;
 
     protected string GetRTEntityDesc() {
         if (AtomManager.TryGetAppearance(this, out var appearance) && appearance.Desc != null)
@@ -31,14 +39,20 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
     }
 
     protected override void HandleDeletion() {
+        // It leaves the vis_contents it's in, as in BYOND
+        while (VisHolders?.First is { } holder)
+            holder.Value.Remove(new(this));
+
         _overlays?.DecRef();
         _underlays?.DecRef();
         _visContents?.HandleOwnerDeletion();
-        _visContents?.DecRef();
         _filters?.DecRef();
-        _visLocs?.DecRef();
+        _visLocs?.Delete();
 
         base.HandleDeletion();
+
+        // Last, as it can delete what's in it. Any list DM code still has becomes null, as in BYOND.
+        _visContents?.Delete();
     }
 
     /// <summary>
@@ -61,7 +75,7 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
             case "appearance":
                 var appearanceCopy = AtomManager.MustGetAppearance(this).ToMutable();
 
-                value = new(appearanceCopy);
+                value = new(AtomManager.WithoutVisContents(appearanceCopy));
                 return true;
             case "overlays":
                 Overlays.IncRef();
@@ -145,15 +159,12 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
 
                 break;
             }
-            case "vis_contents" when HasVar(varName): {
-                if (value.TryGetValueAsDreamList(out var valueList)) {
-                    VisContents.SetValues(valueList.Enumerate());
-                } else {
-                    VisContents.SetValues(value.IsNull ? [] : [value]);
-                }
-
+            case "vis_contents" when HasVar(varName):
+                VisContents.SetValues(value);
                 break;
-            }
+            case "vis_locs" when HasVar(varName):
+                VisLocs.SetValues(value);
+                break;
             case "filters": {
                 Filters.Cut();
 

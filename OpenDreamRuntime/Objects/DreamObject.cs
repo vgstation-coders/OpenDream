@@ -430,6 +430,8 @@ public class DreamObject {
             // Default: datums (including images) are nothing, atoms are \the.
             // Lowercase chosen because `json_encode` acts this way.
             (false, StringFormatEncoder.FormatSuffix.StringifyWithArticle, _) => isAtom ? "the " : "",
+            // The same at the start of a sentence
+            (false, StringFormatEncoder.FormatSuffix.StringifyWithUpperArticle, _) => isAtom ? "The " : "",
             // \The
             (false, StringFormatEncoder.FormatSuffix.UpperDefiniteArticle, _) => "The ",
             // \the

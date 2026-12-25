@@ -54,6 +54,8 @@ internal class Dereference : LValue {
     public override bool PathIsFuzzy => Path == null;
     public override DMComplexValueType ValType { get; }
 
+    public bool IsCall => _operations[^1] is CallOperation;
+
     private readonly DMExpression _expression;
     private readonly Operation[] _operations;
 
@@ -361,6 +363,20 @@ internal sealed class ScopeReference(DMObjectTree objectTree, Location location,
     public override DreamPath? Path => Expression.Path;
 
     public override string GetNameof(ExpressionContext ctx) => dmVar.Name;
+
+    /// <summary>
+    /// What a type sets its transform or color to, when this is for one of those: /type::transform.<br/>
+    /// Unlike initial(), that's null for a type without a transform, and a color of 9 numbers has 9.
+    /// </summary>
+    public DMExpression? MatrixValue =>
+        identifier is "transform" or "color" && expression is IConstantPath && !dmVar.IsGlobal ? dmVar.Value : null;
+
+    public override void EmitPushValue(ExpressionContext ctx) {
+        if (MatrixValue is { } matrixValue)
+            matrixValue.EmitPushValue(ctx);
+        else
+            base.EmitPushValue(ctx);
+    }
 
     public override bool TryAsConstant(DMCompiler compiler, [NotNullWhen(true)] out Constant? constant) {
         if (expression is Field or GlobalField && dmVar.TryAsConstant(compiler, out constant)) {
