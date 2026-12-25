@@ -607,14 +607,13 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     private void HandleEmbeddedWinset(string query) {
         // Strip the question mark out before parsing
         // Also replace ';' with '&' because they're both usable here
-        var queryParams = HttpUtility.ParseQueryString(query.Substring(1).Replace(';', '&'));
+        query = query.Substring(1).Replace(';', '&');
 
         // We need to extract the control element (if one was included)
-        string? element = queryParams.Get("element");
-        queryParams.Remove("element");
+        string? element = HttpUtility.ParseQueryString(query).Get("element");
 
         // We can finally call winset
-        InterfaceManager.WinSet(element, ParamsHelpers.ToWinsetParams(queryParams.ToString() ?? string.Empty));
+        InterfaceManager.WinSet(element, ParamsHelpers.ToWinsetParams(query, except: "element", value => InterfaceManager.ExpandEmbeddedWingets(value)));
     }
 
     /// <summary>
@@ -759,7 +758,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 case "winset": {
                     var parameters = HttpUtility.ParseQueryString(query);
 
-                    InterfaceManager.WinSet(parameters["id"], ParamsHelpers.ToWinsetParams(parameters["params"] ?? string.Empty));
+                    InterfaceManager.WinSet(parameters["id"], ParamsHelpers.ToWinsetParams(parameters["params"] ?? string.Empty, expandValue: value => InterfaceManager.ExpandEmbeddedWingets(value)));
                     break;
                 }
                 case "winget":

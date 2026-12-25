@@ -37,35 +37,9 @@ public sealed class DMFLexer(string source) {
     /// </summary>
     private bool _parsingAttributeName = true;
 
-    /// <summary>
-    /// Whether we're inside the statements of a "condition ? true : false" winset
-    /// </summary>
-    private bool _inTernary;
-
-    private TokenType _lastTokenType = TokenType.Newline;
-
     private bool AtEndOfSource => _currentSourceIndex >= source.Length;
 
     public Token NextToken() {
-        var token = LexToken();
-
-        switch (token.Type) {
-            case TokenType.Ternary:
-                _inTernary = true;
-                break;
-            case TokenType.Colon:
-            case TokenType.Newline:
-            case TokenType.Semicolon:
-            case TokenType.EndOfFile:
-                _inTernary = false;
-                break;
-        }
-
-        _lastTokenType = token.Type;
-        return token;
-    }
-
-    private Token LexToken() {
         char c = GetCurrent();
 
         while (c is ' ' or '\r' or '\t') // Skip these
@@ -131,26 +105,13 @@ public sealed class DMFLexer(string source) {
                 return new(TokenType.Ternary, c);
             }
             // If _parsingAttributeName is true, we're parsing ":[type].whatever"
-            // unless the colon follows a value in a ternary, where it starts the false statements
-            case ':' when _parsingAttributeName == false || (_inTernary && _lastTokenType == TokenType.Value): {
+            case ':' when _parsingAttributeName == false: {
                 Advance();
                 return new(TokenType.Colon, c);
             }
-            case '[': {
-                Advance();
-                if(GetCurrent() != '[') //must be [[
-                    throw new Exception("Expected '['");
-
-                StringBuilder textBuilder = new StringBuilder("[[");
-
-                while (Advance() != ']' && !AtEndOfSource) {
-                    textBuilder.Append(GetCurrent());
-                }
-
-                if (GetCurrent() != ']') throw new Exception("Expected ']'");
-                Advance();
-                textBuilder.Append("]]");
-                return new(TokenType.Lookup, textBuilder.ToString());
+            case '[' when GetLookup(source, _currentSourceIndex) is { } lookup: {
+                _currentSourceIndex += lookup.Length;
+                return new(TokenType.Lookup, lookup);
             }
             default: {
                 if (!char.IsAscii(c)) {
@@ -185,6 +146,17 @@ public sealed class DMFLexer(string source) {
                 return new(tokenType, text);
             }
         }
+    }
+
+    /// <summary>
+    /// The "[[element.param]]" that starts at that index. Any other '[' is text, as in "text=[Captain]".
+    /// </summary>
+    public static string? GetLookup(string source, int index) {
+        if (string.CompareOrdinal(source, index, "[[", 0, 2) != 0)
+            return null;
+
+        var end = source.IndexOf("]]", index, StringComparison.Ordinal);
+        return end == -1 ? null : source.Substring(index, end + 2 - index);
     }
 
     private char GetCurrent() {

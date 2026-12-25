@@ -420,24 +420,26 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
         }
     }
 
-    public string Stringify(ProcState? state = null) {
+    public string Stringify(ProcState? state = null, StringFormatEncoder.FormatSuffix article = StringFormatEncoder.FormatSuffix.StringifyWithArticle) {
         switch (Type) {
             case DreamValueType.String:
                 return MustGetValueAsString();
             case DreamValueType.Float:
                 var floatValue = MustGetValueAsFloat();
+                if (floatValue == 0f) // -0 has no sign in text
+                    return "0";
 
                 if (float.IsInfinity(floatValue)) {
                     var str = float.IsPositiveInfinity(floatValue) ? "inf" : "-inf";
                     return str;
                 }
 
-                if (floatValue > 16777216f) {
+                if (MathF.Abs(floatValue) > 16777216f) {
                     return floatValue.ToString("g6", CultureInfo.InvariantCulture);
                 }
 
                 // ReSharper disable once CompareOfFloatsByEqualityOperator
-                if (floatValue >= 1000000 && ((int)floatValue == floatValue)) {
+                if (MathF.Abs(floatValue) >= 1000000 && ((int)floatValue == floatValue)) {
                     return floatValue.ToString("g8", CultureInfo.InvariantCulture);
                 }
 
@@ -457,7 +459,7 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
             case DreamValueType.DreamObject: {
                 TryGetValueAsDreamObject(out var dreamObject);
 
-                return dreamObject?.GetDisplayName(StringFormatEncoder.FormatSuffix.StringifyWithArticle, state) ?? string.Empty;
+                return dreamObject?.GetDisplayName(article, state) ?? string.Empty;
             }
             case DreamValueType.Appearance:
                 return string.Empty;

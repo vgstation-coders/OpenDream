@@ -6,7 +6,7 @@
 	layer = TURF_LAYER
 
 	// Turfs and movables have these, areas don't
-	var/tmp/list/vis_locs = null as opendream_unimplemented|opendream_nocompiletimeset
+	var/tmp/list/vis_locs = null as opendream_nocompiletimeset
 	var/list/vis_contents = null
 	var/vis_flags = 0
 

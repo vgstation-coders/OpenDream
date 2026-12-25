@@ -7,10 +7,14 @@ uniform highp float size;
 
 void fragment() {
     highp vec4 total_color = vec4(0);
-    for (highp float i = -size; i <= size; i += 1.0) {
-        total_color += texture(TEXTURE, UV + vec2(0, i) * TEXTURE_PIXEL_SIZE);
+    highp float radius = max(size, 0.0);
+    highp float last = ceil(radius);
+
+    // The pixels at both ends count for the part of them that's within the size. An animated size is mostly in between two.
+    for (highp float i = -last; i <= last; i += 1.0) {
+        total_color += texture(TEXTURE, UV + vec2(0, i) * TEXTURE_PIXEL_SIZE) * min(radius + 1.0 - abs(i), 1.0);
     }
-    
-    total_color /= 2.0 * size + 1.0;
+
+    total_color /= 2.0 * radius + 1.0;
     COLOR = total_color;
 }

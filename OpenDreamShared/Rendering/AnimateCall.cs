@@ -18,6 +18,7 @@ namespace OpenDreamShared.Rendering;
 /// <param name="Delay">How long to wait first. If it's negative, the animation begins partway through.</param>
 /// <param name="Chained">Plays after the one before it. DM may ask for that when there's nothing to play after, but clients are told what it is.</param>
 /// <param name="Restart">Goes from the start appearance, even if something's still playing</param>
+/// <param name="Filter">Which filter of the end appearance this animates, counted from 1. It's 0 for the vars of what has them.</param>
 [Serializable, NetSerializable]
 public readonly record struct AnimateCall(
     uint Number,
@@ -30,7 +31,8 @@ public readonly record struct AnimateCall(
     AnimationFlags Flags,
     TimeSpan Delay,
     bool Chained,
-    bool Restart
+    bool Restart,
+    int Filter
 ) {
     private static readonly TimeSpan MaxPlayTime = TimeSpan.FromDays(36500);
 
