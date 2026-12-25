@@ -136,6 +136,7 @@ public static class DreamFilterHelpers {
 
         var newFilter = filter with { };
         field.SetValue(newFilter, newValue);
+        UpdateColorAlpha(newFilter, varName);
         return newFilter;
     }
 

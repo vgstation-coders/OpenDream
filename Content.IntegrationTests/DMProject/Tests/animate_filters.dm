@@ -54,6 +54,19 @@
 	ASSERT(O.filters[1]:render_source == "b")
 	del(O)
 
+// The alpha of these filters is that of their color, whichever is animated
+/datum/unit_test/animate_filters_alpha/RunTest()
+	var/obj/O = new(locate(2,2,1))
+	for(var/kind in list("drop_shadow", "outline"))
+		O.filters = filter(type=kind, color="#ff0000")
+		animate(O.filters[1], alpha = 64, time = 10)
+		ASSERT(O.filters[1]:color == "#ff000040")
+		animate(O.filters[1], color = "#00ff0020", time = 10)
+		ASSERT(O.filters[1]:alpha == 32)
+		animate(O.filters[1], alpha = 255, time = 10)
+		ASSERT(O.filters[1]:color == "#00ff00")
+	del(O)
+
 // A value of the wrong type is a 0 or nothing, and a color stays as it was
 /datum/unit_test/animate_filters_wrong_type/RunTest()
 	var/obj/O = new(locate(2,2,1))
