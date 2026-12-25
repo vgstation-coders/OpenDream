@@ -69,9 +69,16 @@ public sealed class DreamObjectGenerator(DreamObjectDefinition objectDefinition)
                     high.DecRef();
                 }
             }
+            case "color": // TODO: Color matrices, which particles ignore
+                Generator = new GeneratorColor(ParseColor(a), ParseColor(b), distribution);
+                break;
             default:
                 throw new DMException($"Invalid generator type {type}");
         }
+    }
+
+    private static Color ParseColor(DreamValue value) {
+        return value.TryGetValueAsString(out var text) && ColorHelpers.TryParseColor(text, out var color) ? color : Color.White;
     }
 
     public T RequireType<T>() where T : IGenerator {

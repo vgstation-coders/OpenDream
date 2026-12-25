@@ -1,3 +1,4 @@
+using OpenDreamRuntime.Procs.Native;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
 
@@ -5,8 +6,8 @@ namespace OpenDreamRuntime.Objects.Types;
 
 public sealed class DreamObjectParticles : DreamObject {
     private DreamParticlesComponent.ParticleData _particlesData;
-    private List<MutableAppearance> _icons = new();
-    private List<string> _iconStates = new();
+    private List<(int Id, float Weight)> _icons = new();
+    private List<(string State, float Weight)> _iconStates = new();
     private Dictionary<DreamObjectMovable, DreamParticlesComponent> _owners;
 
     public DreamObjectParticles(DreamObjectDefinition objectDefinition) : base(objectDefinition) {
@@ -66,24 +67,114 @@ public sealed class DreamObjectParticles : DreamObject {
         }
     }
 
-    private bool TryConvertVector(DreamValue value, out Vector3 newVec) {
-        if (value.TryGetValueAsDreamList(out var vectorList) && vectorList.GetLength() >= 3) {
-            using var boundXValue = vectorList.GetElement(new(1));
-            using var boundYValue = vectorList.GetElement(new(2));
-            using var boundZValue = vectorList.GetElement(new(3));
-            var boundX = boundXValue.UnsafeGetValueAsFloat();
-            var boundY = boundYValue.UnsafeGetValueAsFloat();
-            var boundZ = boundZValue.UnsafeGetValueAsFloat();
+    /// <summary>
+    /// Reads a number or generator
+    /// </summary>
+    /// <returns>Null if it's neither, such as null</returns>
+    private static IGeneratorNum? ReadNumber(DreamValue value) {
+        if (value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var generator))
+            return generator.RequireType<IGeneratorNum>();
 
-            newVec = new Vector3(boundX, boundY, boundZ);
-            return true;
-        } else if (value.TryGetValueAsDreamObject<DreamObjectVector>(out var vectorVector /*lol*/)) {
-            newVec = vectorVector.AsVector3;
-            return true;
+        return value.TryGetValueAsFloat(out var number) ? new GeneratorNum(number) : null;
+    }
+
+    /// <summary>
+    /// Reads a list or vector, a number that's used for every direction, or a generator
+    /// </summary>
+    /// <returns>Null if it's none of those, such as null</returns>
+    private static IGeneratorVector? ReadVector(DreamValue value) {
+        if (value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var generator))
+            return generator.RequireType<IGeneratorVector>();
+
+        return ReadConstantVector(value) is { } vector ? new GeneratorVector3(vector) : null;
+    }
+
+    /// <summary>
+    /// Reads a list, vector or number for something that can't be a generator, as it's for all of the particles
+    /// </summary>
+    private static Vector3? ReadConstantVector(DreamValue value) {
+        if (value.TryGetValueAsFloat(out var number))
+            return new(number);
+        if (value.TryGetValueAsDreamObject<DreamObjectVector>(out var vector))
+            return vector.AsVector3;
+        if (!value.TryGetValueAsDreamList(out var list) || list.GetLength() < 2)
+            return null;
+
+        using var x = list.GetElement(new(1));
+        using var y = list.GetElement(new(2));
+        using var z = list.GetLength() >= 3 ? list.GetElement(new(3)) : DreamValue.Null;
+        return new(x.UnsafeGetValueAsFloat(), y.UnsafeGetValueAsFloat(), z.UnsafeGetValueAsFloat());
+    }
+
+    private void SetColor(DreamValue value) {
+        _particlesData.Color = null;
+        _particlesData.ColorNumber = null;
+
+        if (value.TryGetValueAsString(out var text)) {
+            if (ColorHelpers.TryParseColor(text, out var color))
+                _particlesData.Color = new(color);
+        } else if (value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var generator)) {
+            if (generator.Generator is GeneratorColor colorGenerator)
+                _particlesData.Color = colorGenerator;
+            else
+                _particlesData.ColorNumber = generator.RequireType<IGeneratorNum>();
+        } else if (value.TryGetValueAsFloat(out var number)) {
+            _particlesData.ColorNumber = new GeneratorNum(number);
+        } else if (value.TryGetValueAsDreamList(out var list) && DreamProcNativeHelpers.TryParseColorMatrix(list, out var matrix)) {
+            // BYOND only takes the alpha from a color matrix
+            _particlesData.Color = new(Color.White.WithAlpha(matrix.c44));
+        }
+    }
+
+    private void SetGradient(DreamValue value) {
+        _particlesData.Gradient = [];
+        _particlesData.GradientLoops = false;
+        if (!value.TryGetValueAsDreamList(out var list))
+            return;
+
+        var colors = new List<(float? Position, Color Color)>();
+        float? position = null;
+        foreach (var item in list.Enumerate()) {
+            if (item.TryGetValueAsFloat(out var number)) {
+                position = number;
+            } else if (item.TryGetValueAsString(out var text)) {
+                if (text == "loop") {
+                    _particlesData.GradientLoops = true;
+                } else if (text != "space" && ColorHelpers.TryParseColor(text, out var color)) { // TODO: Color spaces other than RGB
+                    colors.Add((position, color));
+                    position = null;
+                }
+            }
         }
 
-        newVec = default;
-        return false;
+        // Without positions, they're spread evenly from 0 to 1
+        var gradient = new DreamParticlesComponent.ParticleGradientColor[colors.Count];
+        for (var i = 0; i < colors.Count; i++)
+            gradient[i] = new(colors[i].Position ?? (colors.Count > 1 ? i / (colors.Count - 1f) : 0f), colors[i].Color);
+        _particlesData.Gradient = gradient;
+    }
+
+    /// <summary>
+    /// Reads a value, or a list of values that can have weights
+    /// </summary>
+    private static IEnumerable<(DreamValue Value, float Weight)> ReadWeighted(DreamValue value) {
+        if (!value.TryGetValueAsDreamList(out var list)) {
+            yield return (value, 1f);
+            yield break;
+        }
+
+        foreach (var (item, weight) in list.EnumerateLoosePairs())
+            yield return (item, weight.TryGetValueAsFloat(out var number) ? number : 1f);
+    }
+
+    private void UpdateIcons() {
+        var icons = new List<DreamParticlesComponent.ParticleIcon>(_icons.Count * _iconStates.Count);
+        foreach (var (icon, iconWeight) in _icons) {
+            foreach (var (iconState, stateWeight) in _iconStates)
+                icons.Add(new(icon, iconState, iconWeight * stateWeight));
+        }
+
+        _particlesData.Icons = icons.ToArray();
     }
 
     protected override void SetVar(string varName, DreamValue value) {
@@ -104,214 +195,87 @@ public sealed class DreamObjectParticles : DreamObject {
             case "spawning": //num
                 _particlesData.Spawning = value.UnsafeGetValueAsFloat();
                 break;
-            case "bound1": //list or vector
-                if(TryConvertVector(value, out var bound1Vec))
-                    _particlesData.Bound1 = bound1Vec;
-
+            case "bound1": //num, list or vector
+                _particlesData.Bound1 = ReadConstantVector(value) ?? new(-1000);
                 break;
-            case "bound2": //list or vector
-                if(TryConvertVector(value, out var bound2Vec))
-                    _particlesData.Bound2 = bound2Vec;
-
+            case "bound2": //num, list or vector
+                _particlesData.Bound2 = ReadConstantVector(value) ?? new(1000);
                 break;
-            case "gravity": //list or vector
-                if(TryConvertVector(value, out var gravityVec))
-                    _particlesData.Gravity = gravityVec;
-
+            case "gravity": //num, list or vector
+                _particlesData.Gravity = ReadConstantVector(value) ?? Vector3.Zero;
                 break;
             case "gradient": //color gradient list
-                if (value.TryGetValueAsDreamList(out var colorList)) {
-                    Color[] grad = new Color[colorList.GetLength()];
-                    int i = 0;
-                    foreach (DreamValue colorValue in colorList.Enumerate()) {
-                        if (!colorValue.TryGetValueAsString(out var colorStr))
-                            continue;
-                        if (!ColorHelpers.TryParseColor(colorStr, out var c, defaultAlpha: string.Empty))
-                            continue;
-
-                        grad[i++] = c;
-                    }
-
-                    _particlesData.Gradient = grad;
-                }
-
+                SetGradient(value);
                 break;
             case "transform": //matrix
+                // TODO: Lists, which can be 3D
                 if (value.TryGetValueAsDreamObject<DreamObjectMatrix>(out var matrix)) {
                     float[] m = DreamObjectMatrix.MatrixToTransformFloatArray(matrix);
                     _particlesData.Transform = new(m[0], m[1], m[2], m[3], m[4], m[5]);
+                } else {
+                    _particlesData.Transform = Matrix3x2.Identity;
                 }
 
                 break;
             case "icon": //list or icon
                 _icons.Clear();
-                if (value.TryGetValueAsDreamList(out var iconList)) {
-                    foreach (DreamValue iconValue in iconList.Enumerate()) {
-                        if (!DreamResourceManager.TryLoadIcon(iconValue, out var iconRsc))
-                            continue;
-
-                        MutableAppearance iconAppearance = MutableAppearance.Get();
-                        iconAppearance.Icon = iconRsc.Id;
-                        _icons.Add(iconAppearance);
-                    }
-                } else if (DreamResourceManager.TryLoadIcon(value, out var iconRsc)) {
-                    MutableAppearance iconAppearance = MutableAppearance.Get();
-                    iconAppearance.Icon = iconRsc.Id;
-                    _icons.Add(iconAppearance);
+                foreach (var (iconValue, weight) in ReadWeighted(value)) {
+                    if (DreamResourceManager.TryLoadIcon(iconValue, out var icon))
+                        _icons.Add((icon.Id, weight));
                 }
 
-                List<ImmutableAppearance> immutableAppearances = new();
-                foreach (var icon in _icons) {
-                    foreach (var iconState in _iconStates) {
-                        MutableAppearance iconCombo = MutableAppearance.GetCopy(icon);
-                        iconCombo.IconState = iconState;
-                        immutableAppearances.Add(AppearanceSystem!.AddAppearance(iconCombo));
-                    }
-                }
-
-                _particlesData.TextureList = immutableAppearances.ToArray();
+                UpdateIcons();
                 break;
             case "icon_state": //list or string
                 _iconStates.Clear();
-                if (value.TryGetValueAsDreamList(out var iconStateList)) {
-                    foreach (DreamValue iconValue in iconStateList.Enumerate()) {
-                        if (!iconValue.TryGetValueAsString(out var iconState))
-                            continue;
-
-                        _iconStates.Add(iconState);
-                    }
-                } else if (value.TryGetValueAsString(out var iconState)) {
-                    _iconStates.Add(iconState);
+                foreach (var (stateValue, weight) in ReadWeighted(value)) {
+                    if (stateValue.TryGetValueAsString(out var iconState))
+                        _iconStates.Add((iconState, weight));
                 }
 
-                immutableAppearances = new();
-                foreach (var icon in _icons) {
-                    foreach (var iconState in _iconStates) {
-                        MutableAppearance iconCombo = MutableAppearance.GetCopy(icon);
-                        iconCombo.IconState = iconState;
-                        immutableAppearances.Add(AppearanceSystem!.AddAppearance(iconCombo));
-                    }
-                }
-
-                _particlesData.TextureList = immutableAppearances.ToArray();
+                UpdateIcons();
+                break;
+            case "color": //color, num, or generator
+                SetColor(value);
+                break;
+            case "color_change": //num or generator
+                _particlesData.ColorChange = ReadNumber(value);
                 break;
             case "lifespan": //num or generator
-                if (value.TryGetValueAsFloat(out float floatValue)) {
-                    _particlesData.Lifespan = new GeneratorNum(floatValue);
-                } else if (value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var generator)) {
-                    _particlesData.Lifespan = generator.RequireType<IGeneratorNum>();
-                }
-
+                _particlesData.Lifespan = ReadNumber(value);
                 break;
             case "fadein": //num or generator
-                if (value.TryGetValueAsInteger(out int intValue)) {
-                    _particlesData.FadeIn = new GeneratorNum(intValue);
-                } else if (value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var generator)) {
-                    _particlesData.FadeIn = generator.RequireType<IGeneratorNum>();
-                }
-
+                _particlesData.FadeIn = ReadNumber(value);
                 break;
             case "fade": //num or generator
-                if (value.TryGetValueAsInteger(out intValue)) {
-                    _particlesData.FadeOut = new GeneratorNum(intValue);
-                } else if (value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var generator)) {
-                    _particlesData.FadeOut = generator.RequireType<IGeneratorNum>();
-                }
-
+                _particlesData.FadeOut = ReadNumber(value);
                 break;
             case "position": //num, list, vector, or generator
-                if (value.TryGetValueAsFloat(out floatValue)) {
-                    _particlesData.SpawnPosition = new GeneratorNum(floatValue);
-                } else if (value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var generator)) {
-                    _particlesData.SpawnPosition = generator.RequireType<IGeneratorVector>();
-                } else if (DreamObjectVector.TryCreateFromValue(value, ObjectTree, out var vector)) {
-                    _particlesData.SpawnPosition = new GeneratorVector2(vector.AsVector2);
-                    vector.DecRef();
-                } else {
-                    _particlesData.SpawnPosition = new GeneratorVector2(Vector2.Zero);
-                }
-
+                _particlesData.SpawnPosition = ReadVector(value);
                 break;
             case "velocity": //num, list, vector, or generator
-                if (value.TryGetValueAsFloat(out floatValue)) {
-                    _particlesData.SpawnVelocity = new GeneratorNum(floatValue);
-                } else if (value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var generator)) {
-                    _particlesData.SpawnVelocity = generator.RequireType<IGeneratorVector>();
-                } else if (DreamObjectVector.TryCreateFromValue(value, ObjectTree, out var vector)) {
-                    _particlesData.SpawnVelocity = new GeneratorVector2(vector.AsVector2);
-                    vector.DecRef();
-                } else {
-                    _particlesData.SpawnVelocity = new GeneratorVector2(Vector2.Zero);
-                }
-
+                _particlesData.SpawnVelocity = ReadVector(value);
                 break;
             case "scale": //num, list, vector, or generator
-                if (value.TryGetValueAsFloat(out floatValue)) {
-                    _particlesData.Scale = new GeneratorNum(floatValue);
-                } else if (value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var generator)) {
-                    _particlesData.Scale = generator.RequireType<IGeneratorVector>();
-                } else if (DreamObjectVector.TryCreateFromValue(value, ObjectTree, out var vector)) {
-                    _particlesData.Scale = new GeneratorVector2(vector.AsVector2);
-                    vector.DecRef();
-                } else {
-                    _particlesData.Scale = new GeneratorVector2(Vector2.One);
-                }
-
+                _particlesData.Scale = ReadVector(value);
                 break;
             case "grow": //num, list, vector, or generator
-                if (value.TryGetValueAsFloat(out floatValue)) {
-                    _particlesData.Growth = new GeneratorNum(floatValue);
-                } else if (value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var generator)) {
-                    _particlesData.Growth = generator.RequireType<IGeneratorVector>();
-                } else if (DreamObjectVector.TryCreateFromValue(value, ObjectTree, out var vector)) {
-                    _particlesData.Growth = new GeneratorVector2(vector.AsVector2);
-                    vector.DecRef();
-                } else {
-                    _particlesData.Growth = new GeneratorVector2(Vector2.Zero);
-                }
-
+                _particlesData.Growth = ReadVector(value);
                 break;
             case "rotation": //num or generator
-                if (value.TryGetValueAsFloat(out floatValue)) {
-                    _particlesData.Rotation = new GeneratorNum(floatValue);
-                } else if (value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var generator)) {
-                    _particlesData.Rotation = generator.RequireType<IGeneratorNum>();
-                }
-
+                _particlesData.Rotation = ReadNumber(value);
                 break;
             case "spin": //num or generator
-                if (value.TryGetValueAsFloat(out floatValue)) {
-                    _particlesData.Spin = new GeneratorNum(floatValue);
-                } else if (value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var generator)) {
-                    _particlesData.Spin = generator.RequireType<IGeneratorNum>();
-                }
-
+                _particlesData.Spin = ReadNumber(value);
                 break;
             case "friction": //num, vector, or generator
-                if (value.TryGetValueAsFloat(out floatValue)) {
-                    _particlesData.Friction = new GeneratorNum(floatValue);
-                } else if (value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var generator)) {
-                    _particlesData.Friction = generator.RequireType<IGeneratorVector>();
-                } else if (DreamObjectVector.TryCreateFromValue(value, ObjectTree, out var vector)) {
-                    _particlesData.Friction = new GeneratorVector2(vector.AsVector2);
-                    vector.DecRef();
-                } else {
-                    _particlesData.Friction = new GeneratorVector2(Vector2.Zero);
-                }
-
+                // One number for every direction. The client uses a vector's length, which would make a number larger.
+                _particlesData.Friction = value.TryGetValueAsFloat(out var friction)
+                    ? new GeneratorNum(friction)
+                    : ReadVector(value);
                 break;
             case "drift": //num, vector, or generator
-                if (value.TryGetValueAsFloat(out floatValue)) {
-                    _particlesData.Drift = new GeneratorNum(floatValue);
-                } else if (value.TryGetValueAsDreamObject<DreamObjectGenerator>(out var generator)) {
-                    _particlesData.Drift = generator.RequireType<IGeneratorVector>();
-                } else if (DreamObjectVector.TryCreateFromValue(value, ObjectTree, out var vector)) {
-                    _particlesData.Drift = new GeneratorVector2(vector.AsVector2);
-                    vector.DecRef();
-                } else {
-                    _particlesData.Drift = new GeneratorVector2(Vector2.Zero);
-                }
-
+                _particlesData.Drift = ReadVector(value);
                 break;
         }
 
