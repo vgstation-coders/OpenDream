@@ -8,5 +8,5 @@ uniform sampler2D shadowMask;
 void fragment() {
     highp float sight = texture(shadowMask, UV).r;
 
-    COLOR = mix(texture(hiddenTexture, UV), zTexture(UV), sight);
+    COLOR = mix(zFromSrgb(texture(hiddenTexture, UV)), zFromSrgb(zTexture(UV)), sight);
 }

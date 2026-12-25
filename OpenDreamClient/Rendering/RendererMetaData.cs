@@ -53,11 +53,6 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// </summary>
     public bool InKeepTogetherGroup;
 
-    /// <summary>
-    /// <see cref="TextureOverride"/> is this icon's KEEP_TOGETHER group, with everything already blended together
-    /// </summary>
-    public bool IsFinishedGroup;
-
     public VisFlags VisFlags;
     public bool IsVisContent;
     public AppearanceFlags AppearanceFlags;
@@ -65,6 +60,12 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public MouseOpacity MouseOpacity;
     public AtomDirection? InheritedDir; //shown instead of its own dir (VIS_INHERIT_DIR)
     public Texture? TextureOverride;
+
+    /// <summary>
+    /// <see cref="TextureOverride"/> is one of our render targets, so its colors aren't like an icon's. See
+    /// <see cref="RenderTargetPool.ColorFormat"/>.
+    /// </summary>
+    public bool OverrideIsRendered;
 
     /// <summary>
     /// What <see cref="TextureOverride"/> is made of, if it's a render target's
@@ -75,6 +76,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// The texture this was last drawn with. Other sprites can have the same <see cref="MainIcon"/>, such as its maptext.
     /// </summary>
     public Texture? DrawnTexture;
+
+    /// <summary>
+    /// <see cref="DrawnTexture"/> is one of our render targets, as with <see cref="OverrideIsRendered"/>
+    /// </summary>
+    public bool DrawnIsRendered;
 
     /// <summary>
     /// What <see cref="DrawnTexture"/> is made of, if it's a render target's
@@ -163,6 +169,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// <param name="EmptyIconSize">The size of an icon that had nothing to draw</param>
     public readonly record struct ClickableArea(Texture? Texture, TextureLayers? Layers, Vector2 Offset, Vector2i? EmptyIconSize);
 
+    /// <summary>
+    /// What clicks look at instead, if <see cref="DrawnTexture"/> has particles in it. They can't be clicked.
+    /// </summary>
+    public ClickableArea? WithoutParticles;
+
     public RendererMetaData() {
         Reset();
     }
@@ -191,7 +202,6 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         PassMouseTo = null;
         KeepTogetherGroup = null; //don't actually need to allocate this 90% of the time
         InKeepTogetherGroup = false;
-        IsFinishedGroup = false;
         VisFlags = VisFlags.None;
         IsVisContent = false;
         AppearanceFlags = AppearanceFlags.None;
@@ -199,14 +209,17 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         MouseOpacity = MouseOpacity.Transparent;
         InheritedDir = null;
         TextureOverride = null;
+        OverrideIsRendered = false;
         OverrideLayers = null;
         DrawnTexture = null;
+        DrawnIsRendered = false;
         DrawnLayers = null;
         _emptyIconSize = null;
         DrawnOffset = Vector2.Zero;
         Maptext = null;
         MaptextSize = null;
         Particles = null;
+        WithoutParticles = null;
         WithoutFilters = false;
         ShadowMasked = false;
         DrawnOnScreen = false;
@@ -215,12 +228,24 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         View3D.Reset();
     }
 
+    /// <summary>
+    /// Has this drawn with one of our render targets, instead of its icon
+    /// </summary>
+    /// <param name="texture">The render target's texture</param>
+    /// <param name="layers">What it's made of</param>
+    public void SetRenderedTexture(Texture texture, TextureLayers? layers = null) {
+        TextureOverride = texture;
+        OverrideIsRendered = true;
+        OverrideLayers = layers;
+    }
+
     public Texture? GetTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle) {
         if (MainIcon == null)
             return null;
 
         var texture = MainIcon.GetTexture(viewOverlay, handle, this, TextureOverride, Flick);
         MainIcon.LastRenderedTexture = texture;
+        MainIcon.LastTextureIsRendered = DrawnIsRendered;
         DrawnTexture = texture;
         DrawnOffset = MainIcon.TextureRenderOffset;
 

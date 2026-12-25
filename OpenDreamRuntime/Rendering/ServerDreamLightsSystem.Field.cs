@@ -59,7 +59,7 @@ public sealed partial class ServerDreamLightsSystem {
     }
 
     /// <summary>
-    /// The light that shows on a turf, as players see it: what <see cref="LightGrid.Shown"/> gives for it
+    /// The light on a turf, see <see cref="LightField.LightAt"/>
     /// </summary>
     public Vector3 LightAt(int x, int y, int z) {
         return GetField(z)?.LightAt(new(x - 1, y - 1)) ?? Vector3.Zero;
@@ -72,7 +72,7 @@ public sealed partial class ServerDreamLightsSystem {
         if (_lightsOn.Count == 0 && _skiesOn.Count == 0) // As in any game that doesn't use them
             return false;
 
-        return LightGrid.IsSeenBy(LightAt(x, y, z));
+        return GetField(z)?.IsLightOn(new(x - 1, y - 1)) ?? false;
     }
 
     /// <summary>
@@ -187,8 +187,9 @@ public sealed partial class ServerDreamLightsSystem {
 
         // Clients draw a light at its holder's position, which is the bottom-left corner of the tile it's on. Tile (1, 1)
         // is the field's (0, 0).
+        var middle = place.Position - new Vector2(0.5f);
         if (_fields.TryGetValue(place.Z, out var field))
-            field.SetLight(number, place.Position - new Vector2(0.5f) + light.Offset, light.Range, light.Color);
+            field.SetLight(number, middle + light.Offset, middle, light.Range, light.Color);
     }
 
     private void Unplace(int number) {

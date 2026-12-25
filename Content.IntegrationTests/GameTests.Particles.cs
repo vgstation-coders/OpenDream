@@ -24,11 +24,12 @@ public sealed partial class GameTests {
     [TestCase("filter", 2)]
     [TestCase("group", 1)]
     [TestCase("filtered group", 1)]
+    [TestCase("filter on a plane with a color matrix", 1)] // Which draws it twice
     public async Task ParticlesCantBeClicked(string kind, int mouseOpacity) {
         DreamObjectMovable holder = null;
-        await ShowParticles(movable => {
+        await ShowParticles((movable, viewer) => {
             holder = movable;
-            holder.SpawnProc("set_up", null, new DreamValue(kind), new DreamValue(mouseOpacity)).Dispose();
+            holder.SpawnProc("set_up", viewer, new DreamValue(kind), new DreamValue(mouseOpacity), new DreamValue(viewer)).Dispose();
         });
 
         try {
@@ -59,7 +60,7 @@ public sealed partial class GameTests {
     [Test]
     public async Task ParticlesHaveDefaultIconState() {
         DreamObjectMovable holder = null;
-        await ShowParticles(movable => holder = movable);
+        await ShowParticles((movable, _) => holder = movable);
 
         try {
             await _server.WaitAssertion(() => {
@@ -78,7 +79,7 @@ public sealed partial class GameTests {
         }
     }
 
-    private async Task ShowParticles(System.Action<DreamObjectMovable> setUp) {
+    private async Task ShowParticles(System.Action<DreamObjectMovable, DreamObjectMob> setUp) {
         await _server.WaitAssertion(() => {
             var connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session != null);
 
@@ -86,7 +87,7 @@ public sealed partial class GameTests {
             connection.Mob = (DreamObjectMob)CreateMovable("/mob/test", turf);
             connection.Eye = connection.Mob;
             Assert.That(_server.ResolveDependency<IDreamMapManager>().TryGetTurfAt((4, 4), 1, out var holderTurf));
-            setUp(CreateMovable("/obj/particle_holder", holderTurf));
+            setUp(CreateMovable("/obj/particle_holder", holderTurf), connection.Mob);
         });
         await RunTicksSync(_client, _server, 40);
     }

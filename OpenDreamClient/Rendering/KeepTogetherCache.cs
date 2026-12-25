@@ -64,16 +64,13 @@ internal sealed class KeepTogetherCache(RenderTargetPool renderTargetPool) {
     public sealed class Key : IEquatable<Key> {
         private readonly List<Sprite> _sprites = new();
         private Vector2i _size;
-        private bool _keepsColors;
         private int _hash;
 
         /// <param name="size">The size of the group's texture</param>
-        /// <param name="keepsColors">Whether the sprites aren't darkened where they're see-through</param>
-        public void Start(Vector2i size, bool keepsColors) {
+        public void Start(Vector2i size) {
             _sprites.Clear();
             _size = size;
-            _keepsColors = keepsColors;
-            _hash = HashCode.Combine(size, keepsColors);
+            _hash = size.GetHashCode();
         }
 
         /// <summary>
@@ -85,8 +82,7 @@ internal sealed class KeepTogetherCache(RenderTargetPool renderTargetPool) {
         }
 
         public bool Equals(Key? other) {
-            if (other == null || _hash != other._hash || _size != other._size || _keepsColors != other._keepsColors ||
-                _sprites.Count != other._sprites.Count)
+            if (other == null || _hash != other._hash || _size != other._size || _sprites.Count != other._sprites.Count)
                 return false;
 
             for (var i = 0; i < _sprites.Count; i++) {

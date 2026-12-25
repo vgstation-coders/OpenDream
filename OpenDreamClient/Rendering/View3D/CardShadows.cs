@@ -9,7 +9,7 @@ internal sealed class CardShadows(QuadBatch batch, View3DCamera camera, View3DSe
     /// <summary>
     /// How dark the middle of a shadow is
     /// </summary>
-    private const float Alpha = 0.65f;
+    private const float Alpha = 0.38f;
 
     /// <summary>
     /// A card drawn higher than this above its bottom, in tiles, isn't standing on the ground

@@ -11,13 +11,27 @@
 	icon = 'icons.dmi'
 	icon_state = "mob"
 	particles = new /particles/test
+	var/obj/plane_master
 
-/obj/particle_holder/proc/set_up(kind, opacity)
+/obj/particle_holder/Del()
+	if(plane_master)
+		del(plane_master)
+	..()
+
+/obj/particle_holder/proc/set_up(kind, opacity, mob/viewer)
 	mouse_opacity = opacity
-	if(kind == "filter" || kind == "filtered group")
+	if(kind == "filter" || kind == "filtered group" || kind == "filter on a plane with a color matrix")
 		filters = filter(type="outline", size=1)
 	if(kind == "group" || kind == "filtered group")
 		appearance_flags |= KEEP_TOGETHER
 		overlays += image('icons.dmi', "mob")
 	if(kind == "color")
 		color = list(0,1,0, 1,0,0, 0,0,1)
+	if(kind == "filter on a plane with a color matrix")
+		plane = 14
+		plane_master = new
+		plane_master.appearance_flags = PLANE_MASTER
+		plane_master.screen_loc = "CENTER,CENTER"
+		plane_master.plane = 14
+		plane_master.color = list(0,1,0, 1,0,0, 0,0,1)
+		viewer.client.screen += plane_master

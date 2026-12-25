@@ -1,0 +1,12 @@
+// Like vgstation13's lighting in BYOND, opendream_light() lights the corners of tiles, and what's between them is smoothed. As
+// there, the pixel in the corner of a tile has all of the light of that corner.
+const highp float TILE_PIXELS = 32.0;
+
+// How much the light of each corner of a tile counts on a point on it: south-west, south-east, north-west and north-east. The
+// game's lighting icon has these as its colors, which are rounded down.
+highp vec4 cornersAt(highp vec2 inTile) {
+    highp vec2 part = clamp((inTile * TILE_PIXELS - 0.5) / (TILE_PIXELS - 1.0), 0.0, 1.0);
+    highp vec4 weight = vec4(1.0 - part.x, part.x, 1.0 - part.x, part.x) * vec4(1.0 - part.yy, part.yy);
+
+    return floor(weight * 255.0 + vec4(0.01, 0.01, 0.01, 0.5)) / 255.0;
+}

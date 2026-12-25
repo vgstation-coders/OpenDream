@@ -10,29 +10,12 @@ internal sealed partial class DreamViewOverlay {
     private ShaderInstance _planeCoverageInstance = default!, _planeColorMatrixInstance = default!;
 
     /// <summary>
-    /// For what's drawn with BLEND_ADD while <see cref="DrawingLight"/>, and for how much of the plane that covers
-    /// </summary>
-    private ShaderInstance _addLightInstance = default!, _addLightCoverageInstance = default!;
-
-    /// <summary>
     /// What's being drawn onto a plane is how much it covers, instead of its colors
     /// </summary>
     public bool IsDrawingCoverage { get; private set; }
 
-    /// <summary>
-    /// The plane being drawn is light: what's below it gets multiplied by it
-    /// </summary>
-    public bool DrawingLight;
-
     private void InitPlaneColors() {
         _planeCoverageInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.PlaneCoverage).InstanceUnique();
-        _planeCoverageInstance.SetParameter("addsLight", false);
-        _addLightCoverageInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.PlaneCoverage).InstanceUnique();
-        _addLightCoverageInstance.SetParameter("addsLight", true);
-        _addLightInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.BlendAdd).InstanceUnique();
-        _addLightInstance.SetParameter("colorMatrix", ColorMatrix.Identity.GetMatrix4());
-        _addLightInstance.SetParameter("offsetVector", ColorMatrix.Identity.GetOffsetVector());
-        _addLightInstance.SetParameter("addsLight", true);
         _planeColorMatrixInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.PlaneColorMatrix).InstanceUnique();
     }
 
@@ -59,18 +42,16 @@ internal sealed partial class DreamViewOverlay {
         var shader = _planeColorMatrixInstance.Duplicate();
 
         shader.SetParameter("coverage", master.PlaneCoverage!);
-        shader.SetParameter("multiplies", master.BlendMode == BlendMode.Multiply);
         return shader;
     }
 
     /// <summary>
     /// The shader to draw a sprite with onto a plane, or onto what's covered of it
     /// </summary>
-    private ShaderInstance GetSpriteShader(RendererMetaData sprite) {
-        if (DrawingLight && sprite.BlendMode == BlendMode.Add)
-            return IsDrawingCoverage ? _addLightCoverageInstance : _addLightInstance;
-
-        return IsDrawingCoverage ? _planeCoverageInstance : GetBlendAndColorShader(sprite, ignoreColor: true);
+    /// <param name="sprite">The sprite</param>
+    /// <param name="isRendered">What's drawn is on a render target, see <see cref="RendererMetaData.DrawnIsRendered"/></param>
+    private ShaderInstance GetSpriteShader(RendererMetaData sprite, bool isRendered) {
+        return IsDrawingCoverage ? _planeCoverageInstance : GetBlendAndColorShader(sprite, isRendered, ignoreColor: true);
     }
 
     /// <summary>

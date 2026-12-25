@@ -67,6 +67,9 @@ internal interface IView3DOverlay {
     /// <summary>Draws the mouse map, where nothing behind a black pixel can be clicked</summary>
     ShaderInstance BlockColorInstance { get; }
 
+    /// <summary>Draws a texture like an icon</summary>
+    ShaderInstance IconInstance { get; }
+
     /// <summary>Whether a shader draws the mouse map, so colors say what was clicked</summary>
     bool IsMouseMapShader(ShaderInstance? shader);
 

@@ -81,8 +81,10 @@ internal sealed partial class DreamViewOverlay {
             ProcessSprites(worldHandle, viewportSize, worldAABB);
             DrawPlanes(worldHandle, worldAABB, _baseRenderTarget!);
 
+            worldHandle.UseShader(RenderedToScreenInstance);
             worldHandle.DrawTextureRect(_baseRenderTarget!.Texture,
                 Box2.FromDimensions(worldAABB.BottomLeft, (Vector2)viewportSize / EyeManager.PixelsPerMeter));
+            worldHandle.UseShader(null);
         } catch (Exception e) {
             _sawmill.Error($"Error occurred while rendering map \"{view.MapId}\". Error details:\n{e.Message}\n{e.StackTrace}");
         }
