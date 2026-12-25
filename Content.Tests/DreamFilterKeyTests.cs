@@ -9,7 +9,7 @@ using Robust.Shared.Serialization.Manager.Attributes;
 namespace Content.Tests;
 
 /// <summary>
-/// Filters key the client's cache of filter shaders (ClientAppearanceSystem.GetFilterShader),
+/// Filters key the client's cache of filter shaders (ClientAppearanceSystem.GetFilterPasses),
 /// so equal params must give equal filters with the same hash, frame after frame
 /// </summary>
 [TestFixture]
@@ -31,16 +31,12 @@ public sealed class DreamFilterKeyTests {
     }
 
     [Test]
-    public void BlurPassesFindTheirCachedShader() {
-        // DreamIcon runs a blur as two passes, making the second pass's filter with a "with" copy each frame
-        var blur = new DreamFilterBlur { FilterType = "blur", Size = 2f };
+    public void EqualFiltersFindTheirCachedShaders() {
         var cache = new Dictionary<DreamFilter, int> {
-            [blur] = 1,
-            [blur with { FilterType = "blur_vertical" }] = 2
+            [new DreamFilterBlur { FilterType = "blur", Size = 2f }] = 1
         };
 
-        Assert.That(cache[blur with { FilterType = "blur_vertical" }], Is.EqualTo(2));
-        Assert.That(cache[new DreamFilterBlur { FilterType = "blur", Size = 2f }], Is.EqualTo(1));
-        Assert.That(cache.ContainsKey(blur with { Size = 3f }), Is.False);
+        Assert.That(cache.ContainsKey(new DreamFilterBlur { FilterType = "blur", Size = 2f }));
+        Assert.That(cache.ContainsKey(new DreamFilterBlur { FilterType = "blur", Size = 3f }), Is.False);
     }
 }

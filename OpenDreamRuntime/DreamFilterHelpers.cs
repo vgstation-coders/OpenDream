@@ -77,6 +77,7 @@ public static class DreamFilterHelpers {
 
         var newFilter = filter with { };
         fieldInfo.Field.SetValue(newFilter, converted);
+        UpdateColorAlpha(newFilter, varName);
         return newFilter;
     }
 
@@ -120,7 +121,22 @@ public static class DreamFilterHelpers {
             return false;
 
         fieldInfo.Field.SetValue(filter, Convert(value, fieldInfo.Field.FieldType, varName));
+        UpdateColorAlpha(filter, varName);
         return true;
+    }
+
+    /// <summary>
+    /// The alpha of these filters is the same thing as that of their color, so whichever was set last changes the other
+    /// </summary>
+    private static void UpdateColorAlpha(DreamFilter filter, string varName) {
+        switch (filter) {
+            case DreamFilterDropShadow shadow when varName == "color": shadow.Alpha = MathF.Round(shadow.Color.A * 255); break;
+            case DreamFilterDropShadow shadow when varName == "alpha": shadow.Color.A = ToColorAlpha(shadow.Alpha); break;
+            case DreamFilterOutline outline when varName == "color": outline.Alpha = MathF.Round(outline.Color.A * 255); break;
+            case DreamFilterOutline outline when varName == "alpha": outline.Color.A = ToColorAlpha(outline.Alpha); break;
+        }
+
+        static float ToColorAlpha(float alpha) => Math.Clamp(alpha, 0, 255) / 255;
     }
 
     private static object Convert(DreamValue value, Type fieldType, string varName) {

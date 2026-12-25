@@ -1,30 +1,17 @@
 blend_mode none;
 light_mode unshaded;
 
-uniform highp float size; // TODO: Negative size creates an inset shadow
-uniform highp float offset;
-uniform highp float x;
-uniform highp float y;
-uniform highp vec4 shadow_color;
+#include "/Shaders/filter_picture.swsl"
+
+// A drop shadow, before it's blurred. TEXTURE is what casts it, and the result is in sRGB colors times their alpha.
+uniform highp vec4 color; // In sRGB
+uniform highp vec2 shadowOffset; // The filter's x and y
+uniform bool isInset; // It's on the picture instead of below it, where there would be no shadow
 
 void fragment() {
-    highp float shadow_blur_samples = pow((size * 2.0 + 1.0), 2.0);
-    highp vec4 texture_color = zTexture(UV);
-    highp vec2 ps = TEXTURE_PIXEL_SIZE;
-    highp vec2 shadow_uv = UV - (ps * vec2(x, -y)); // Y is up
-    
-    highp float sampled_shadow_alpha = 0.0;
-    for (highp float blur_x = -size; blur_x <= size; blur_x++) {
-        for (highp float blur_y = -size; blur_y <= size; blur_y++) {
-            highp vec2 blur_uv = shadow_uv + ps * vec2(blur_x, blur_y);
-            
-            sampled_shadow_alpha += zTexture(blur_uv).a / shadow_blur_samples;
-        }
-    }
-    
-    highp vec4 shadow = zToSrgb(shadow_color);
-    shadow.a *= sampled_shadow_alpha;
+    highp float cast = pictureAt(UV / TEXTURE_PIXEL_SIZE - shadowOffset).a;
+    highp float alpha = (isInset ? 1.0 - cast : cast) * color.a;
 
-    // The image over its shadow. TEXTURE and the result are sRGB colors times their alpha (rendered_colors.swsl).
-    COLOR = texture_color + vec4(shadow.rgb * shadow.a, shadow.a) * (1.0 - texture_color.a);
+    // BYOND has a see-through shadow darker than its color
+    COLOR = vec4(color.rgb * alpha * (isInset ? 1.0 : alpha), alpha);
 }
