@@ -55,7 +55,7 @@ public sealed partial class DreamConnection {
     [ViewVariables] public DreamObjectMob? Mob {
         get => _mob;
         set {
-            if (_mob == value)
+            if (_mob == value || value is { ReleasedPlayer: true })
                 return;
 
             var oldMob = _mob;

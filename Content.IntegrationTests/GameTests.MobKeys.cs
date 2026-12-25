@@ -19,6 +19,7 @@ public sealed partial class GameTests {
     [TestCase("own key with an @", "nothing; old @Key_Mover; new null", "")]
     [TestCase("null", "nothing; old null; new null", "")]
     [TestCase("key of its type", "nothing; old null; typed key null", "typed in")]
+    [TestCase("mob that's being deleted", "tied deleted with no client; old Key_Mover; new null", "old in")]
     public async Task AwayPlayerComesBackToTheirKey(string what, string expected, string nextMob) {
         var client = await ConnectTestClient("Key_Mover");
         try {
@@ -48,6 +49,7 @@ public sealed partial class GameTests {
     [TestCase("another key", "old out, new in; old null; new Key_Mover", true)]
     [TestCase("own ckey", "nothing; old Key_Mover; new null", true)]
     [TestCase("key of its type", "nothing; old Key_Mover; typed null null", true)]
+    [TestCase("mob that's being deleted", "tied deleted with no client; old Key_Mover; new null", true)]
     [TestCase("own key with an @", "client leaves no mob, old out; old @Key_Mover; new null", false)]
     [TestCase("null", "client leaves no mob, old out; old null; new null", false)]
     public async Task PresentPlayerFollowsTheirKey(string what, string expected, bool stays) {

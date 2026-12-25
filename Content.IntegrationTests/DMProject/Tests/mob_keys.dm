@@ -4,6 +4,23 @@
 /mob/del_player/typed_key
 	key = "Key_Mover"
 
+/mob/del_player/tied
+	var/datum/mob_tie/tie
+
+// Its mob has the only reference to it, so it goes with the mob's vars. In BYOND the mob is null by then.
+/datum/mob_tie
+	var/mob/owner
+	var/client/player
+	var/key
+
+/datum/mob_tie/Del()
+	if(owner)
+		if(player)
+			owner.client = player
+			player.mob = owner
+		owner.key = key
+	..()
+
 /proc/start_mob_keys(client/player)
 	player.mob = new /mob/del_player(locate(1, 1, 1), "old")
 	global.del_player_steps = list()
@@ -38,6 +55,13 @@
 		if("key of its type")
 			var/mob/typed = new /mob/del_player/typed_key(T, "typed")
 			new_mob.name = typed.key ? "typed key" : "typed null"
+		if("mob that's being deleted")
+			var/mob/del_player/tied/tied = new(T, "tied")
+			tied.tie = new
+			tied.tie.owner = tied
+			tied.tie.player = player
+			tied.tie.key = key
+			del(tied)
 
 	. = list(jointext(global.del_player_steps, ", ") || "nothing")
 	for(var/mob/M in list(old, new_mob))

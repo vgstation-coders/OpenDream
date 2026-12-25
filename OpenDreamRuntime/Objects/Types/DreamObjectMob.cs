@@ -33,6 +33,12 @@ public sealed class DreamObjectMob : DreamObjectMovable {
 
     public string? Ckey { get; private set; }
 
+    /// <summary>
+    /// Whether this is being deleted and has let go of its player. Its vars are released after that, and a Del() that
+    /// this runs can still see it: BYOND has null there, so giving it a player or a key does nothing.
+    /// </summary>
+    public bool ReleasedPlayer { get; private set; }
+
     // DM specific behavior, do not garbage collect mobs that have a key.
     public override bool ShouldGarbageCollect => string.IsNullOrEmpty(Key);
 
@@ -85,6 +91,7 @@ public sealed class DreamObjectMob : DreamObjectMovable {
         DeleteContents(); // The Del() of these can give the player a new mob too
         Connection?.HandleMobDeletion();
         Key = null;
+        ReleasedPlayer = true;
 
         base.HandleDeletion();
     }
@@ -166,6 +173,9 @@ public sealed class DreamObjectMob : DreamObjectMovable {
     /// Login(), when they come back: the mob that had the key loses it without a Logout().
     /// </summary>
     private void AssignKey(string? key) {
+        if (ReleasedPlayer)
+            return;
+
         if (key != null && FindPlayer(key) is { } player) {
             player.Mob = this;
             return;
