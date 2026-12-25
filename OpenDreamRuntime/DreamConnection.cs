@@ -382,7 +382,8 @@ public sealed partial class DreamConnection {
 
         // client << image shows the image by adding it to client.images
         if (value.TryGetValueAsDreamObject<DreamObjectImage>(out _)) {
-            Client?.Images.Add(value);
+            if (Client is { Deleted: false }) // After del(client), it's still here until the player has disconnected
+                Client.Images.Add(value);
             return;
         }
 

@@ -2798,7 +2798,8 @@ namespace OpenDreamRuntime.Procs {
 
             // An image is shown on the map as with receiver << image, whatever the control
             if (messageStack.TryGetValueAsDreamObject<DreamObjectImage>(out _)) {
-                PerformOutput(receiverStack, messageStack);
+                if (receiverStack.TryGetValueAsDreamObject<DreamObject>(out var imageReceiver))
+                    imageReceiver.OperatorOutput(messageStack);
                 return ProcStatus.Continue;
             }
 

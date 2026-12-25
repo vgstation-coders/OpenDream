@@ -38,6 +38,7 @@ public sealed partial class GameTests {
                 "list, world, turf, area: first,c,d,e,f",
                 "output(): first,c,d,e,f,g,h",
                 "nobody, list of images: first,c,d,e,f,g,h",
+                "alist, text, file: first,c,d,e,f,g,h",
                 "assign: l"
             }));
         });
@@ -73,5 +74,33 @@ public sealed partial class GameTests {
                 Assert.That(drawn ?? [], Is.EquivalentTo(held));
             });
         }
+    }
+
+    /// <summary>
+    /// Nothing keeps an image that's sent to a player's mob, or its turf, after their client was deleted.
+    /// </summary>
+    [Test]
+    public async Task OutputImageAfterDeletingClient() {
+        await _server.WaitAssertion(() => {
+            // Not where the other tests put their player, who would get an image sent to the turf
+            Assert.That(_server.ResolveDependency<IDreamMapManager>().TryGetTurfAt((1, 5), 1, out var turf));
+            var mob = (DreamObjectMob)CreateMovable("/mob/test", turf);
+            var test = CreateMovable("/obj/output_image", null);
+
+            // What DreamConnection.HandleConnection() does, without a session that would be disconnected
+            var connection = new DreamConnection("Leaver");
+            var client = new DreamObjectClient(_server.ResolveDependency<DreamObjectTree>().Client.ObjectDefinition, connection, null, null);
+            typeof(DreamConnection).GetProperty(nameof(DreamConnection.Client))!.SetValue(connection, client);
+            connection.Mob = mob;
+
+            try {
+                using var left = test.SpawnProc("send_after_del", null, new DreamValue(client));
+                Assert.That(left.MustGetValueAsInteger(), Is.Zero);
+            } finally {
+                connection.Mob = null;
+                mob.Delete();
+                test.Delete();
+            }
+        });
     }
 }
