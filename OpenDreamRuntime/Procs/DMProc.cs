@@ -919,7 +919,7 @@ public sealed class DMProcState : ProcState {
                 break;
             case DMReference.Type.Field: {
                 var owner = peek ? Peek() : Pop();
-                if (owner.TryGetValueAsDreamObject<DreamObject>(out var ownerObj)) {
+                if (owner.TryGetValueAsDreamObject<DreamObject>(out var ownerObj) && !ownerObj.Deleted) {
                     ownerObj.SetVariable(ResolveString(reference.Value), value);
                     if (!peek)
                         owner.Dispose();
