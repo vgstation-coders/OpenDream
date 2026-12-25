@@ -1862,6 +1862,9 @@ internal static class DreamProcNativeRoot {
             return new DreamValue("0");
         }
 
+        if (bundle.Arguments.Length < 3 && float.IsInfinity(floatNum))
+            return new DreamValue(floatNum > 0 ? "inf" : "-inf");
+
         if(bundle.Arguments.Length == 1) {
             return new DreamValue(floatNum.ToString("g6", CultureInfo.InvariantCulture));
         }
