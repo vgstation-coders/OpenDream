@@ -481,6 +481,9 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         return _turfFlicks.GetValueOrDefault((x, y, z));
     }
 
+    /// <summary>
+    /// The flick() that a movable or an image is playing
+    /// </summary>
     public Flick? GetMovableFlick(EntityUid entity) {
         return _movableFlicks.GetValueOrDefault(entity);
     }

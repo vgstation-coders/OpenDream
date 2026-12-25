@@ -41,7 +41,13 @@ internal partial class DMCodeTree {
                 }
             }
 
-            if (value.TryAsConstant(compiler, out var constant)) {
+            if (value is ScopeReference { MatrixValue: { } matrixValue })
+                value = matrixValue;
+
+            DMExpression? constant = value.TryAsConstant(compiler, out var constantValue) ? constantValue
+                : BuiltinVarValues.IsConstantMatrix(compiler, dmObject, variable.Name, value) ? value
+                : null;
+            if (constant != null) {
                 variable.Value = constant;
 
                 // Overrides that are defined out of order need an opportunity for the parent to perform runtime initializations

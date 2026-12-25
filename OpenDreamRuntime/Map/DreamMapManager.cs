@@ -531,6 +531,8 @@ public sealed partial class DreamMapManager : IDreamMapManager {
                     }
 
                     overrideValue.IncRef();
+                    if (varOverride.Key == "transform")
+                        _objectTree.HideTypeMatrix(overrideValue);
                 }
             }
         }
