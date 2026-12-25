@@ -171,8 +171,8 @@
 #define MASK_SWAP		(1<<1)
 
 //filter(type="layer", ...) flags arg
-#define FILTER_OVERLAY	0
-#define FILTER_UNDERLAY	1
+#define FILTER_OVERLAY	(1<<0)
+#define FILTER_UNDERLAY	(1<<1)
 
 //filter(type="outline", ...) flags arg
 #define OUTLINE_SHARP	(1<<0)

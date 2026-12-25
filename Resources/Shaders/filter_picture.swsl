@@ -1,0 +1,30 @@
+// For filters that read more than one pixel of the picture they're given. It's TEXTURE, in sRGB colors times their alpha
+// (rendered_colors.swsl). Positions are in pixels from its bottom left. There's nothing outside of it.
+
+highp vec4 pictureTexel(highp vec2 texel) {
+    highp vec2 uv = (texel + 0.5) * TEXTURE_PIXEL_SIZE;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0)
+        return vec4(0.0);
+
+    return zTexture(uv);
+}
+
+// In between pixels it's a mix of them, as in BYOND
+highp vec4 pictureAt(highp vec2 position) {
+    highp vec2 corner = floor(position - 0.5);
+    highp vec2 part = position - 0.5 - corner;
+
+    return mix(
+        mix(pictureTexel(corner), pictureTexel(corner + vec2(1.0, 0.0)), part.x),
+        mix(pictureTexel(corner + vec2(0.0, 1.0)), pictureTexel(corner + vec2(1.0, 1.0)), part.x),
+        part.y
+    );
+}
+
+// The pixels around a position, added up: BYOND's filters widen a picture with them
+highp vec4 pictureAround(highp vec2 position, highp float straight, highp float diagonal) {
+    return pictureAt(position + vec2(straight, 0.0)) + pictureAt(position - vec2(straight, 0.0)) +
+        pictureAt(position + vec2(0.0, straight)) + pictureAt(position - vec2(0.0, straight)) +
+        pictureAt(position + vec2(diagonal, diagonal)) + pictureAt(position - vec2(diagonal, diagonal)) +
+        pictureAt(position + vec2(diagonal, -diagonal)) + pictureAt(position - vec2(diagonal, -diagonal));
+}

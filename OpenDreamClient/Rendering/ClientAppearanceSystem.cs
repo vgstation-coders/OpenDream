@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Html;
+using OpenDreamClient.Rendering.Filters;
 using OpenDreamShared.Dream;
 using SharedAppearanceSystem = OpenDreamShared.Rendering.SharedAppearanceSystem;
 using Robust.Client.GameObjects;
@@ -57,7 +58,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     private Dictionary<uint, ImmutableAppearance> _appearances = new();
     private readonly Dictionary<uint, List<Action<ImmutableAppearance>>> _appearanceLoadCallbacks = new();
     private readonly Dictionary<uint, DreamIcon> _turfIcons = new();
-    private readonly Dictionary<DreamFilter, ShaderInstance> _filterShaders = new();
+    private readonly Dictionary<DreamFilter, FilterPasses> _filterPasses = new();
     private readonly HashSet<DreamFilter> _usedFilters = new();
     private readonly Dictionary<(int X, int Y, int Z), DreamIcon> _animatedTurfIcons = new();
     private readonly Dictionary<(int X, int Y, int Z), Flick> _turfFlicks = new();
@@ -97,9 +98,9 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         _appearanceLoadCallbacks.Clear();
         _turfIcons.Clear();
         _animatedTurfIcons.Clear();
-        foreach (var instance in _filterShaders.Values)
-            instance.Dispose();
-        _filterShaders.Clear();
+        foreach (var passes in _filterPasses.Values)
+            passes.Dispose();
+        _filterPasses.Clear();
         _usedFilters.Clear();
         _turfFlicks.Clear();
         _movableFlicks.Clear();
@@ -291,118 +292,27 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     }
 
     public void CleanUpUnusedFilters() {
-        foreach (var (filter, instance) in _filterShaders) {
+        foreach (var (filter, passes) in _filterPasses) {
             if (_usedFilters.Contains(filter))
                 continue;
 
-            _filterShaders.Remove(filter);
-            instance.Dispose();
+            _filterPasses.Remove(filter);
+            passes.Dispose();
         }
-    }
-
-    public ShaderInstance GetFilterShader(DreamFilter filter, Dictionary<string, IRenderTexture> renderSourceLookup) {
-        if (!_filterShaders.TryGetValue(filter, out var instance)) {
-            instance = _protoManager.Index<ShaderPrototype>(filter.FilterType).InstanceUnique();
-            _filterShaders.Add(filter, instance);
-
-            switch (filter) {
-                case DreamFilterAlpha alpha:
-                    instance.SetParameter("x",alpha.X);
-                    instance.SetParameter("y",alpha.Y);
-                    instance.SetParameter("flags",alpha.Flags);
-                    break;
-                case DreamFilterAngularBlur angularBlur:
-                    break;
-                case DreamFilterBloom bloom:
-                    break;
-                case DreamFilterBlur blur:
-                    instance.SetParameter("size", blur.Size);
-                    break;
-                case DreamFilterColor color: {
-                    //Since SWSL doesn't support 4x5 matrices, we need to get a bit silly.
-                    instance.SetParameter("colorMatrix", color.Color.GetMatrix4());
-                    instance.SetParameter("offsetVector", color.Color.GetOffsetVector());
-                    instance.SetParameter("isRendered", true); // By DreamIcon.FullRenderTexture()
-                    //TODO: Support the alternative colour mappings.
-                    break;
-                }
-                case DreamFilterDisplace displace:
-                    instance.SetParameter("size", displace.Size);
-                    instance.SetParameter("x", displace.X);
-                    instance.SetParameter("y", displace.Y);
-                    break;
-                case DreamFilterDropShadow dropShadow:
-                    instance.SetParameter("size", dropShadow.Size);
-                    instance.SetParameter("x", dropShadow.X);
-                    instance.SetParameter("y", dropShadow.Y);
-                    instance.SetParameter("shadow_color", dropShadow.Color);
-                    // TODO: offset
-                    break;
-                case DreamFilterLayer layer:
-                    break;
-                case DreamFilterMotionBlur motionBlur:
-                    break;
-                case DreamFilterOutline outline:
-                    instance.SetParameter("size", outline.Size);
-                    instance.SetParameter("color", outline.Color);
-                    instance.SetParameter("flags", outline.Flags);
-                    break;
-                case DreamFilterRadialBlur radialBlur:
-                    break;
-                case DreamFilterRays rays:
-                    break;
-                case DreamFilterRipple ripple:
-                    break;
-                case DreamFilterWave wave:
-                    break;
-                case DreamFilterGreyscale greyscale:
-                    break;
-            }
-        }
-
-        // Texture parameters need reset because different render targets can be used each frame
-        switch (filter) {
-            case DreamFilterAlpha alpha:
-                var maskIsRendered = false;
-                if (!string.IsNullOrEmpty(alpha.RenderSource) && renderSourceLookup.TryGetValue(alpha.RenderSource, out var renderSourceTexture)) {
-                    instance.SetParameter("mask_texture", renderSourceTexture.Texture);
-                    maskIsRendered = true;
-                } else if (alpha.Icon != 0) {
-                    SetFilterIcon(filter, instance, "mask_texture", alpha.Icon);
-                } else {
-                    instance.SetParameter("mask_texture", Texture.Transparent);
-                }
-
-                instance.SetParameter("maskIsRendered", maskIsRendered);
-                break;
-            case DreamFilterDisplace displace:
-                var mapIsRendered = false;
-                if (!string.IsNullOrEmpty(displace.RenderSource) && renderSourceLookup.TryGetValue(displace.RenderSource, out renderSourceTexture)) {
-                    instance.SetParameter("displacement_map", renderSourceTexture.Texture);
-                    mapIsRendered = true;
-                } else if (displace.Icon != 0) {
-                    SetFilterIcon(filter, instance, "displacement_map", displace.Icon);
-                } else {
-                    instance.SetParameter("displacement_map", Texture.Transparent);
-                }
-
-                instance.SetParameter("mapIsRendered", mapIsRendered);
-                break;
-        }
-
-        _usedFilters.Add(filter);
-        return instance;
     }
 
     /// <summary>
-    /// Gives a filter's shader its icon, once that's loaded. While the filter is animated, every frame has another shader, and
-    /// those of the frames before are gone by then.
+    /// What to draw a filter with. Every sprite with the same filter shares it, until none uses it in a frame.
     /// </summary>
-    private void SetFilterIcon(DreamFilter filter, ShaderInstance shader, string parameter, int iconId) {
-        _dreamResourceManager.LoadResourceAsync<DMIResource>(iconId, icon => {
-            if (_filterShaders.GetValueOrDefault(filter) == shader)
-                shader.SetParameter(parameter, icon.Texture);
-        });
+    public FilterPasses GetFilterPasses(DreamFilter filter, Dictionary<string, IRenderTexture> renderSourceLookup) {
+        if (!_filterPasses.TryGetValue(filter, out var passes)) {
+            passes = new(filter, _protoManager);
+            _filterPasses.Add(filter, passes);
+        }
+
+        passes.UpdateIcon(_dreamResourceManager, renderSourceLookup);
+        _usedFilters.Add(filter);
+        return passes;
     }
 
     public override ImmutableAppearance MustGetAppearanceById(uint appearanceId) {

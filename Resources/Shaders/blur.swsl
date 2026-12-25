@@ -1,0 +1,23 @@
+// One pass of a Gaussian blur, along a row or a column. See BlurKernel.
+
+light_mode unshaded;
+blend_mode none;
+
+#include "/Shaders/filter_picture.swsl"
+
+uniform highp float[20] weights;
+uniform highp int taps; // How many of the weights there are
+uniform highp vec2 spread; // From one weight to the next, in pixels
+
+void fragment() {
+    highp vec2 position = UV / TEXTURE_PIXEL_SIZE;
+
+    COLOR = zTexture(UV) * weights[0];
+    for (int i = 1; i < 20; i++) {
+        if (i >= taps)
+            break;
+
+        highp vec2 offset = spread * float(i);
+        COLOR += (pictureAt(position + offset) + pictureAt(position - offset)) * weights[i];
+    }
+}

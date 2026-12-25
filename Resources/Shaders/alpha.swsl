@@ -2,40 +2,27 @@ blend_mode none;
 light_mode unshaded;
 
 #include "/Shaders/rendered_colors.swsl"
+#include "/Shaders/filter_picture.swsl"
+#include "/Shaders/filter_icon.swsl"
 
 // TEXTURE and the result are sRGB colors times their alpha
-uniform highp float x;
-uniform highp float y;   
 uniform highp int flags;
-uniform sampler2D mask_texture;
-uniform bool maskIsRendered; // mask_texture is a render_source, instead of an icon
 
 void fragment() {
-    highp vec4 mask_color;
-    highp vec4 new_color;
-    highp vec2 mask_size = vec2(textureSize(mask_texture, 0));
-    highp vec2 input_size = vec2(textureSize(TEXTURE, 0));
-    highp vec2 ratio;
-    
-    bool mask_swap_flag = (flags & 2) == 2;
-    bool mask_invert_flag = (flags & 1) == 1;
+    highp vec2 position = UV / TEXTURE_PIXEL_SIZE;
+    highp vec2 fromMiddle = position - 0.5 / TEXTURE_PIXEL_SIZE;
+    bool isInverse = flags == 1 || flags == 3; // MASK_INVERSE
+    bool isSwapped = flags == 2 || flags == 3; // MASK_SWAP: the picture is the mask, for the icon
 
-    if(mask_swap_flag){        
-        ratio = mask_size/input_size;
-        if (maskIsRendered) {
-            new_color = texture(mask_texture, UV);
-        } else {
-            new_color = iconColor(mask_texture, UV);
-            new_color.rgb *= new_color.a;
-        }
-
-        mask_color = zTexture((-ratio/2.0+0.5)+UV*ratio);        
+    highp vec4 shown;
+    highp float mask; // Only its alpha counts, whatever its color
+    if (isSwapped) {
+        shown = iconAt(fromMiddle + iconOffset);
+        mask = pictureAt(position - iconOffset).a;
     } else {
-        ratio = input_size/mask_size;
-        new_color = zTexture(UV);   
-        mask_color = texture(mask_texture, (-ratio/2.0+0.5)+UV*ratio);
+        shown = zTexture(UV);
+        mask = iconAt(fromMiddle).a;
     }
-    
-    // Only the mask's alpha counts, whatever its color
-    COLOR = new_color * (mask_invert_flag ? 1.0 - mask_color.a : mask_color.a);
+
+    COLOR = shown * (isInverse ? 1.0 - mask : mask);
 }

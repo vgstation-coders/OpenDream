@@ -10,9 +10,6 @@
   id: outline
   kind: source
   path: "/Shaders/outline.swsl"
-  params:
-    color: "#FF000055"
-    size: 1
 
 - type: shader
   id: greyscale
@@ -22,16 +19,7 @@
 - type: shader
   id: blur
   kind: source
-  path: "/Shaders/blur_horizontal.swsl"
-  params:
-    size: 1
-
-- type: shader
-  id: blur_vertical
-  kind: source
-  path: "/Shaders/blur_vertical.swsl"
-  params:
-    size: 1
+  path: "/Shaders/blur.swsl"
 
 - type: shader
   id: blockcolor
@@ -123,10 +111,6 @@
   id: alpha
   kind: source
   path: "/Shaders/alpha.swsl"
-  params:
-    x: 0
-    y: 0
-    flags: 0  
 
 - type: shader
   id: angular_blur
@@ -151,21 +135,21 @@
   id: displace
   kind: source
   path: "/Shaders/displacement.swsl"
-  params:
-    x: 0
-    y: 0
-    size: 0    
 
 - type: shader
   id: drop_shadow
   kind: source
   path: "/Shaders/drop_shadow.swsl"
-  params:
-    x: 1
-    y: -1
-    size: 1
-    offset: 0
-    shadow_color: "#00000080"
+
+- type: shader
+  id: widen
+  kind: source
+  path: "/Shaders/widen.swsl"
+
+- type: shader
+  id: drop_shadow_composite
+  kind: source
+  path: "/Shaders/drop_shadow_composite.swsl"
 
 - type: shader
   id: layer

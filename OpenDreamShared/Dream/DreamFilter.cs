@@ -40,46 +40,6 @@ public partial record DreamFilter {
     public static IEnumerable<Type> AllTypes => FilterTypes.Values;
 
     public static Type? GetType(string filterType) => FilterTypes.GetValueOrDefault(filterType);
-
-    /// <summary>
-    /// Calculate the size of the texture necessary to render this filter
-    /// </summary>
-    /// <param name="baseSize">The size of the object the filter is being applied to</param>
-    /// <param name="textureSizeCallback">A callback that returns the size of a given render source</param>
-    public Vector2i CalculateRequiredRenderSpace(Vector2i baseSize, Func<string, Vector2i> textureSizeCallback) {
-        Vector2 requiredSpace = baseSize;
-
-        // All the "* 2" in here is because everything is rendered in the center,
-        // So every increase in size needs applied to both sides
-        switch (this) {
-            case DreamFilterAlpha alpha:
-                requiredSpace += Vector2.Abs(new(alpha.X, alpha.Y)) * 2;
-
-                if (!string.IsNullOrEmpty(alpha.RenderSource)) {
-                    var textureSize = textureSizeCallback(alpha.RenderSource);
-                    requiredSpace = Vector2.Max(requiredSpace, textureSize);
-                } else if (alpha.Icon != 0) {
-                    // TODO
-                }
-
-                break;
-            case DreamFilterBlur blur:
-                requiredSpace += new Vector2(blur.Size) * 2;
-                break;
-            case DreamFilterDropShadow dropShadow:
-                if (dropShadow.Size - dropShadow.X > 0)
-                    requiredSpace.X += (dropShadow.Size + dropShadow.X) * 2;
-
-                if (dropShadow.Size - dropShadow.Y > 0)
-                    requiredSpace.Y += (dropShadow.Size + dropShadow.Y) * 2;
-                break;
-            case DreamFilterOutline outline:
-                requiredSpace += new Vector2(outline.Size) * 2;
-                break;
-        }
-
-        return (Vector2i)requiredSpace;
-    }
 }
 
 [Serializable, NetSerializable]
@@ -95,16 +55,16 @@ public sealed partial record DreamFilterAlpha : DreamFilter {
 public sealed partial record DreamFilterAngularBlur : DreamFilter {
     [ViewVariables, DataField("x")] public float X;
     [ViewVariables, DataField("y")] public float Y;
-    [ViewVariables, DataField("size")] public float Size = 1f;
+    [ViewVariables, DataField("size")] public float Size = 0.01f;
     [ViewVariables, DataField("offset")] public float Offset; // Unused
 }
 
 [Serializable, NetSerializable]
 public sealed partial record DreamFilterBloom : DreamFilter {
-    [ViewVariables, DataField("threshold")] public Color Threshold = Color.Black;
-    [ViewVariables, DataField("size")] public float Size = 1f;
-    [ViewVariables, DataField("offset")] public float Offset = 1f;
-    [ViewVariables, DataField("alpha")] public float Alpha = 255f;
+    [ViewVariables, DataField("threshold")] public Color Threshold;
+    [ViewVariables, DataField("size")] public float Size;
+    [ViewVariables, DataField("offset")] public float Offset;
+    [ViewVariables, DataField("alpha")] public float Alpha;
 }
 
 [Serializable, NetSerializable]
@@ -122,20 +82,20 @@ public sealed partial record DreamFilterColor : DreamFilter {
 public sealed partial record DreamFilterDisplace : DreamFilter {
     [ViewVariables, DataField("x")] public float X;
     [ViewVariables, DataField("y")] public float Y;
-    [ViewVariables, DataField("size")] public float Size = 1f;
+    [ViewVariables, DataField("size")] public float Size;
     [ViewVariables, DataField("icon")] public int Icon; // Icon resource ID
     [ViewVariables, DataField("render_source")] public string RenderSource = ""; // String that will require special processing
-    [ViewVariables, DataField("flags")] public float Flags; // Unused
+    [ViewVariables, DataField("flags")] public float Flags;
 }
 
 [Serializable, NetSerializable]
 public sealed partial record DreamFilterDropShadow : DreamFilter {
     [ViewVariables, DataField("x")] public float X = 1f;
     [ViewVariables, DataField("y")] public float Y = -1f;
-    [ViewVariables, DataField("size")] public float Size = 1f;
+    [ViewVariables, DataField("size")] public float Size; // Less than 0 is an inset shadow
     [ViewVariables, DataField("offset")] public float Offset;
     [ViewVariables, DataField("color")] public Color Color = Color.Black.WithAlpha(128);
-    [ViewVariables, DataField("alpha")] public float Alpha = 128f; // Unused
+    [ViewVariables, DataField("alpha")] public float Alpha = 128f; // That of the color, see DreamFilterHelpers
 }
 
 [Serializable, NetSerializable]
@@ -144,7 +104,7 @@ public sealed partial record DreamFilterLayer : DreamFilter {
     [ViewVariables, DataField("y")] public float Y;
     [ViewVariables, DataField("icon")] public int Icon; // Icon resource ID
     [ViewVariables, DataField("render_source")] public string RenderSource = ""; // String that will require special processing
-    [ViewVariables, DataField("flags")] public float Flags; // Default is FILTER_OVERLAY = 0
+    [ViewVariables, DataField("flags")] public float Flags; // 0 is the same as FILTER_OVERLAY
     [ViewVariables, DataField("color")] public ColorMatrix Color = ColorMatrix.Identity;
     [ViewVariables, DataField("transform")] public Matrix3x2 Transform = Matrix3x2.Identity;
     [ViewVariables, DataField("blend_mode")] public float BlendMode;
@@ -162,14 +122,14 @@ public sealed partial record DreamFilterOutline : DreamFilter {
     [ViewVariables, DataField("size")] public float Size = 1f;
     [ViewVariables, DataField("color")] public Color Color = Color.Black;
     [ViewVariables, DataField("flags")] public float Flags;
-    [ViewVariables, DataField("alpha")] public float Alpha = 255f; // Unused
+    [ViewVariables, DataField("alpha")] public float Alpha = 255f; // That of the color, see DreamFilterHelpers
 }
 
 [Serializable, NetSerializable]
 public sealed partial record DreamFilterRadialBlur : DreamFilter {
     [ViewVariables, DataField("x")] public float X;
     [ViewVariables, DataField("y")] public float Y;
-    [ViewVariables, DataField("size")] public float Size = 0.01f;
+    [ViewVariables, DataField("size")] public float Size = 1f;
     [ViewVariables, DataField("offset")] public float Offset; // Unused
 }
 
@@ -180,9 +140,9 @@ public sealed partial record DreamFilterRays : DreamFilter {
     [ViewVariables, DataField("size")] public float Size = 16f; // Defaults to half tile width
     [ViewVariables, DataField("color")] public Color Color = Color.White;
     [ViewVariables, DataField("offset")] public float Offset;
-    [ViewVariables, DataField("density")] public float Density = 10f;
+    [ViewVariables, DataField("density")] public float Density = 20f;
     [ViewVariables, DataField("threshold")] public float Threshold = 0.5f;
-    [ViewVariables, DataField("factor")] public float Factor;
+    [ViewVariables, DataField("factor")] public float Factor = 0.5f;
     [ViewVariables, DataField("flags")] public float Flags = 3f; // Defaults to FILTER_OVERLAY | FILTER_UNDERLAY
     [ViewVariables, DataField("alpha")] public float Alpha = 1f; // Unused
 }

@@ -1,0 +1,14 @@
+blend_mode none;
+light_mode unshaded;
+
+#include "/Shaders/filter_picture.swsl"
+
+// Makes a picture wider with the colors at its edge, see FilterPasses.GetWidening(). TEXTURE and the result are sRGB colors
+// times their alpha.
+uniform highp float widening; // How much wider this step makes it
+
+void fragment() {
+    highp vec4 sum = zTexture(UV) + pictureAround(UV / TEXTURE_PIXEL_SIZE, widening, widening * 0.70710678);
+
+    COLOR = sum / max(sum.a, 1.0);
+}

@@ -936,7 +936,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                         if (plane.Master.RenderTarget?.StartsWith('*') is true)
                             continue;
 
-                        plane.Master.SetRenderedTexture(plane.RenderTarget.Texture);
+                        plane.Master.SetRenderedTexture(plane.SpritesTexture); // Drawing it applies its colors and filters
                         DrawIcon(handle, target.Size, plane.Master, Vector2.Zero);
                     } else {
                         DrawPlaneTexture(handle, plane.RenderTarget.Texture, target.Size);
