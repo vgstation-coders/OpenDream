@@ -33,6 +33,8 @@
 			appearance = initial(source.appearance)
 		if("animate")
 			animate(src, appearance = source, time = 1)
+		if("animate to appearance")
+			animate(src, appearance = source.appearance, time = 1)
 		if("overlay")
 			overlays += source
 		if("underlay")
@@ -64,8 +66,9 @@
 	// An overlay is still the same one after the vis_contents of what it was made from change
 	var/obj/target = new(locate(1, 1, 1))
 	target.overlays += source
+	ASSERT(target.overlays[1] == source.appearance)
 	source.vis_contents.Cut()
-	ASSERT(target.overlays.Find(source) == 1)
+	ASSERT(target.overlays.Find(source.appearance) == 1)
 	target.overlays -= source
 	ASSERT(target.overlays.len == 0)
 	del(target)

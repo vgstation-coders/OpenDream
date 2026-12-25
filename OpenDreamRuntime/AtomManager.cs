@@ -484,7 +484,7 @@ public sealed partial class AtomManager {
                 return new(appearance.MouseOverPointer);
             case "appearance":
                 MutableAppearance appearanceCopy = appearance.ToMutable(); // Return a copy
-                return new(appearanceCopy);
+                return new(WithoutVisContents(appearanceCopy));
 
             // These should be handled by an atom if referenced through one
             case "overlays":
@@ -676,7 +676,8 @@ public sealed partial class AtomManager {
         return false;
     }
 
-    private static MutableAppearance WithoutVisContents(MutableAppearance appearance) {
+    /// <summary>Clears the vis_contents of a copy of an appearance, as they aren't a part of it in BYOND</summary>
+    public static MutableAppearance WithoutVisContents(MutableAppearance appearance) {
         appearance.VisContents.Clear();
         appearance.VisTurfs.Clear();
 

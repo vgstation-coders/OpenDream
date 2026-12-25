@@ -18,7 +18,7 @@ public sealed partial class GameTests {
     /// </summary>
     [Test]
     public async Task SettingAppearanceKeepsVisContents(
-        [Values("atom", "appearance", "mutable_appearance", "image", "type", "initial", "animate",
+        [Values("atom", "appearance", "mutable_appearance", "image", "type", "initial", "animate", "animate to appearance",
             "overlay", "underlay", "overlays", "appearance overlay", "mutable_appearance overlay", "image overlay",
             "overlay of what shows it", "client image")]
         string kind) {
