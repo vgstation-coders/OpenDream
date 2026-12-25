@@ -130,11 +130,13 @@ public sealed class FilterPasses : IDisposable {
     public Box2i GetSpace(Box2i space, Vector2i iconSize) {
         switch (_filter) {
             case DreamFilterAlpha alpha when (alpha.Flags & MaskSwap) != 0:
-                return space.Union(GetIconBox(iconSize));
+                return space.Union(Box2i.FromDimensions((iconSize - _iconSize) / 2, _iconSize));
             case DreamFilterBlur or DreamFilterOutline { Size: >= 0 }:
                 return space.Enlarged(_reach);
             case DreamFilterDropShadow { Size: >= 0 } shadow:
-                return space.Union(Move(space.Enlarged(_reach), new Vector2(shadow.X, shadow.Y)));
+                return space.Union(Move(space, new Vector2(shadow.X, shadow.Y))).Enlarged(_reach);
+            case DreamFilterLayer { BlendMode: (float)BlendMode.Multiply or (float)BlendMode.InsertOverlay }: // Only shows on the picture
+                return space;
             case DreamFilterLayer layer when _iconSize != Vector2i.Zero:
                 return space.Union(GetLayerBox(layer, iconSize));
             case DreamFilterWave wave when !FilterGroup.IsBounded(wave.Flags):
