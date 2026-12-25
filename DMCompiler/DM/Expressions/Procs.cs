@@ -1,6 +1,8 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using DMCompiler.Bytecode;
 using DMCompiler.Compiler;
+using DMCompiler.Json;
 
 namespace DMCompiler.DM.Expressions;
 
@@ -184,7 +186,42 @@ internal sealed class ProcCall(Location location, DMExpression target, ArgumentL
         }
     }
 
+    /// <summary>
+    /// Gets the values of a matrix() that has none, which is the identity matrix, or six constant numbers
+    /// </summary>
+    public bool TryAsConstantMatrix(DMCompiler compiler, [NotNullWhen(true)] out float[]? values) {
+        values = null;
+        if (target is not GlobalProc { Proc.Name: "matrix" } || arguments.Length is not (0 or 6))
+            return false;
+
+        if (arguments.Length == 0) {
+            values = [1, 0, 0, 0, 1, 0];
+            return true;
+        }
+
+        var numbers = new float[6];
+        for (int i = 0; i < numbers.Length; i++) {
+            var (name, expression) = arguments.Expressions[i];
+            if (name != null || !expression.TryAsConstant(compiler, out var constant) || constant is not Number { Value: var number } || !float.IsFinite(number))
+                return false;
+
+            numbers[i] = number;
+        }
+
+        values = numbers;
+        return true;
+    }
+
     public override bool TryAsJsonRepresentation(DMCompiler compiler, out object? json) {
+        if (TryAsConstantMatrix(compiler, out var matrix)) {
+            json = new Dictionary<string, object> {
+                { "type", JsonVariableType.Matrix },
+                { "values", matrix }
+            };
+
+            return true;
+        }
+
         json = null;
         compiler.UnimplementedWarning(Location, $"DMM overrides for expression {GetType()} are not implemented");
         return true; //TODO

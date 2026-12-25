@@ -6,6 +6,7 @@ using OpenDreamShared.Network.Messages;
 using Robust.Shared.Player;
 using System.Diagnostics;
 using System.Threading;
+using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamRuntime.Replays;
 using Robust.Shared.Map;
@@ -46,8 +47,8 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     private readonly Dictionary<(int X, int Y, int Z), SpriteAnimations> _turfAnimations = new();
     private uint _animateCallCount;
 
-    /// <summary>What to flick() on clients' screens once this tick's DM code has run</summary>
-    private readonly List<(DreamObjectMovable ScreenObject, FlickEvent Event)> _screenFlicks = new();
+    /// <summary>The screen objects and images to flick() once this tick's DM code has run</summary>
+    private readonly List<(DreamObject Target, FlickEvent Event)> _queuedFlicks = new();
 
     [Dependency] private DreamManager _dreamManager = default!;
     [Dependency] private AtomManager _atomManager = default!;
@@ -256,39 +257,43 @@ public sealed partial class ServerAppearanceSystem : SharedAppearanceSystem {
     }
 
     /// <summary>
-    /// Has clients that see an atom show an icon's animation on it once
+    /// Has clients that see an atom or image show an icon's animation on it once
     /// </summary>
-    public void Flick(DreamObjectAtom atom, int iconId, string? iconState) {
-        var clientRef = _dreamManager.GetClientReference(atom);
+    public void Flick(DreamObject target, int iconId, string? iconState) {
+        var clientRef = target is DreamObjectImage image
+            ? new ClientObjectReference(GetNetEntity(image.Entity))
+            : _dreamManager.GetClientReference((DreamObjectAtom)target);
         var flickEvent = new FlickEvent(clientRef, iconId, iconState);
         _replayRecorder.AddResource(iconId);
 
-        // A screen object may only be added to client.screen after the flick()
-        if (atom is DreamObjectMovable { SpriteComponent.ScreenLocation: not null } movable)
-            _screenFlicks.Add((movable, flickEvent));
+        // A screen object may only be added to client.screen after the flick(), and an image to client.images
+        if (target is DreamObjectImage or DreamObjectMovable { SpriteComponent.ScreenLocation: not null })
+            _queuedFlicks.Add((target, flickEvent));
         else
-            RaiseNetworkEvent(flickEvent, FilterNear(atom));
+            RaiseNetworkEvent(flickEvent, FilterNear((DreamObjectAtom)target));
     }
 
     /// <summary>
-    /// Sends the flicks of screen objects to the clients that have them in client.screen, or see them on the map.
-    /// Called after DM code runs each tick.
+    /// Sends the flicks of images to the clients that have them in client.images, and those of screen objects to the
+    /// clients that have them in client.screen, or see them on the map. Called after DM code runs each tick.
     /// </summary>
-    public void SendScreenFlicks() {
-        foreach (var (screenObject, flickEvent) in _screenFlicks) {
-            if (screenObject.Deleted)
+    public void SendQueuedFlicks() {
+        foreach (var (target, flickEvent) in _queuedFlicks) {
+            if (target.Deleted)
                 continue;
 
-            var filter = FilterNear(screenObject);
+            var filter = target is DreamObjectAtom atom ? FilterNear(atom) : Filter.Empty();
             foreach (var connection in _dreamManager.Connections) {
-                if (connection.Session != null && connection.Client?.Screen.ContainsKey(new(screenObject)) is true)
+                DreamList? shown = target is DreamObjectImage ? connection.Client?.Images : connection.Client?.Screen;
+
+                if (connection.Session != null && shown?.ContainsKey(new(target)) is true)
                     filter.AddPlayer(connection.Session);
             }
 
             RaiseNetworkEvent(flickEvent, filter);
         }
 
-        _screenFlicks.Clear();
+        _queuedFlicks.Clear();
     }
 
     private Filter FilterNear(DreamObjectAtom atom) {
