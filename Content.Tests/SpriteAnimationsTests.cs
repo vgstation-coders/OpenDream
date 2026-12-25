@@ -116,6 +116,26 @@ public sealed class SpriteAnimationsTests {
         AssertKept(1003.5, 4);
     }
 
+    [Test]
+    public void OthersInOneTickAreChained() {
+        Animate(0, 5, filter: 1);
+        Animate(0, 5, filter: 2);
+        Assert.That(Last.Chained, Is.True);
+        Animate(0, 5);
+        Assert.That(Last.Chained, Is.True);
+        Animate(0, 5);
+        Assert.That(Last.Chained, Is.False, "This one takes the place of the one before it");
+        AssertKept(5.5, 4);
+
+        Animate(10, 5, filter: 1);
+        Animate(10, 5, AnimationFlags.AnimationParallel, filter: 2);
+        Assert.That(Last.Chained, Is.False);
+        Animate(11, 5, filter: 1);
+        Assert.That(Last.Chained, Is.False, "Those were made in another tick");
+        Animate(11, 5, AnimationFlags.AnimationEndNow, filter: 2);
+        Assert.That(Last.Chained, Is.False);
+    }
+
     private static ImmutableAppearance GetChangedAppearance() {
         using var appearance = Appearance.ToMutable();
 
@@ -126,7 +146,7 @@ public sealed class SpriteAnimationsTests {
     private AnimateCall Last => _animations.GetCalls()[^1];
 
     private void Animate(double time, double duration, AnimationFlags flags = AnimationFlags.None, double delay = 0, int loop = 0, bool chained = false,
-        ImmutableAppearance? start = null) {
+        ImmutableAppearance? start = null, int filter = 0) {
         _animations.Add(new AnimateCall {
             Number = ++_count,
             StartAppearanceId = _count,
@@ -135,7 +155,8 @@ public sealed class SpriteAnimationsTests {
             Flags = flags,
             Delay = TimeSpan.FromSeconds(delay),
             Loop = loop,
-            Chained = chained
+            Chained = chained,
+            Filter = filter
         }, start ?? Appearance, Appearance);
     }
 

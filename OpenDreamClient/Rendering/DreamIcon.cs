@@ -14,6 +14,9 @@ using OpenDreamClient.Rendering.View3D;
 namespace OpenDreamClient.Rendering;
 
 internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfaceManager interfaceManager, IGameTiming gameTiming, IClyde clyde, ClientAppearanceSystem appearanceSystem) : IDisposable {
+    /// <summary>What the space around an icon with animated filters is a multiple of, in pixels</summary>
+    private const int AnimatedMarginStep = 32;
+
     public delegate void SizeChangedEventHandler();
 
     public List<DreamIcon> Overlays { get; } = new();
@@ -402,6 +405,12 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private IRenderTexture FullRenderTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture frame, out TextureLayers layers) {
         var steps = FilterStep.Plan(iconMetaData.MainIcon!.Appearance!.Filters, frame.Size,
             filter => appearanceSystem.GetFilterPasses(filter, viewOverlay.RenderSourceLookup), out var requiredRenderSpace);
+
+        // An animated filter may need another size each frame, and the pool keeps a render target of every size it was asked for
+        if (_animations != null) {
+            var margin = (Vector2)(requiredRenderSpace - frame.Size) / 2 / AnimatedMarginStep;
+            requiredRenderSpace = frame.Size + new Vector2i((int)MathF.Ceiling(margin.X), (int)MathF.Ceiling(margin.Y)) * AnimatedMarginStep * 2;
+        }
 
         var ping = renderTargetPool.Rent(requiredRenderSpace);
         var pong = renderTargetPool.Rent(ping.Size);
