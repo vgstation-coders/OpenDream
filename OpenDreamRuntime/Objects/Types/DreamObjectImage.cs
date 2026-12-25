@@ -29,6 +29,9 @@ public sealed class DreamObjectImage : DreamObject {
     /// </summary>
     public MutableAppearance? MutableAppearance;
 
+    /// <summary>The vis_contents of an image. A /mutable_appearance's is a normal list.</summary>
+    public VisContentsList? VisContents => _visContents as VisContentsList;
+
     private bool _convertingLists;
 
     /// <summary>
@@ -344,8 +347,8 @@ public sealed class DreamObjectImage : DreamObject {
             case "vis_contents": {
                 value.TryGetValueAsDreamList(out var valueList);
 
-                if (_visContents is VisContentsList visContents) { // One appearance update for all of them
-                    visContents.SetValues(valueList?.Enumerate() ?? (value.IsNull ? [] : [value]));
+                if (VisContents != null) { // One appearance update for all of them
+                    VisContents.SetValues(value);
                     break;
                 }
 
@@ -458,9 +461,11 @@ public sealed class DreamObjectImage : DreamObject {
         MutableAppearance?.Dispose();
         _overlays.DecRef();
         _underlays.DecRef();
-        _visContents.DecRef();
         _filters.DecRef();
         _verbs?.DecRef();
         base.HandleDeletion();
+
+        _visContents.DecRef();
+        VisContents?.Delete(); // Any list DM code still has becomes null, as with an atom's
     }
 }
