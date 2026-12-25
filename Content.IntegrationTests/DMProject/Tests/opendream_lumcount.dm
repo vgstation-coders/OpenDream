@@ -59,12 +59,14 @@
 	var/obj/unseen = new /obj/opendream_lumcount_test/opaque/invisible(T(2, 3))
 	ASSERT(opendream_lumcount(T(3, 3)) == near)
 
-	// An opaque turf casts a shadow too. It shows the light on the brightest floor beside it.
+	// An opaque turf casts a shadow too. It has the light on its corners, as in vgstation13's lighting in BYOND: here that's on
+	// the lamp's side.
 	var/turf/spot = T(2, 3)
 	var/old_type = spot.type
 	new /turf/opendream_lumcount_wall(spot)
 	ASSERT(opendream_lumcount(T(3, 3)) < near)
-	ASSERT(opendream_lumcount(T(2, 3)) == opendream_lumcount(T(1, 3)))
+	ASSERT(opendream_lumcount(T(2, 3)) > 0)
+	ASSERT(opendream_lumcount(T(2, 3)) < opendream_lumcount(T(1, 3)))
 	new old_type(spot)
 	ASSERT(opendream_lumcount(T(3, 3)) == near)
 
