@@ -75,6 +75,18 @@ public static class SharedOperations {
         return (left & 0x00FFFFFF) >> (right) ;
     }
 
+    // round(A, B), which rounds halves up and is undefined when B is 0.
+    // BYOND uses 64-bit numbers for this on Linux, and 32-bit ones on Windows. This does what it does on Linux.
+    public static bool TryRound(float a, float b, out float result) {
+        if (b == 0) {
+            result = float.NaN;
+            return false;
+        }
+
+        result = (float)(Math.Floor((double)a / b + 0.5) * b);
+        return true;
+    }
+
     public enum ColorSpace {
         RGB = 0,
         HSV = 1,

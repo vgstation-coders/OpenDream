@@ -71,7 +71,9 @@ public sealed partial class DreamConnection {
                 _mob!.SpawnProc("Logout").Dispose();
             }
 
-            oldMob?.SpawnProc("Logout").Dispose();
+            if (oldMob is { Deleted: false }) // It can have been deleted with the player in it
+                oldMob.SpawnProc("Logout").Dispose();
+
             oldMob?.DecRef();
             _mob?.SpawnProc("Login", usr: _mob).Dispose();
         }
@@ -195,7 +197,8 @@ public sealed partial class DreamConnection {
         if(Mob is not null) {
             var oldMob = Mob;
             SetClientMob(null, true);
-            oldMob.SpawnProc("Logout").Dispose();
+            if (!oldMob.Deleted)
+                oldMob.SpawnProc("Logout").Dispose();
         }
 
         Eye = null; // Wherever else the player was looking, they come back to their mob
@@ -377,6 +380,13 @@ public sealed partial class DreamConnection {
                 soundResource = _resourceManager.LoadResource(soundPath);
 
             SendSound(msg, soundResource);
+            return;
+        }
+
+        // client << image shows the image by adding it to client.images
+        if (value.TryGetValueAsDreamObject<DreamObjectImage>(out _)) {
+            if (Client is { Deleted: false }) // After del(client), it's still here until the player has disconnected
+                Client.Images.Add(value);
             return;
         }
 
