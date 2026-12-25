@@ -3,9 +3,10 @@
 /obj/screen_vis_contents
 	icon = 'screen_flick.dmi'
 	icon_state = "still"
-	name = "layer 9 of the map"
+	name = "layer 9"
 	layer = 9
 	var/list/shown
+	var/turf/shown_turf
 
 /obj/screen_vis_contents/proc/part(layer)
 	var/obj/O = new
@@ -22,7 +23,14 @@
 	var/image/overlay = image(icon, icon_state)
 	overlay.name = "layer 4 overlay"
 	holder.overlays += overlay
-	holder.vis_contents = list(part(6), part(2))
+
+	// With this object on it
+	shown_turf = loc
+	shown_turf.icon = icon
+	shown_turf.icon_state = icon_state
+	shown_turf.name = "layer 2.5"
+	shown_turf.layer = 2.5
+	holder.vis_contents = list(part(6), part(2), shown_turf)
 
 	for(var/obj/O in list(part(5), holder, part(3)))
 		O.screen_loc = "1,1"
@@ -31,3 +39,7 @@
 /obj/screen_vis_contents/proc/end()
 	for(var/obj/O in shown)
 		del(O)
+	shown_turf.icon = initial(shown_turf.icon)
+	shown_turf.icon_state = initial(shown_turf.icon_state)
+	shown_turf.name = initial(shown_turf.name)
+	shown_turf.layer = initial(shown_turf.layer)

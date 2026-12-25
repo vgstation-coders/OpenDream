@@ -237,7 +237,7 @@ internal sealed partial class DreamViewOverlay {
             var flick = _appearanceSystem.GetTurfFlick(tilePos.X, tilePos.Y, z);
 
             tieBreaker++;
-            ProcessIconComponents(turfIcon, parent.Position + worldPos - origin, EntityUid.Invalid, false, true, ref tieBreaker, result,
+            ProcessIconComponents(turfIcon, parent.Position + worldPos - origin, EntityUid.Invalid, parent.IsScreen, true, ref tieBreaker, result,
                 seeVis, parent, turfCoords: new Vector3(tilePos.X, tilePos.Y, z), flick: flick);
         }
 
@@ -258,7 +258,7 @@ internal sealed partial class DreamViewOverlay {
 
             tieBreaker++;
             var firstSprite = result.Count;
-            ProcessIconComponents(sprite.Icon, parent.Position + worldPos - new Vector2(0.5f) - origin, entity, false, true, ref tieBreaker,
+            ProcessIconComponents(sprite.Icon, parent.Position + worldPos - new Vector2(0.5f) - origin, entity, parent.IsScreen, true, ref tieBreaker,
                 result, seeVis, parent, flick: _appearanceSystem.GetMovableFlick(entity));
             if (!_lightmapActive || gridUid == _lightmapGrid) // The lighting is the lightmap's, if it's of this z-level
                 ShowLightmap(result, firstSprite, entityTile);

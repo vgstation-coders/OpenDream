@@ -35,7 +35,10 @@ public sealed partial class GameTests {
                     .Select(sprite => sprite.MainIcon?.Appearance?.Name)
                     .Where(name => name?.StartsWith("layer ") is true);
 
-                Assert.That(drawn, Is.EqualTo(new[] { "layer 9 of the map", "layer 2", "layer 3", "layer 4", "layer 4 overlay", "layer 5", "layer 6" }));
+                Assert.That(drawn, Is.EqualTo(new[] {
+                    "layer 2.5", "layer 9", // On the map
+                    "layer 2", "layer 2.5", "layer 3", "layer 4", "layer 4 overlay", "layer 5", "layer 6", "layer 9"
+                }));
             });
         } finally {
             await _server.WaitPost(() => {
