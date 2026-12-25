@@ -98,6 +98,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private readonly Dictionary<BlendMode, ShaderInstance> _blendModeInstances, _renderedBlendModeInstances;
 
     /// <summary>
+    /// BLEND_MULTIPLY for an icon that's only on a render target for its color matrix
+    /// </summary>
+    private readonly ShaderInstance _multiplyMatrixInstance;
+
+    /// <summary>
     /// Copies a KEEP_TOGETHER group as it is
     /// </summary>
     private readonly ShaderInstance _groupCopyInstance;
@@ -164,6 +169,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         RenderedToScreenInstance.SetParameter("isRendered", true);
         _blendModeInstances = CreateBlendModeInstances(isRendered: false);
         _renderedBlendModeInstances = CreateBlendModeInstances(isRendered: true);
+        _multiplyMatrixInstance = _renderedBlendModeInstances[BlendMode.Multiply].Duplicate();
+        _multiplyMatrixInstance.SetParameter("colorInFull", true);
         _groupCopyInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.KeepTogether).InstanceUnique();
 
         InitPlaneColors();
@@ -192,6 +199,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             shader.SetParameter("isRendered", isRendered);
         }
 
+        instances[BlendMode.Multiply].SetParameter("colorInFull", false);
         return instances;
     }
 
@@ -664,6 +672,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             colorMatrix = iconMetaData.ColorMatrixToApply;
 
         var blendAndColor = (isRendered ? _renderedBlendModeInstances : _blendModeInstances)[blendMode];
+        if (blendMode == BlendMode.Multiply && isRendered && !iconMetaData.OverrideIsRendered &&
+            iconMetaData.MainIcon?.Appearance?.Filters.Length == 0)
+            blendAndColor = _multiplyMatrixInstance;
         if (colorMatrix.Equals(ColorMatrix.Identity) && blendMode != BlendMode.InsertOverlay) // We can get away with no duplication
             return blendAndColor;
 

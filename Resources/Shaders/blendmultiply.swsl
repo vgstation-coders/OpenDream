@@ -5,9 +5,10 @@ blend_mode multiply;
 
 uniform lowp mat4 colorMatrix;
 uniform lowp vec4 offsetVector; // The final row of the 4x5 matrix it kinda is
+uniform bool colorInFull; // An icon that's only on a render target for its color matrix. No alpha takes from its color.
 
 void fragment() {
-    highp vec4 oldColor = isRendered ? zTexture(UV) : zToSrgb(zTexture(UV));
+    highp vec4 oldColor = isRendered && !colorInFull ? zTexture(UV) : textureColor(UV);
     COLOR[0] =  oldColor[0] * colorMatrix[0][0] + 
                 oldColor[1] * colorMatrix[0][1] + 
                 oldColor[2] * colorMatrix[0][2] + 
@@ -31,8 +32,9 @@ void fragment() {
 
     // As BYOND does it: what's behind is multiplied by the color, plus what the alpha leaves of it. Only the atom's alpha
     // makes an icon's color count for less, so half transparent grey leaves everything as it is, and white brightens it.
+    // With a color matrix the atom's alpha doesn't either, as it's part of the matrix then.
     highp vec4 atomColor = zToSrgb(MODULATE);
-    highp vec3 factor = max(COLOR.rgb * atomColor.rgb * atomColor.a + 1.0 - COLOR.a * atomColor.a, vec3(0.0));
+    highp vec3 factor = max(COLOR.rgb * atomColor.rgb * (colorInFull ? 1.0 : atomColor.a) + 1.0 - COLOR.a * atomColor.a, vec3(0.0));
 
     // The engine gives what's behind * (rgb + 1 - alpha). The alpha is for what's over 1.
     highp float brighter = clamp(max(factor.r, max(factor.g, factor.b)) - 1.0, 0.0, 1.0);
