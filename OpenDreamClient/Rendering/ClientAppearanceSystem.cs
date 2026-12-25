@@ -365,9 +365,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                 if (!string.IsNullOrEmpty(alpha.RenderSource) && renderSourceLookup.TryGetValue(alpha.RenderSource, out var renderSourceTexture))
                     instance.SetParameter("mask_texture", renderSourceTexture.Texture);
                 else if (alpha.Icon != 0) {
-                    _dreamResourceManager.LoadResourceAsync<DMIResource>(alpha.Icon, rsc => {
-                        instance.SetParameter("mask_texture", rsc.Texture);
-                    });
+                    SetFilterIcon(filter, instance, "mask_texture", alpha.Icon);
                 } else {
                     instance.SetParameter("mask_texture", Texture.Transparent);
                 }
@@ -377,9 +375,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                 if (!string.IsNullOrEmpty(displace.RenderSource) && renderSourceLookup.TryGetValue(displace.RenderSource, out renderSourceTexture)) {
                     instance.SetParameter("displacement_map", renderSourceTexture.Texture);
                 } else if (displace.Icon != 0) {
-                    _dreamResourceManager.LoadResourceAsync<DMIResource>(displace.Icon, rsc => {
-                        instance.SetParameter("displacement_map", rsc.Texture);
-                    });
+                    SetFilterIcon(filter, instance, "displacement_map", displace.Icon);
                 } else {
                     instance.SetParameter("displacement_map", Texture.Transparent);
                 }
@@ -389,6 +385,17 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
 
         _usedFilters.Add(filter);
         return instance;
+    }
+
+    /// <summary>
+    /// Gives a filter's shader its icon, once that's loaded. While the filter is animated, every frame has another shader, and
+    /// those of the frames before are gone by then.
+    /// </summary>
+    private void SetFilterIcon(DreamFilter filter, ShaderInstance shader, string parameter, int iconId) {
+        _dreamResourceManager.LoadResourceAsync<DMIResource>(iconId, icon => {
+            if (_filterShaders.GetValueOrDefault(filter) == shader)
+                shader.SetParameter(parameter, icon.Texture);
+        });
     }
 
     public override ImmutableAppearance MustGetAppearanceById(uint appearanceId) {

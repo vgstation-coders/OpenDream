@@ -402,7 +402,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
 
         // An animated filter may need another size each frame, and the pool keeps a render target of every size it was asked for
-        if (_animations != null) {
+        if (_animations is { AnimatesFilters: true }) {
             var margin = (requiredRenderSpace - frame.Size) / 2 / AnimatedMarginStep;
             requiredRenderSpace = frame.Size + new Vector2(MathF.Ceiling(margin.X), MathF.Ceiling(margin.Y)) * AnimatedMarginStep * 2;
         }

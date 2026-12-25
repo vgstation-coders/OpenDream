@@ -21,6 +21,11 @@ public sealed partial class AppearanceAnimations {
 
     public bool IsEmpty => _sequences.Count == 0;
 
+    /// <summary>
+    /// Whether any of them changes a filter, instead of only the icon itself
+    /// </summary>
+    public bool AnimatesFilters => _sequences.Exists(sequence => sequence.AnimatesFilters);
+
     public void Clear() {
         _sequences.Clear();
         _last = null;
@@ -209,6 +214,12 @@ public sealed partial class AppearanceAnimations {
 
         /// <summary>How long all the steps take once</summary>
         public TimeSpan Duration = firstStep.Duration;
+
+        /// <summary>
+        /// Not whether a step is for a filter: one for the icon itself takes the filters along if it began in the same tick
+        /// </summary>
+        public bool AnimatesFilters => !Start.Filters.SequenceEqual(End.Filters)
+            || _steps.Exists(step => !step.End.Filters.SequenceEqual(End.Filters));
 
         private readonly List<Step> _steps = new() { firstStep };
 
