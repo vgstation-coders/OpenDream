@@ -42,10 +42,10 @@ public sealed class KeepTogetherCacheTests {
         Assert.That(Find(footprint, floor with { Transform = Matrix3x2.CreateScale(2) }), Is.Null, "Another transform");
         Assert.That(Find(footprint, floor with { Frame = new Mock<Texture>(Size).Object }), Is.Null, "Another icon state");
 
-        _cache.Contents.Start(Size, true);
+        _cache.Contents.Start(Size * 2);
         _cache.Contents.Add(footprint);
         _cache.Contents.Add(floor);
-        Assert.That(_cache.Find(), Is.Null, "Drawn with its colors kept");
+        Assert.That(_cache.Find(), Is.Null, "Another size");
     }
 
     [Test]
@@ -72,7 +72,7 @@ public sealed class KeepTogetherCacheTests {
     }
 
     private KeepTogetherCache.Group? Find(params KeepTogetherCache.Sprite[] sprites) {
-        _cache.Contents.Start(Size, false);
+        _cache.Contents.Start(Size);
         foreach (var sprite in sprites)
             _cache.Contents.Add(sprite);
 

@@ -1,13 +1,6 @@
 light_mode unshaded;
 blend_mode none;
 
-uniform bool finish;
-
 void fragment() {
     COLOR = zTexture(UV);
-
-    // Blending the group's sprites onto nothing left their colors multiplied by their alpha. Drawing the group will do that
-    // again, so this takes it back.
-    if (finish && COLOR.a > 0.0)
-        COLOR.rgb = min(COLOR.rgb / COLOR.a, vec3(1.0));
 }

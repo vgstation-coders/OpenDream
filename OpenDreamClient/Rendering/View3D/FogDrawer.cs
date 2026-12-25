@@ -27,11 +27,6 @@ internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, ClientV
     private static readonly Color DarkFillColor = new(0.011f, 0.011f, 0.0115f);
 
     /// <summary>
-    /// <see cref="TileLighting.LeastLight"/>, as linear color
-    /// </summary>
-    private static readonly float LeastLinearLight = Color.FromSrgb(TileLighting.LeastLight).R;
-
-    /// <summary>
     /// How many tiles the fog's pattern repeats over, and how fast it drifts, in repeats a second
     /// </summary>
     private const float MistSize = 7f, MistDrift = 0.006f;
@@ -39,10 +34,10 @@ internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, ClientV
     /// <summary>
     /// How dark the edge of the floor the player sees gets next to fog
     /// </summary>
-    private const float EdgeAlpha = 0.4f;
+    private const float EdgeAlpha = 0.21f;
 
     /// <summary>
-    /// How much the lighting is brightened all over the view, as night vision does, in linear color
+    /// How much the lighting is brightened all over the view, as night vision does
     /// </summary>
     private Color _vision;
 
@@ -69,15 +64,10 @@ internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, ClientV
                 if (!sprite.IsScreen || sprite.BlendMode != BlendMode.Add || !AtomShapes.CoversView(sprite, overlay.View, overlay.IconSize))
                     continue;
 
-                // The alpha isn't applied to the linear color, see blendadd.swsl
                 var strength = sprite.AlphaToApply * sprite.ColorToApply.A;
-                var color = Color.FromSrgb(new Color(
-                    sprite.ColorToApply.R * strength,
-                    sprite.ColorToApply.G * strength,
-                    sprite.ColorToApply.B * strength));
-                r += color.R;
-                g += color.G;
-                b += color.B;
+                r += sprite.ColorToApply.R * strength;
+                g += sprite.ColorToApply.G * strength;
+                b += sprite.ColorToApply.B * strength;
             }
         }
 
@@ -179,16 +169,12 @@ internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, ClientV
     /// The color to draw something in for it to look like this once it's lit
     /// </summary>
     public Color Unlit(Color shown, Color light) {
-        // Planes are lit and blended in linear color
-        var linear = Color.FromSrgb(shown);
-        var linearLight = Color.FromSrgb(light);
+        return new Color(
+            Divide(shown.R, light.R + _vision.R),
+            Divide(shown.G, light.G + _vision.G),
+            Divide(shown.B, light.B + _vision.B));
 
-        return Color.ToSrgb(new Color(
-            Divide(linear.R, linearLight.R + _vision.R),
-            Divide(linear.G, linearLight.G + _vision.G),
-            Divide(linear.B, linearLight.B + _vision.B)));
-
-        static float Divide(float value, float by) => Math.Min(1, value / Math.Clamp(by, LeastLinearLight, 1));
+        static float Divide(float value, float by) => Math.Min(1, value / Math.Clamp(by, TileLighting.LeastLight.R, 1));
     }
 
     /// <summary>

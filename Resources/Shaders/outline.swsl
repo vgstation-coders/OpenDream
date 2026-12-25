@@ -76,5 +76,7 @@ void fragment() {
     maxa = max(a, maxa);
     mina = min(a, mina);
 
-	COLOR = mix(col, color, maxa-col.a);
+	// TEXTURE and the result are sRGB colors times their alpha (rendered_colors.swsl)
+	highp vec4 outline = zToSrgb(color);
+	COLOR = mix(col, vec4(outline.rgb * outline.a, outline.a), maxa-col.a);
 }

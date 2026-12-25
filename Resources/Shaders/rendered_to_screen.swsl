@@ -1,0 +1,8 @@
+light_mode unshaded;
+
+#include "/Shaders/rendered_colors.swsl"
+
+// Shows a render target on the screen, or in the interface, where the engine blends in linear color
+void fragment() {
+    COLOR = zFromSrgb(textureColor(UV));
+}

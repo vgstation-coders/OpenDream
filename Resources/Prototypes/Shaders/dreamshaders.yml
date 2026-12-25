@@ -80,6 +80,12 @@
   kind: source
   path: "/Shaders/blendinsetoverlay.swsl"
 
+# What's drawn, for the screen
+- type: shader
+  id: rendered_to_screen
+  kind: source
+  path: "/Shaders/rendered_to_screen.swsl"
+
 # KEEP_TOGETHER groups
 - type: shader
   id: keep_together

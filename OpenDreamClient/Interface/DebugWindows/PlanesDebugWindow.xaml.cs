@@ -43,6 +43,7 @@ internal sealed partial class PlanesDebugWindow : OSWindow {
 
         container.AddChild(new TextureRect {
             Texture = plane.RenderTarget.Texture,
+            ShaderOverride = DreamViewOverlay.RenderedToScreenInstance,
             Stretch = TextureRect.StretchMode.KeepAspect,
             SetSize = new(256, 256)
         });

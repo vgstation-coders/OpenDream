@@ -14,7 +14,7 @@ internal sealed class HoleDrawer(IView3DOverlay overlay, QuadBatch batch, View3D
     /// </summary>
     private const float ShadeWidth = 0.2f;
 
-    private static readonly Color ShadeColor = Color.Black.WithAlpha(0.45f);
+    private static readonly Color ShadeColor = Color.Black.WithAlpha(0.24f);
 
     /// <summary>The edge of the floor, at the top of the sides</summary>
     private static readonly Color LipColor = TileLighting.Gray(0.42f);

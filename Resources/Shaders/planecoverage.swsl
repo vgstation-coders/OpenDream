@@ -1,11 +1,9 @@
 light_mode unshaded;
 
 // How much of each pixel of a plane is covered by its sprites: the alpha BYOND has there. The plane's own render target
-// doesn't have it, since the alpha that blend_mode add and the others leave there is something else. Red is the alpha, and
-// green is how much of it isn't from BLEND_ADD on a lighting plane.
-uniform bool addsLight;
-
+// doesn't have it, since the alpha that blend_mode add and the others leave there is something else. Red is the
+// alpha.
 void fragment() {
-    COLOR = vec4(1.0, addsLight ? 0.0 : 1.0, 1.0, zTexture(UV).a);
+    COLOR = vec4(1.0, 1.0, 1.0, zTexture(UV).a);
     MODULATE.rgb = vec3(1.0);
 }

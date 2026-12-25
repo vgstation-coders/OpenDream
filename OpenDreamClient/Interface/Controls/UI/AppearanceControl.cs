@@ -34,12 +34,15 @@ public sealed partial class AppearanceControl : Control {
         var world = renderHandle.DrawingHandleWorld;
         var screen = renderHandle.DrawingHandleScreen;
 
-        var texture = _icon.GetTexture(_overlay, world, new RendererMetaData {MainIcon = _icon}, null, null);
+        var icon = new RendererMetaData {MainIcon = _icon};
+        var texture = _icon.GetTexture(_overlay, world, icon, null, null);
         if (texture is null)
             return;
 
         var position = new Vector2(0, PixelPosition.Y); // For, uh, some reason
+        screen.UseShader(icon.DrawnIsRendered ? DreamViewOverlay.RenderedToScreenInstance : null);
         screen.DrawTextureRect(texture, new UIBox2(position, position + PixelSize));
+        screen.UseShader(null);
     }
 
     protected override Vector2 MeasureOverride(Vector2 availableSize) {

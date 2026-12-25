@@ -1,12 +1,13 @@
 light_mode unshaded;
 blend_mode add;
 
+#include "/Shaders/rendered_colors.swsl"
+
 uniform lowp mat4 colorMatrix;
 uniform lowp vec4 offsetVector; // The final row of the 4x5 matrix it kinda is
-uniform bool addsLight; // It's on a plane that's drawn with BLEND_MULTIPLY
 
 void fragment() {
-    highp vec4 oldColor = zToSrgb(zTexture(UV)); // TODO: It'd be easier and more precise if we avoided this color-space conversion.
+    highp vec4 oldColor = textureColor(UV);
     COLOR[0] =  oldColor[0] * colorMatrix[0][0] + 
                 oldColor[1] * colorMatrix[0][1] + 
                 oldColor[2] * colorMatrix[0][2] + 
@@ -28,19 +29,10 @@ void fragment() {
                 oldColor[3] * colorMatrix[3][3];
     COLOR += offsetVector;
 
-    if (!addsLight) {
-        COLOR = zFromSrgb(COLOR);
-    } else {
-        // The dark has to stay as dark as in BYOND, so the alpha is applied to the color as it shows on the screen. Applied to
-        // the linear color, white at an alpha of 5 lights up the dark like one of 38. Where there's light already this adds
-        // less than BYOND does, which is why it's only for light.
-        highp vec4 atomColor = zToSrgb(max(MODULATE, vec4(0.0)));
-        highp float alpha = clamp(COLOR.a * atomColor.a, 0.0, 1.0);
-        highp vec3 added = zFromSrgb(vec4(max(COLOR.rgb, vec3(0.0)) * atomColor.rgb * alpha, 1.0)).rgb;
+    highp vec4 atomColor = zToSrgb(MODULATE);
 
-        // The engine adds rgb * alpha to the color, but alpha * alpha to the alpha
-        highp float root = sqrt(alpha);
-        COLOR = alpha > 0.0 ? vec4(added / root, root) : vec4(0.0);
-        MODULATE = vec4(1.0);
-    }
+    // The engine adds rgb * alpha to the color, but alpha * alpha to the alpha
+    highp float root = sqrt(clamp(COLOR.a * atomColor.a, 0.0, 1.0));
+    COLOR = vec4(COLOR.rgb * atomColor.rgb * root, root);
+    MODULATE = vec4(1.0);
 }

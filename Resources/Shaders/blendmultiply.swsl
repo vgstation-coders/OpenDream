@@ -1,12 +1,14 @@
 light_mode unshaded;
 blend_mode multiply;
 
+#include "/Shaders/rendered_colors.swsl"
+
 uniform lowp mat4 colorMatrix;
 uniform lowp vec4 offsetVector; // The final row of the 4x5 matrix it kinda is
-uniform bool isPlaneMaster;
+uniform bool colorInFull; // An icon that's only on a render target for its color matrix. No alpha takes from its color.
 
 void fragment() {
-    highp vec4 oldColor = zToSrgb(zTexture(UV)); // TODO: It'd be easier and more precise if we avoided this color-space conversion.
+    highp vec4 oldColor = isRendered && !colorInFull ? zTexture(UV) : textureColor(UV);
     COLOR[0] =  oldColor[0] * colorMatrix[0][0] + 
                 oldColor[1] * colorMatrix[0][1] + 
                 oldColor[2] * colorMatrix[0][2] + 
@@ -28,19 +30,14 @@ void fragment() {
                 oldColor[3] * colorMatrix[3][3];
     COLOR += offsetVector;
 
-    if (isPlaneMaster) {
-        COLOR = zFromSrgb(COLOR);
-    } else {
-        // As BYOND does it: what's behind is multiplied by the color, plus what the alpha leaves of it. Only the atom's alpha
-        // makes the color count for less, so half transparent grey leaves everything as it is, and white brightens it.
-        highp vec4 atomColor = zToSrgb(MODULATE);
-        highp vec3 factor = COLOR.rgb * atomColor.rgb * atomColor.a + 1.0 - COLOR.a * atomColor.a;
+    // As BYOND does it: what's behind is multiplied by the color, plus what the alpha leaves of it. Only the atom's alpha
+    // makes an icon's color count for less, so half transparent grey leaves everything as it is, and white brightens it.
+    // With a color matrix the atom's alpha doesn't either, as it's part of the matrix then.
+    highp vec4 atomColor = zToSrgb(MODULATE);
+    highp vec3 factor = max(COLOR.rgb * atomColor.rgb * (colorInFull ? 1.0 : atomColor.a) + 1.0 - COLOR.a * atomColor.a, vec3(0.0));
 
-        // The engine gives what's behind * (rgb + 1 - alpha). The alpha is for what's over 1.
-        highp vec3 multiplier = zFromSrgb(vec4(max(factor, vec3(0.0)), 1.0)).rgb;
-        highp float brighter = clamp(max(multiplier.r, max(multiplier.g, multiplier.b)) - 1.0, 0.0, 1.0);
-
-        COLOR = vec4(multiplier - brighter, 1.0 - brighter);
-        MODULATE = vec4(1.0);
-    }
+    // The engine gives what's behind * (rgb + 1 - alpha). The alpha is for what's over 1.
+    highp float brighter = clamp(max(factor.r, max(factor.g, factor.b)) - 1.0, 0.0, 1.0);
+    COLOR = vec4(factor - brighter, 1.0 - brighter);
+    MODULATE = vec4(1.0);
 }

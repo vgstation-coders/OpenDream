@@ -230,13 +230,13 @@ public sealed class MapTextRenderer {
     /// Draws the maptext that was last <see cref="Prepare"/>d into a render target of its box's size, clearing it first.
     /// <see cref="MapTextTextures"/> makes the outline from the outline mask, and puts the text over it.
     /// </summary>
+    /// <param name="shader">Draws the glyphs</param>
     /// <param name="outlineMask">
     /// Draw only the outlined text, each glyph in its outline color, instead of all the text in its own colors
     /// </param>
-    public void DrawGlyphs(DrawingHandleWorld handle, IRenderTexture target, bool outlineMask) {
+    public void DrawGlyphs(DrawingHandleWorld handle, IRenderTexture target, ShaderInstance shader, bool outlineMask) {
         handle.RenderInRenderTarget(target, () => {
-            // Plain glyphs, whatever shader the icon drawn before left on the handle
-            handle.UseShader(null);
+            handle.UseShader(shader);
             handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(target.Size, Vector2.Zero));
 
             foreach (var glyph in _glyphs) {

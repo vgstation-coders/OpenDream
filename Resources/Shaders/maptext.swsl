@@ -1,7 +1,7 @@
 // Finishes a maptext texture (see MapTextTextures): a solid outline under the text, and the text's coverage made firmer.
 // TEXTURE is the text, drawn in its colors onto a transparent render target. outlineMask is the outlined part of the text,
-// drawn the same way in its outline colors. Both are premultiplied, since they were drawn onto transparency.
-// The result has straight alpha, like any other icon texture.
+// drawn the same way in its outline colors. They're sRGB colors times their alpha, like on any other render target
+// (rendered_colors.swsl), and so is the result.
 
 blend_mode none;
 light_mode unshaded;
@@ -40,9 +40,5 @@ void fragment() {
 
     // The text over its outline
     highp float alpha = textAlpha + outlineAlpha * (1.0 - textAlpha);
-    highp vec3 color = vec3(0.0);
-    if (alpha > 0.0)
-        color = (textColor * textAlpha + outlineColor * outlineAlpha * (1.0 - textAlpha)) / alpha;
-
-    COLOR = vec4(color, alpha);
+    COLOR = vec4(textColor * textAlpha + outlineColor * outlineAlpha * (1.0 - textAlpha), alpha);
 }

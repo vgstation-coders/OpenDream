@@ -85,14 +85,14 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 if (Master == null || !Enabled)
                     return;
 
-                Master.TextureOverride = mainRenderTarget.Texture;
+                Master.SetRenderedTexture(mainRenderTarget.Texture);
                 var texture = Master.GetTexture(overlay, handle);
                 Master.TextureOverride = null;
                 Master.PlaneCoverage = null; // It has the matrix now
                 if (texture == null)
                     return;
 
-                handle.UseShader(overlay.GetBlendAndColorShader(Master, useOverlayMode: true));
+                handle.UseShader(overlay.GetBlendAndColorShader(Master, Master.DrawnIsRendered, useOverlayMode: true));
                 handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(_temporaryRenderTarget.Size, Master.MainIcon?.TextureRenderOffset ?? Vector2.Zero));
                 handle.DrawTextureRect(texture, new Box2(Vector2.Zero, texture.Size), Master.ColorToApply);
             }, new Color());
@@ -111,7 +111,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             } else {
                 handle.RenderInRenderTarget(mainRenderTarget, () =>
                     DrawSprites(overlay, handle, worldAABB, mainRenderTarget.Size, skipShadowMasked, sprites), new Color());
-                DreamViewOverlay.DrawPlaneTexture(handle, mainRenderTarget.Texture, scene.Size);
+                overlay.DrawPlaneTexture(handle, mainRenderTarget.Texture, scene.Size);
             }
         }
     }
@@ -151,7 +151,6 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     private void DrawSprites(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB, Vector2i targetSize, bool skipShadowMasked, Range sprites) {
         // The render target may have more pixels than the view (see DreamViewOverlay.ViewScale)
         var size = overlay.BeginPlaneDraw(handle, targetSize, this);
-        overlay.DrawingLight = Master is { BlendMode: BlendMode.Multiply };
 
         var (start, count) = sprites.GetOffsetAndLength(Sprites.Count);
         for (var i = start; i < start + count; i++) {
@@ -165,14 +164,12 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
             var positionOffset = -worldAABB.BottomLeft;
 
             if (sprite.HasRenderSource && overlay.RenderSourceLookup.TryGetValue(sprite.RenderSource!, out var renderSourceTexture)) {
-                sprite.TextureOverride = renderSourceTexture.Texture;
-                sprite.OverrideLayers = overlay.RenderSourceLayers.GetValueOrDefault(sprite.RenderSource!);
+                sprite.SetRenderedTexture(renderSourceTexture.Texture, overlay.RenderSourceLayers.GetValueOrDefault(sprite.RenderSource!));
             }
 
             overlay.DrawIcon(handle, size, sprite, positionOffset, project3D: true);
         }
 
-        overlay.DrawingLight = false;
         overlay.EndPlaneDraw(handle, size);
     }
 
