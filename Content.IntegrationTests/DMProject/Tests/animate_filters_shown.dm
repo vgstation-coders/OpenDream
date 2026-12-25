@@ -28,6 +28,31 @@
 		if("turf")
 			slide_filter(loc)
 
+/obj/ended_animation
+	name = "ended animation"
+	icon = 'icons.dmi'
+	icon_state = "mob"
+
+/obj/ended_animation/proc/start(kind)
+	switch(kind)
+		if("loop")
+			animate(src, pixel_x = 100, time = 6000, loop = -1, delay = -3000)
+		if("steps")
+			animate(src, pixel_x = 50, time = 0)
+			animate(pixel_x = 60, time = 6000)
+			animate(pixel_x = 100, time = 6000)
+		if("delay")
+			animate(src, pixel_x = 100, time = 6000, delay = 6000)
+		if("filter")
+			filters = list(filter(type="layer"))
+			animate(filters[1], x = 100, time = 6000, loop = -1, delay = -3000)
+
+/obj/ended_animation/proc/stop(kind)
+	if(kind == "filter")
+		animate(filters[1])
+	else
+		animate(src)
+
 /obj/animated_filter/proc/end()
 	if(part)
 		del(part)

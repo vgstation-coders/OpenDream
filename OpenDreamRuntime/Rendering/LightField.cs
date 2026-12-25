@@ -90,7 +90,7 @@ public sealed class LightField {
     /// <summary>
     /// Whether each tile stops light. Only found once light is first asked for.
     /// </summary>
-    private readonly LightGrid _walls = new();
+    private readonly LightGrid _walls = new() { IsWholeMap = true };
 
     /// <summary>
     /// Whether each tile is outdoors, found along with the walls
@@ -157,20 +157,21 @@ public sealed class LightField {
     /// Makes a light, or changes or moves one
     /// </summary>
     /// <param name="id">The light's number</param>
-    /// <param name="position">Where the light is, in tiles from the bottom-left corner of tile (0, 0)</param>
+    /// <param name="position">Where the light shines from, in tiles from the bottom-left corner of tile (0, 0)</param>
+    /// <param name="middle">The middle of the light, see <see cref="LightGrid.Shine"/></param>
     /// <param name="range">How far it reaches, in tiles</param>
     /// <param name="color">Its color times its power</param>
-    public void SetLight(int id, Vector2 position, float range, Vector3 color) {
+    public void SetLight(int id, Vector2 position, Vector2 middle, float range, Vector3 color) {
         range = Math.Min(range, LightGrid.MaxRange);
         if (LightGrid.Reach(range) <= 0) { // A light this small lights nothing, as clients draw it
             RemoveLight(id);
             return;
         }
 
-        var chunk = ChunkIndex(ChunkOf(LightGrid.TileOf(position)));
+        var chunk = ChunkIndex(ChunkOf(LightGrid.TileOf(middle)));
 
         if (_lights.TryGetValue(id, out var light)) {
-            if (light.Position == position && light.Range.Equals(range) && light.Color == color)
+            if (light.Position == position && light.Middle == middle && light.Range.Equals(range) && light.Color == color)
                 return;
 
             _lightVersions[light.InChunk]++;
@@ -186,6 +187,7 @@ public sealed class LightField {
             (_lightsIn[chunk] ??= new()).Add(id);
 
         light.Position = position;
+        light.Middle = middle;
         light.Range = range;
         light.Color = color;
         light.InChunk = chunk;
@@ -248,8 +250,7 @@ public sealed class LightField {
     }
 
     /// <summary>
-    /// The light that shows on a tile, as <see cref="LightGrid.Shown"/> gives it. An opaque tile shows the light on the
-    /// brightest floor beside it, as the side of a wall facing a lit room does.
+    /// The light on a tile, as <see cref="LightGrid.LightOn"/> gives it
     /// </summary>
     /// <param name="tile">From (0, 0) at the bottom-left one</param>
     public Vector3 LightAt(Vector2i tile) {
@@ -257,24 +258,6 @@ public sealed class LightField {
             return Vector3.Zero;
 
         FindWalls();
-        if (!_walls.IsOpaque(tile))
-            return FloorLightAt(tile);
-
-        var brightest = Vector3.Zero;
-        foreach (var side in Sides) {
-            var beside = tile + side;
-            if (beside.X < 0 || beside.Y < 0 || beside.X >= Size.X || beside.Y >= Size.Y || _walls.IsOpaque(beside))
-                continue;
-
-            var light = FloorLightAt(beside);
-            if (light.X + light.Y + light.Z > brightest.X + brightest.Y + brightest.Z)
-                brightest = light;
-        }
-
-        return brightest;
-    }
-
-    private Vector3 FloorLightAt(Vector2i tile) {
         var chunk = ChunkOf(tile);
         var index = ChunkIndex(chunk);
         var light = _chunkLight[index] ??= new();
@@ -290,6 +273,24 @@ public sealed class LightField {
         }
 
         return light.Light[(tile.Y - chunk.Y * ChunkSize) * ChunkSize + tile.X - chunk.X * ChunkSize];
+    }
+
+    /// <summary>
+    /// Whether there's enough light on a tile to see it by. For an opaque tile that's the light on the floor beside it, as the
+    /// side of a wall facing a lit room is seen.
+    /// </summary>
+    /// <param name="tile">From (0, 0) at the bottom-left one</param>
+    public bool IsLightOn(Vector2i tile) {
+        FindWalls();
+        if (!_walls.IsOpaque(tile))
+            return LightGrid.IsSeenBy(LightAt(tile));
+
+        foreach (var side in Sides) {
+            if (!_walls.IsOpaque(tile + side) && LightGrid.IsSeenBy(LightAt(tile + side)))
+                return true;
+        }
+
+        return false;
     }
 
     private void FindWalls() {
@@ -314,19 +315,18 @@ public sealed class LightField {
     private void FindChunkLight(Vector2i chunk, Chunk light) {
         var origin = chunk * ChunkSize - new Vector2i(LightGrid.BounceMargin, LightGrid.BounceMargin);
 
-        _area.Begin(AreaSize, AreaSize);
+        _area.Begin(AreaSize, AreaSize, missing: true);
         for (var y = 0; y < AreaSize; y++) {
             for (var x = 0; x < AreaSize; x++) {
                 var tile = origin + new Vector2i(x, y);
                 var inside = _walls.Contains(tile);
-                var opaque = inside && _walls.IsOpaque(tile);
+                var opaque = _walls.IsOpaque(tile);
 
-                if (opaque)
-                    _area.SetOpaque(new(x, y));
+                if (inside)
+                    _area.SetOpaque(new(x, y), opaque);
 
-                // Clients have no tiles outside the map, so nothing there to reflect light
                 _tints[y * AreaSize + x] = inside ? _tiles.TintOf(tile) : Vector3.Zero;
-                _sky[y * AreaSize + x] = inside && !opaque && _outdoors[tile.Y * Size.X + tile.X]
+                _sky[y * AreaSize + x] = !opaque && _outdoors[tile.Y * Size.X + tile.X]
                     ? Vector3.Max(_tiles.SkyOver(tile), Vector3.Zero)
                     : Vector3.Zero;
             }
@@ -359,9 +359,7 @@ public sealed class LightField {
             for (var x = 0; x < ChunkSize; x++) {
                 var tile = new Vector2i(x + LightGrid.BounceMargin, y + LightGrid.BounceMargin);
 
-                light.Light[y * ChunkSize + x] = _area.IsOpaque(tile)
-                    ? Vector3.Zero
-                    : LightGrid.Shown(_area.LightOn(_direct, _shadows, _sky, tile));
+                light.Light[y * ChunkSize + x] = _area.LightOn(_direct, _shadows, _corners, _sky, tile);
             }
         }
     }
@@ -373,7 +371,7 @@ public sealed class LightField {
     /// <param name="origin">The bottom-left tile of the area</param>
     private void AddDirectLight(FieldLight light, Vector2i origin) {
         var reach = LightGrid.TileReach(light.Range);
-        var corner = LightGrid.TileOf(light.Position) - new Vector2i(reach, reach) - origin;
+        var corner = LightGrid.TileOf(light.Middle) - new Vector2i(reach, reach) - origin;
         var width = reach * 2 + 1;
         if (corner.X >= AreaSize || corner.Y >= AreaSize || corner.X + width <= 0 || corner.Y + width <= 0)
             return;
@@ -396,15 +394,16 @@ public sealed class LightField {
     /// Works out where a light shines, unless neither it nor the walls around it have changed since it last was
     /// </summary>
     private void Shine(FieldLight light) {
-        var tile = LightGrid.TileOf(light.Position);
+        var tile = LightGrid.TileOf(light.Middle);
         var reach = LightGrid.TileReach(light.Range);
 
         // As far as CastShadows() looks for walls
-        var wallsStamp = SumAround(_wallVersions, ChunkOf(tile - new Vector2i(reach + 2, reach + 2)),
-            ChunkOf(tile + new Vector2i(reach + 2, reach + 2)));
+        var wallsReach = (int)MathF.Ceiling(LightGrid.ShadowReach(light.Position, light.Middle, light.Range)) + 1;
+        var wallsStamp = SumAround(_wallVersions, ChunkOf(tile - new Vector2i(wallsReach, wallsReach)),
+            ChunkOf(tile + new Vector2i(wallsReach, wallsReach)));
 
-        if (light.Depths != null && light.ShonePosition == light.Position && light.ShoneRange.Equals(light.Range) &&
-            light.ShoneWalls == wallsStamp)
+        if (light.Depths != null && light.ShonePosition == light.Position && light.ShoneMiddle == light.Middle &&
+            light.ShoneRange.Equals(light.Range) && light.ShoneWalls == wallsStamp)
             return;
 
         var width = reach * 2 + 1;
@@ -414,8 +413,9 @@ public sealed class LightField {
             light.Corners = new float[(width + 1) * (width + 1)];
         }
 
-        _walls.Shine(light.Position, light.Range, light.Depths, light.Tiles, light.Corners);
+        _walls.Shine(light.Position, light.Middle, light.Range, light.Depths, light.Tiles, light.Corners);
         light.ShonePosition = light.Position;
+        light.ShoneMiddle = light.Middle;
         light.ShoneRange = light.Range;
         light.ShoneWalls = wallsStamp;
     }
@@ -468,6 +468,7 @@ public sealed class LightField {
 
     private sealed class FieldLight {
         public Vector2 Position;
+        public Vector2 Middle;
         public float Range;
         public Vector3 Color;
         public int InChunk; // Which chunk it's in
@@ -477,6 +478,7 @@ public sealed class LightField {
         public float[] Tiles = [];
         public float[] Corners = [];
         public Vector2 ShonePosition;
+        public Vector2 ShoneMiddle;
         public float ShoneRange;
         public long ShoneWalls;
     }

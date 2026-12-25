@@ -71,14 +71,18 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// </summary>
     /// <param name="skipShadowMasked">Leave out the map sprites line-of-sight shadows can hide (opendream.pixel_shadows)</param>
     public void Draw(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB, bool skipShadowMasked = false) {
-        DrawSprites(overlay, handle, worldAABB, mainRenderTarget, skipShadowMasked);
+        var hasColorMatrix = Master != null && Enabled && !Master.ColorMatrixToApply.Equals(ColorMatrix.Identity);
 
-        if (Master != null && Enabled && !Master.ColorMatrixToApply.Equals(ColorMatrix.Identity)) {
+        // BLEND_ADD multiplies the colors below it by their alpha. With a color matrix, only the colors matter here: how
+        // much is covered comes from the second drawing. So they start on black, to stay as they are.
+        DrawSprites(overlay, handle, worldAABB, mainRenderTarget, skipShadowMasked, hasColorMatrix ? Color.Black : new Color());
+
+        if (hasColorMatrix) {
             var coverage = overlay.BeginPlaneCoverage(mainRenderTarget.Size);
 
-            DrawSprites(overlay, handle, worldAABB, coverage, skipShadowMasked);
+            DrawSprites(overlay, handle, worldAABB, coverage, skipShadowMasked, new Color());
             overlay.EndPlaneCoverage();
-            Master.PlaneCoverage = coverage.Texture;
+            Master!.PlaneCoverage = coverage.Texture;
         }
 
         if (_temporaryRenderTarget != null) {
@@ -140,11 +144,11 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// <summary>
     /// Clears a render target, then draws all the plane's icons onto it
     /// </summary>
-    private void DrawSprites(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB, IRenderTexture target, bool skipShadowMasked) {
+    private void DrawSprites(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB, IRenderTexture target, bool skipShadowMasked, Color background) {
         handle.RenderInRenderTarget(target, () => {
             if (Enabled) // Inside the RenderInRenderTarget() to ensure it gets cleared
                 DrawSprites(overlay, handle, worldAABB, target.Size, skipShadowMasked, Range.All);
-        }, new Color());
+        }, background);
     }
 
     /// <summary>

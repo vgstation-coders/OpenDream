@@ -96,4 +96,18 @@ public sealed partial class GameTests {
                 step.Passes.Dispose();
         });
     }
+
+    /// <summary>
+    /// A displace of size 0 does nothing in BYOND, also with FILTER_OVERLAY. vgstation13's plane masters have one.
+    /// </summary>
+    [Test]
+    public async Task DisplaceOfNothingChangesNothing([Values(0, 1)] int flags) {
+        await _client.WaitAssertion(() => {
+            var filter = new DreamFilterDisplace { Size = 0, Flags = flags, RenderSource = "map" };
+            using var passes = new FilterPasses(new FilterGroup([filter]), _client.ResolveDependency<IPrototypeManager>());
+            passes.UpdateIcon(_client.ResolveDependency<IDreamResourceManager>(), new());
+
+            Assert.That(passes.Passes, Is.Empty);
+        });
+    }
 }

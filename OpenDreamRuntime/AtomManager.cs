@@ -235,12 +235,10 @@ public sealed partial class AtomManager {
                 break;
             case "color":
                 if(value.TryGetValueAsDreamList(out var list)) {
-                    if(DreamProcNativeHelpers.TryParseColorMatrix(list, out var matrix)) {
+                    if(DreamProcNativeHelpers.TryParseColorMatrix(list, out var matrix))
                         appearance.SetColor(in matrix);
-                        break;
-                    }
 
-                    throw new ArgumentException($"Cannot set appearance's color to {value}");
+                    break;
                 }
 
                 value.TryGetValueAsString(out var colorString);
@@ -420,7 +418,7 @@ public sealed partial class AtomManager {
                     return new DreamValue(matrixList);
                 }
 
-                if (appearance.Color == Color.White) {
+                if (appearance.Color.WithAlpha(1f) == Color.White) {
                     return DreamValue.Null;
                 }
 
@@ -484,7 +482,7 @@ public sealed partial class AtomManager {
                 return new(appearance.MouseOverPointer);
             case "appearance":
                 MutableAppearance appearanceCopy = appearance.ToMutable(); // Return a copy
-                return new(appearanceCopy);
+                return new(WithoutVisContents(appearanceCopy));
 
             // These should be handled by an atom if referenced through one
             case "overlays":
@@ -631,14 +629,18 @@ public sealed partial class AtomManager {
         }
     }
 
+    /// <summary>
+    /// Creates the appearance that an overlay, an image or an appearance var gets from this value.
+    /// It has no vis_contents: in BYOND those stay with the atom or image they were given to.
+    /// </summary>
     public bool TryCreateAppearanceFrom(DreamValue value, [NotNullWhen(true)] out MutableAppearance? appearance) {
         if (value.TryGetValueAsAppearance(out var copyFromAppearance)) {
-            appearance = MutableAppearance.GetCopy(copyFromAppearance);
+            appearance = WithoutVisContents(MutableAppearance.GetCopy(copyFromAppearance));
             return true;
         }
 
         if (value.TryGetValueAsDreamObject<DreamObjectImage>(out var copyFromImage)) {
-            appearance = MustGetAppearance(copyFromImage).ToMutable();
+            appearance = WithoutVisContents(MustGetAppearance(copyFromImage).ToMutable());
             return true;
         }
 
@@ -648,7 +650,7 @@ public sealed partial class AtomManager {
         }
 
         if (value.TryGetValueAsDreamObject<DreamObjectAtom>(out var copyFromAtom)) {
-            appearance = MustGetAppearance(copyFromAtom).ToMutable();
+            appearance = WithoutVisContents(MustGetAppearance(copyFromAtom).ToMutable());
             return true;
         }
 
@@ -671,6 +673,14 @@ public sealed partial class AtomManager {
         return false;
     }
 
+    /// <summary>Clears the vis_contents of a copy of an appearance, as they aren't a part of it in BYOND</summary>
+    public static MutableAppearance WithoutVisContents(MutableAppearance appearance) {
+        appearance.VisContents.Clear();
+        appearance.VisTurfs.Clear();
+
+        return appearance;
+    }
+
     /// <summary>
     /// Creates the appearance that an atom or image has after its appearance var is set to this value.
     /// Some of what it had stays, as in BYOND.
@@ -681,9 +691,7 @@ public sealed partial class AtomManager {
 
         var oldAppearance = MustGetAppearance(target);
 
-        appearance.VisContents.Clear();
         appearance.VisContents.AddRange(oldAppearance.VisContents);
-        appearance.VisTurfs.Clear();
         appearance.VisTurfs.AddRange(oldAppearance.VisTurfs);
 
         // Only a /mutable_appearance changes these. An atom, an image or the appearance of either doesn't.
@@ -737,7 +745,12 @@ public sealed partial class AtomManager {
         SetAppearanceVar(appearance, "desc", descVar);
         SetAppearanceVar(appearance, "icon", iconVar);
         SetAppearanceVar(appearance, "icon_state", stateVar);
-        SetAppearanceVar(appearance, "color", colorVar);
+        if (!colorVar.TryGetValueAsDreamList(out var colorList) || DreamProcNativeHelpers.TryParseColorMatrix(colorList, out _)) {
+            SetAppearanceVar(appearance, "color", colorVar);
+        } else { // An exception here would stop the server from starting
+            Logger.GetSawmill("opendream").Warning($"The color of {def.Type} isn't one that can be read, so it has none instead: {colorVar}");
+        }
+
         SetAppearanceVar(appearance, "alpha", alphaVar);
         SetAppearanceVar(appearance, "glide_size", glideSizeVar);
         SetAppearanceVar(appearance, "dir", dirVar);
@@ -777,35 +790,6 @@ public sealed partial class AtomManager {
         }
 
         _definitionAppearanceCache.Add(def, appearance);
-        nameVar.Dispose();
-        descVar.Dispose();
-        iconVar.Dispose();
-        stateVar.Dispose();
-        colorVar.Dispose();
-        alphaVar.Dispose();
-        glideSizeVar.Dispose();
-        dirVar.Dispose();
-        invisibilityVar.Dispose();
-        opacityVar.Dispose();
-        luminosityVar.Dispose();
-        mouseVar.Dispose();
-        xVar.Dispose();
-        yVar.Dispose();
-        layerVar.Dispose();
-        planeVar.Dispose();
-        renderSourceVar.Dispose();
-        renderTargetVar.Dispose();
-        blendModeVar.Dispose();
-        appearanceFlagsVar.Dispose();
-        maptextVar.Dispose();
-        maptextWidthVar.Dispose();
-        maptextHeightVar.Dispose();
-        maptextXVar.Dispose();
-        maptextYVar.Dispose();
-        mouseOverPointer.Dispose();
-        mouseDragPointer.Dispose();
-        mouseDropPointer.Dispose();
-        mouseDropZone.Dispose();
         return appearance;
     }
 

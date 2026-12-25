@@ -147,15 +147,8 @@ internal sealed partial class StatIcon : Control {
     /// <param name="count">How many icons to remove, from the oldest</param>
     private void RemoveIcons(int count) {
         for (; count > 0; count--) {
-            Dispose(_icons[0]);
+            _icons[0].Dispose();
             _icons.RemoveAt(0);
         }
-    }
-
-    private static void Dispose(DreamIcon icon) {
-        foreach (var part in icon.Underlays.Concat(icon.Overlays))
-            Dispose(part);
-
-        icon.Dispose();
     }
 }

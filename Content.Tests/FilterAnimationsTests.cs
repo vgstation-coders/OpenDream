@@ -91,6 +91,29 @@ public sealed class FilterAnimationsTests {
         AssertShown(80, 200, byAtom ? 1 : 0); // And is only then where DM left it
     }
 
+    /// <summary>
+    /// The space around the icon only grows in steps if this says so, and moves its edges a little
+    /// </summary>
+    [Test]
+    public void AnimatesFilters() {
+        Animate(0, 100, 0, a => a.PixelOffset = new(200, 0));
+        Assert.That(_animations.AnimatesFilters, Is.False);
+
+        AnimateShadow(10, 100, 200);
+        Assert.That(_animations.AnimatesFilters);
+
+        SetUp();
+        AnimateShadow(0, 100, 200);
+        Animate(0, 100, 0, a => a.PixelOffset = new(200, 0));
+        AssertShown(25, 50); // The atom's animation takes the filter along
+        Assert.That(_animations.AnimatesFilters);
+
+        SetUp();
+        AnimateShadow(0, 20, 200);
+        AnimateShadow(0, 20, 0, chained: true); // It ends where it began
+        Assert.That(_animations.AnimatesFilters);
+    }
+
     [Test]
     public void OthersMoveAsTheyLoop() {
         AnimateShadow(0, 40, 200, loop: -1);

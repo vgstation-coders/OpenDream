@@ -17,6 +17,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web;
+using DMCompiler;
 using DMCompiler.Bytecode;
 using DMCompiler.DM;
 using JetBrains.Annotations;
@@ -790,10 +791,11 @@ internal static class DreamProcNativeRoot {
         var iconArg = bundle.GetArgument(0, "Icon");
         var objectArg = bundle.GetArgument(1, "Object");
 
-        if (!objectArg.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
+        if (!objectArg.TryGetValueAsDreamObject(out var target) ||
+            target is not (DreamObjectAtom or DreamObjectImage { IsMutableAppearance: false }))
             return DreamValue.Null;
 
-        var appearance = bundle.AtomManager.MustGetAppearance(atom);
+        var appearance = bundle.AtomManager.MustGetAppearance(target);
         int iconId;
         if (iconArg.TryGetValueAsString(out var iconState)) {
             if (appearance.Icon == null)
@@ -811,7 +813,7 @@ internal static class DreamProcNativeRoot {
         if (!entitySystemManager.TryGetEntitySystem(out ServerAppearanceSystem? appearanceSystem))
             return DreamValue.Null;
 
-        appearanceSystem.Flick(atom, iconId, iconState);
+        appearanceSystem.Flick(target, iconId, iconState);
         return DreamValue.Null;
     }
 
@@ -1317,7 +1319,7 @@ internal static class DreamProcNativeRoot {
             // For parity with Byond where it gets around the JSON standard not supporting
             // the floating point specials INFINITY and NAN by writing it as an object
             if (float.IsFinite(floatValue))
-                writer.WriteNumberValue(floatValue);
+                writer.WriteNumberValue(floatValue + 0f); // Turns -0 into 0
             else {
                 writer.WriteStartObject();
                 writer.WriteString("__number__", floatValue.ToString(CultureInfo.InvariantCulture));
@@ -1367,7 +1369,7 @@ internal static class DreamProcNativeRoot {
                     writer.WriteStartArray();
 
                     foreach (var f in DreamObjectMatrix.EnumerateMatrix(matrix)) {
-                        writer.WriteNumberValue(f);
+                        writer.WriteNumberValue(f + 0f); // Turns -0 into 0
                     }
 
                     writer.WriteEndArray();
@@ -1862,6 +1864,9 @@ internal static class DreamProcNativeRoot {
             return new DreamValue("0");
         }
 
+        if (bundle.Arguments.Length < 3 && float.IsInfinity(floatNum))
+            return new DreamValue(floatNum > 0 ? "inf" : "-inf");
+
         if(bundle.Arguments.Length == 1) {
             return new DreamValue(floatNum.ToString("g6", CultureInfo.InvariantCulture));
         }
@@ -1990,7 +1995,8 @@ internal static class DreamProcNativeRoot {
 
     /// <summary>
     /// Not a BYOND proc: how bright the lights made with opendream_light() and the skies made with opendream_sky() make a
-    /// turf, from 0 to 1, the same as clients draw it. For a movable, the turf it's on. Null for anything not on a turf.
+    /// turf, on average. 1 is as bright as clients can draw it, but lights add up to more than that, as in vgstation13's
+    /// lighting in BYOND. For a movable, the turf it's on. Null for anything not on a turf.
     /// </summary>
     [DreamProc("opendream_lumcount")]
     [DreamProcParameter("Loc", Type = DreamValueTypeFlag.DreamObject)]
@@ -2008,7 +2014,7 @@ internal static class DreamProcNativeRoot {
             return DreamValue.Null;
 
         var light = lightsSystem.LightAt(turf.X, turf.Y, turf.Z);
-        return new DreamValue((light.X + light.Y + light.Z) / 3);
+        return new DreamValue(Math.Max(0, (light.X + light.Y + light.Z) / 3)); // Less than 0 by lights with negative power
     }
 
     /// <summary>
@@ -2343,8 +2349,10 @@ internal static class DreamProcNativeRoot {
             return new DreamValue((float)Math.Floor(a));
         } else {
             bundle.GetArgument(1, "B").TryGetValueAsFloat(out var b);
+            if (!SharedOperations.TryRound(a, b, out var rounded))
+                throw new DMException("Division by zero");
 
-            return new DreamValue((float)Math.Round(a / b) * b);
+            return new DreamValue(rounded);
         }
     }
 

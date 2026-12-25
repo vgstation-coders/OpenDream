@@ -93,6 +93,78 @@ public partial class DMParser {
     }
 
     /// <summary>
+    /// Finds out whether an [expression] is at the start of a sentence, which is where BYOND writes "The" and not "the" before an object's name.
+    /// It is at the start of the text, and after a ".", "!" or "?". Spaces, line breaks, quotes and HTML tags don't change it, anything else ends it.
+    /// </summary>
+    private struct SentenceStartFinder() {
+        private bool _atStart = true;
+        private bool _atStartBeforeTag = true;
+        private int _position;
+
+        /// <param name="text">All of the text before the expression, with its format codes</param>
+        public bool IsAtStart(StringBuilder text) {
+            foreach (var c in text.ToString(_position, text.Length - _position)) {
+                switch (c) {
+                    case '.' or '!' or '?':
+                        _atStart = true;
+                        break;
+                    case ' ' or '\t' or '\n' or '"' or '\'':
+                        break;
+                    case '<':
+                        _atStartBeforeTag = _atStart;
+                        _atStart = false;
+                        break;
+                    case '>':
+                        _atStart = _atStartBeforeTag;
+                        break;
+                    default: // Also the format codes, of the expressions before this one for example
+                        _atStart = false;
+                        break;
+                }
+            }
+
+            _position = text.Length;
+            return _atStart;
+        }
+    }
+
+    /// <summary>
+    /// Finds out which space belongs to a color, bold or italic macro and is left out, as BYOND does.
+    /// One that starts a style takes the space after it. The same one again ends the style, and another color replaces it:
+    /// those take the space in front of them instead.
+    /// </summary>
+    private struct StyleMacroSpaces() {
+        private string? _color;
+        private bool _bold, _italic;
+        private int _position; // Where the last of these macros was. A space in front of that isn't in front of the next one.
+
+        /// <param name="macro">The macro, without its backslash</param>
+        /// <param name="text">The text before it, which may lose its last space</param>
+        /// <returns>Whether the space after it is left out</returns>
+        public bool Add(string macro, StringBuilder text) {
+            bool starts;
+            switch (macro) {
+                case "b" or "bold":
+                    starts = _bold = !_bold;
+                    break;
+                case "i" or "italic":
+                    starts = _italic = !_italic;
+                    break;
+                default:
+                    starts = _color == null;
+                    _color = _color == macro ? null : macro;
+                    break;
+            }
+
+            if (!starts && text.Length > _position && text[^1] == ' ')
+                text.Length--;
+
+            _position = text.Length;
+            return starts;
+        }
+    }
+
+    /// <summary>
     /// Handles parsing of Tokens of type <see cref="TokenType.DM_ConstantString"/> or a series of tokens starting with <see cref="TokenType.DM_StringBegin"/>.<br/>
     /// (Shunted into a helper because this is a quite long and arduous block of code)
     /// </summary>
@@ -104,6 +176,8 @@ public partial class DMParser {
         FormatSuffix currentInterpolationType = StringFormatEncoder.InterpolationDefault;
         string? usedPrefixMacro = null; // A string holding the name of the last prefix macro (\the, \a etc.) used, for error presentation poipoises
         bool hasSeenNonRefInterpolation = false;
+        SentenceStartFinder sentenceStart = new();
+        StyleMacroSpaces styleSpaces = new();
         var tokenLoc = Current().Location;
 
         while (true) {
@@ -295,6 +369,8 @@ public partial class DMParser {
                                         stringBuilder.Append(escapeSequence.Skip(1).ToArray());
                                     } else if (!DMLexer.ValidEscapeSequences.Contains(escapeSequence)) { // This only exists to allow unimplements to fallthrough w/o a direct error
                                         Emit(WarningCode.BadToken, $"Invalid escape sequence \"\\{escapeSequence}\"");
+                                    } else {
+                                        consumeSpaceCharacter = styleSpaces.Add(escapeSequence, stringBuilder); // Colors, bold and italic
                                     }
 
                                     break;
@@ -313,14 +389,23 @@ public partial class DMParser {
                         else {
                             escapeSequence += c;
                             switch (escapeSequence) {
+                                // These three are written for HTML, so that they're seen as they are and don't start a tag
+                                case "<":
+                                    stringBuilder.Append("&lt;");
+                                    break;
+                                case ">":
+                                    stringBuilder.Append("&gt;");
+                                    break;
+                                case "&":
+                                    stringBuilder.Append("&amp;");
+                                    break;
+                                case " ": // Nothing at all
+                                    break;
                                 case "[":
                                 case "]":
-                                case "<":
-                                case ">":
                                 case "\"":
                                 case "'":
                                 case "\\":
-                                case " ":
                                 case ".":
                                     stringBuilder.Append(escapeSequence);
                                     break;
@@ -373,6 +458,9 @@ public partial class DMParser {
 
                         interpolationValues.Add(interpolatedExpression);
                     }
+
+                    if (currentInterpolationType == StringFormatEncoder.InterpolationDefault && sentenceStart.IsAtStart(stringBuilder))
+                        currentInterpolationType = FormatSuffix.StringifyWithUpperArticle;
 
                     hasSeenNonRefInterpolation |= currentInterpolationType != FormatSuffix.ReferenceOfValue;
                     stringBuilder.Append(StringFormatEncoder.Encode(currentInterpolationType));
