@@ -93,6 +93,50 @@ public partial class DMParser {
     }
 
     /// <summary>
+    /// Finds out whether an [expression] is at the start of a sentence, which is where BYOND writes "The" and not "the" before an object's name.
+    /// It is at the start of the text, and after a ".", "!" or "?". Spaces, line breaks, quotes and HTML tags don't change it, anything else ends it.
+    /// </summary>
+    private struct SentenceStartFinder() {
+        private bool _atStart = true;
+        private bool _atStartBeforeTag = true;
+        private int _position;
+
+        /// <param name="text">All of the text before the expression, with its format codes</param>
+        public bool IsAtStart(StringBuilder text) {
+            foreach (var c in text.ToString(_position, text.Length - _position)) {
+                switch (c) {
+                    case '.' or '!' or '?':
+                        _atStart = true;
+                        break;
+                    case ' ' or '\t' or '\n' or '"' or '\'':
+                        break;
+                    case '<':
+                        _atStartBeforeTag = _atStart;
+                        _atStart = false;
+                        break;
+                    case '>':
+                        _atStart = _atStartBeforeTag;
+                        break;
+                    default: // Also the format codes, of the expressions before this one for example
+                        _atStart = false;
+                        break;
+                }
+            }
+
+            _position = text.Length;
+            return _atStart;
+        }
+
+        /// <summary>Adds an escaped "\<" or "\>", which isn't part of a tag but a character like any other</summary>
+        public void AppendEscapedBracket(StringBuilder text, string bracket) {
+            IsAtStart(text); // Read what's before it
+            text.Append(bracket);
+            _position = text.Length;
+            _atStart = false;
+        }
+    }
+
+    /// <summary>
     /// Handles parsing of Tokens of type <see cref="TokenType.DM_ConstantString"/> or a series of tokens starting with <see cref="TokenType.DM_StringBegin"/>.<br/>
     /// (Shunted into a helper because this is a quite long and arduous block of code)
     /// </summary>
@@ -104,6 +148,7 @@ public partial class DMParser {
         FormatSuffix currentInterpolationType = StringFormatEncoder.InterpolationDefault;
         string? usedPrefixMacro = null; // A string holding the name of the last prefix macro (\the, \a etc.) used, for error presentation poipoises
         bool hasSeenNonRefInterpolation = false;
+        SentenceStartFinder sentenceStart = new();
         var tokenLoc = Current().Location;
 
         while (true) {
@@ -313,10 +358,12 @@ public partial class DMParser {
                         else {
                             escapeSequence += c;
                             switch (escapeSequence) {
-                                case "[":
-                                case "]":
                                 case "<":
                                 case ">":
+                                    sentenceStart.AppendEscapedBracket(stringBuilder, escapeSequence);
+                                    break;
+                                case "[":
+                                case "]":
                                 case "\"":
                                 case "'":
                                 case "\\":
@@ -373,6 +420,9 @@ public partial class DMParser {
 
                         interpolationValues.Add(interpolatedExpression);
                     }
+
+                    if (currentInterpolationType == StringFormatEncoder.InterpolationDefault && sentenceStart.IsAtStart(stringBuilder))
+                        currentInterpolationType = FormatSuffix.StringifyWithUpperArticle;
 
                     hasSeenNonRefInterpolation |= currentInterpolationType != FormatSuffix.ReferenceOfValue;
                     stringBuilder.Append(StringFormatEncoder.Encode(currentInterpolationType));

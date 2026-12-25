@@ -68,4 +68,53 @@ public sealed partial class GameTests {
             return overlay.Planes.Values.Sum(plane => plane.Sprites.Count(sprite => sprite.Uid == entity));
         }
     }
+
+    /// <summary>
+    /// Clients are sent what's in vis_contents wherever it is, for as long as anything shows it
+    /// </summary>
+    [Test]
+    public async Task VisContentsAreSentWhileShown() {
+        DreamObjectMovable first = null, second = null, box = null, shown = null;
+        await _server.WaitPost(() => {
+            Assert.That(_server.ResolveDependency<IDreamMapManager>().TryGetTurfAt((3, 3), 1, out var turf));
+
+            box = CreateMovable("/obj", null); // Not on the map, so not in anyone's view
+            shown = CreateMovable("/obj", box);
+            first = CreateMovable("/obj", turf);
+            second = CreateMovable("/obj", turf);
+            GetVisContents(first).Add(new(shown));
+            GetVisContents(second).Add(new(shown));
+        });
+
+        try {
+            await AssertSent(true, "Shown by two");
+            await _server.WaitPost(() => GetVisContents(first).Cut());
+            await AssertSent(true, "Shown by one");
+            await _server.WaitPost(() => second.Delete());
+            await AssertSent(false, "Shown by none");
+            await _server.WaitPost(() => GetVisContents(first).Add(new(shown)));
+            await AssertSent(true, "Shown again");
+        } finally {
+            await _server.WaitPost(() => {
+                first.Delete();
+                second.Delete();
+                shown.Delete();
+                box.Delete();
+            });
+            await RunTicksSync(_client, _server, 5);
+        }
+
+        async Task AssertSent(bool sent, string message) {
+            await RunTicksSync(_client, _server, 10);
+            await _client.WaitAssertion(() => {
+                var entityManager = _client.ResolveDependency<IEntityManager>();
+                var metaData = entityManager.GetComponent<MetaDataComponent>(entityManager.GetEntity(GetNetEntity(shown)));
+
+                // Clients keep what they're no longer sent, but take it out of what it's in
+                Assert.That(metaData.Flags.HasFlag(MetaDataFlags.Detached), Is.EqualTo(!sent), message);
+            });
+        }
+
+        static DreamList GetVisContents(DreamObjectMovable movable) => movable.GetVariable("vis_contents").MustGetValueAsDreamList();
+    }
 }
