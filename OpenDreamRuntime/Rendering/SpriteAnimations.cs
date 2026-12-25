@@ -30,6 +30,10 @@ public sealed class SpriteAnimations {
         var isSameTick = _last != null && _lastTime == call.Time;
         _lastTime = call.Time;
 
+        // Animations of a sprite and of its filters play one after another if they're made in the same tick
+        if (isSameTick && _last!.Calls[^1].Call.Filter != call.Filter)
+            call = call with { Chained = true };
+
         // One that only jumped to its end can still be the first step of a longer one
         if (call is { Chained: true, IsParallel: false, EndsOthersNow: false } && (!isLastOver || (isSameTick && _last!.Duration == TimeSpan.Zero))) {
             _last!.Calls.Add((call, start, end));

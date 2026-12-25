@@ -17,6 +17,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Web;
+using DMCompiler;
 using DMCompiler.Bytecode;
 using DMCompiler.DM;
 using JetBrains.Annotations;
@@ -790,10 +791,11 @@ internal static class DreamProcNativeRoot {
         var iconArg = bundle.GetArgument(0, "Icon");
         var objectArg = bundle.GetArgument(1, "Object");
 
-        if (!objectArg.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
+        if (!objectArg.TryGetValueAsDreamObject(out var target) ||
+            target is not (DreamObjectAtom or DreamObjectImage { IsMutableAppearance: false }))
             return DreamValue.Null;
 
-        var appearance = bundle.AtomManager.MustGetAppearance(atom);
+        var appearance = bundle.AtomManager.MustGetAppearance(target);
         int iconId;
         if (iconArg.TryGetValueAsString(out var iconState)) {
             if (appearance.Icon == null)
@@ -811,7 +813,7 @@ internal static class DreamProcNativeRoot {
         if (!entitySystemManager.TryGetEntitySystem(out ServerAppearanceSystem? appearanceSystem))
             return DreamValue.Null;
 
-        appearanceSystem.Flick(atom, iconId, iconState);
+        appearanceSystem.Flick(target, iconId, iconState);
         return DreamValue.Null;
     }
 
@@ -1317,7 +1319,7 @@ internal static class DreamProcNativeRoot {
             // For parity with Byond where it gets around the JSON standard not supporting
             // the floating point specials INFINITY and NAN by writing it as an object
             if (float.IsFinite(floatValue))
-                writer.WriteNumberValue(floatValue);
+                writer.WriteNumberValue(floatValue + 0f); // Turns -0 into 0
             else {
                 writer.WriteStartObject();
                 writer.WriteString("__number__", floatValue.ToString(CultureInfo.InvariantCulture));
@@ -1367,7 +1369,7 @@ internal static class DreamProcNativeRoot {
                     writer.WriteStartArray();
 
                     foreach (var f in DreamObjectMatrix.EnumerateMatrix(matrix)) {
-                        writer.WriteNumberValue(f);
+                        writer.WriteNumberValue(f + 0f); // Turns -0 into 0
                     }
 
                     writer.WriteEndArray();
@@ -1862,6 +1864,9 @@ internal static class DreamProcNativeRoot {
             return new DreamValue("0");
         }
 
+        if (bundle.Arguments.Length < 3 && float.IsInfinity(floatNum))
+            return new DreamValue(floatNum > 0 ? "inf" : "-inf");
+
         if(bundle.Arguments.Length == 1) {
             return new DreamValue(floatNum.ToString("g6", CultureInfo.InvariantCulture));
         }
@@ -2344,8 +2349,10 @@ internal static class DreamProcNativeRoot {
             return new DreamValue((float)Math.Floor(a));
         } else {
             bundle.GetArgument(1, "B").TryGetValueAsFloat(out var b);
+            if (!SharedOperations.TryRound(a, b, out var rounded))
+                throw new DMException("Division by zero");
 
-            return new DreamValue((float)Math.Round(a / b) * b);
+            return new DreamValue(rounded);
         }
     }
 

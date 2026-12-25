@@ -2,7 +2,6 @@
 using System.Text;
 using System.Threading.Tasks;
 using System.Globalization;
-using System.Text.RegularExpressions;
 using OpenDreamShared;
 using OpenDreamShared.Network.Messages;
 using OpenDreamClient.Input;
@@ -872,11 +871,13 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 if (winsetParams.StartsWith('"') && winsetParams.EndsWith('"'))
                     winsetParams = winsetParams.Substring(1, winsetParams.Length - 2); //clip quotes
 
-                WinSet(null, winsetParams);
+                // Sizes go in whole, as in vgstation13's "layout_size.text=[[mainwindow.inner-size]]". BYOND gives only the width.
+                WinSet(null, winsetParams, ParamsHelpers.EnumerateWinsetParams(winsetParams,
+                    value => ParamsHelpers.ExpandEmbeddedWingets(value, raw: true, WinGetForWinset)));
                 break;
 
             case not null when fullCommand.StartsWith(".output"): {
-                string[] args = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                string[] args = ExpandEmbeddedWingets(fullCommand, raw: true).Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 if (args.Length != 3) {
                     _sawmill.Error($".output command was executed with {args.Length - 1} args instead of 2");
                     break;
@@ -901,7 +902,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
                 if (repeating && string.IsNullOrWhiteSpace(arguments)) {
                     verbSystem.StartRepeatingVerb(verbSrc, verbId);
-                } else if (CommandArguments.TryParse(ExpandCommandWingets(arguments), verbInfo.Arguments, typed, out var values, out var invalid)) {
+                } else if (CommandArguments.TryParse(ExpandEmbeddedWingets(arguments), verbInfo.Arguments, typed, out var values, out var invalid)) {
                     verbSystem.ExecuteVerb(command, values);
                 } else {
                     _sawmill.Info($"Ignoring command with an invalid argument \"{invalid}\": {fullCommand}");
@@ -940,76 +941,51 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     }
 
     /// <summary>
-    /// Puts the values of any [[element.param]] into a command's arguments: text in quotes, and sizes as two numbers
+    /// Gives a value to put in a .winset. It ends up without the quotes and escape codes of a format such as "text as arg",
+    /// as they're only there for the winset to read. BYOND's "as json-dm" leaves JSON.
     /// </summary>
-    private string ExpandCommandWingets(string arguments) {
-        return Regex.Replace(arguments, @"\[\[(.+?)\]\]", match => {
-            var query = match.Groups[1].Value;
-            if (query.Contains('.') && !query.Contains(" as ")) {
-                int end = match.Index + match.Length;
-                bool isQuoted = match.Index > 0 && arguments[match.Index - 1] == '"' && end < arguments.Length && arguments[end] == '"';
+    private string WinGetForWinset(string elementId, string query) {
+        var format = query.IndexOf(" as ", StringComparison.Ordinal);
+        if (format != -1)
+            query = query[..format] + (query.EndsWith(" as json-dm") ? " as json" : "");
 
-                query += isQuoted ? " as escaped" : " as arg";
-            }
-
-            return HandleEmbeddedWinget(null, $"[[{query}]]", out _);
-        });
+        return WinGet(elementId, query);
     }
 
-    public string HandleEmbeddedWinget(string? controlId, string value, out bool hadWinget) {
-        hadWinget = false;
-
-        string result = value;
-        int startPos = result.IndexOf("[[", StringComparison.Ordinal);
-        while(startPos > -1){
-            int endPos = result.IndexOf("]]", startPos, StringComparison.Ordinal);
-            if(endPos == -1)
-                break;
-            string inner = result.Substring(startPos+2, endPos-startPos-2);
-            string[] elementSplit = inner.Split('.');
-            string innerControlId = controlId ?? "";
-            if(elementSplit.Length > 1){
-                innerControlId = (string.IsNullOrEmpty(innerControlId) ? "" : innerControlId+".")+string.Join(".", elementSplit[..^1]);
-                inner = elementSplit[^1];
-            }
-
-            string innerResult = WinGet(innerControlId, inner);
-            hadWinget = true;
-            result = result.Substring(0, startPos) + innerResult + result.Substring(endPos+2);
-            startPos = result.IndexOf("[[", StringComparison.Ordinal);
-        }
-
-        return result;
+    public string ExpandEmbeddedWingets(string text, bool raw = false) {
+        return ParamsHelpers.ExpandEmbeddedWingets(text, raw, (elementId, query) => WinGet(elementId, query));
     }
 
     public void WinSet(string? controlId, string winsetParams) {
         // The server runs these through list2params first
-        var winsets = ParamsHelpers.EnumerateWinsetParams(winsetParams);
+        WinSet(controlId, winsetParams, ParamsHelpers.EnumerateWinsetParams(winsetParams));
+    }
 
+    private void WinSet(string? controlId, string winsetParams, List<WinsetParam> winsets) {
         if (string.IsNullOrEmpty(controlId)) {
-            var parsedWinsets = winsets.ToDictionary(
-                winset => winset.Key,
-                winset => DMFParser.GlobalWinSet(winset.Key, winset.Value, _serializationManager)
-            );
-
             // id=abc overrides the elements of other winsets without an element
-            string? elementOverride = parsedWinsets.GetValueOrDefault("id")?.Value;
+            var idWinset = winsets.FindLast(winset => winset is { Key: "id", HasEquals: true, IsCondition: false });
+            string? elementOverride = idWinset.Key == null ? null : DMFParser.GlobalWinSet(idWinset.Key, idWinset.Value, _serializationManager)?.Value;
 
-            if (DMFParser.TryGetParentedWinSet(parsedWinsets, out var parentedId, out var parentedAttributes)) {
-                foreach (var key in parentedAttributes.Keys.ToList())
-                    parentedAttributes[key] = HandleEmbeddedWinget(parentedId, parentedAttributes[key], out _);
+            var parsedWinsets = winsets
+                .Where(winset => !winset.IsCondition && (winset.Key.Contains('.') || IsSetting(winset, elementOverride)))
+                .Distinct()
+                .ToDictionary(winset => winset, winset => DMFParser.GlobalWinSet(winset.Key, winset.Value, _serializationManager));
+            var lastWinsets = LastOfEach(winsets.Where(parsedWinsets.ContainsKey).Select(winset => (winset.Key, parsedWinsets[winset])));
 
+            if (!winsets.Any(winset => winset.IsCondition) && DMFParser.TryGetParentedWinSet(lastWinsets, out var parentedId, out var parentedAttributes)) {
                 WinSetElement(parentedId, parentedAttributes, winsetParams);
                 return;
             }
 
-            foreach (var (winsetKey, parsed) in parsedWinsets) {
-                if (winsetKey is "id" || parsed is null) { // "id" is used to set the target, not an actual winset
+            // Every one in order, repeated ones too. Several commands all run, each with what was set before it.
+            foreach (var winset in ParamsHelpers.FollowWinsetConditions(winsets, condition => IsConditionTrue(condition, elementOverride))) {
+                if (winset.Key is "id" || parsedWinsets.GetValueOrDefault(winset) is not { } parsed) { // "id" is used to set the target, not an actual winset
                     continue;
-                } else if (winsetKey is "command" ) {
-                    RunCommand(HandleEmbeddedWinget(controlId, parsed.Value, out _));
+                } else if (winset.Key is "command" ) {
+                    RunCommand(parsed.Value);
                     continue;
-                } else if (winsetKey is "browser-options" && elementOverride == null) {
+                } else if (winset.Key is "browser-options" && elementOverride == null) {
                     // Client-wide browser options (devtools, find, refresh, byondstorage) don't apply to our browser
                     _sawmill.Debug($"Ignoring unsupported browser-options \"{parsed.Value}\"");
                     continue;
@@ -1018,55 +994,62 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 string? elementId = parsed.Element ?? elementOverride;
 
                 if (elementId == null) {
-                    _sawmill.Error($"Invalid global winset \"{winsetKey}={parsed.Value}\"");
+                    _sawmill.Error($"Invalid global winset \"{winset.Key}={parsed.Value}\"");
                 } else {
-                    if(parsed.TrueStatements is not null) {
-                        InterfaceElement? conditionalElement = FindElementWithId(elementId);
-                        if(conditionalElement is null)
-                            _sawmill.Error($"Invalid element on ternary condition \"{elementId}\"");
-                        else
-                            // In "a.b!=c ? ..." the '!' is read as the end of the attribute's name
-                            if(conditionalElement.TryGetProperty(parsed.Attribute.TrimEnd('!'), out var conditionalCheckValue) && conditionalCheckValue.Equals(parsed.Value) != parsed.Attribute.EndsWith('!')) {
-                                foreach(DMFWinSet statement in parsed.TrueStatements) {
-                                    string statementElementId = statement.Element ?? elementId;
-                                    InterfaceElement? statementElement = FindElementWithId(statementElementId);
-                                    if(statementElement is not null) {
-                                        statementElement.SetProperty(statement.Attribute, HandleEmbeddedWinget(statementElementId, statement.Value, out _), manualWinset: true);
-                                    } else {
-                                        _sawmill.Error($"Invalid element on ternary \"{statementElementId}\"");
-                                    }
-                                }
-                            } else if (parsed.FalseStatements is not null){
-                                foreach(DMFWinSet statement in parsed.FalseStatements) {
-                                    string statementElementId = statement.Element ?? elementId;
-                                    InterfaceElement? statementElement = FindElementWithId(statementElementId);
-                                    if(statementElement is not null) {
-                                        statementElement.SetProperty(statement.Attribute, HandleEmbeddedWinget(statementElementId, statement.Value, out _), manualWinset: true);
-                                    } else {
-                                        _sawmill.Error($"Invalid element on ternary \"{statementElementId}\"");
-                                    }
-                                }
-                            }
-                    } else {
-                        InterfaceElement? element = FindElementWithId(elementId);
+                    InterfaceElement? element = FindElementWithId(elementId);
 
-                        if (element != null) {
-                            element.SetProperty(parsed.Attribute, HandleEmbeddedWinget(elementId, parsed.Value, out _), manualWinset: true);
-                        } else {
-                            _sawmill.Error($"Invalid element \"{elementId}\"");
-                        }
+                    if (element != null) {
+                        element.SetProperty(parsed.Attribute, parsed.Value, manualWinset: true);
+                    } else {
+                        _sawmill.Error($"Invalid element \"{elementId}\"");
                     }
                 }
             }
         } else {
             // Kept, a value's quotes broke commands: on-close="uiclose [id]" ran "uiclose,
             // so the server never heard that a tgui window was closed from its title bar
-            var attributes = winsets
-                .Select(pair => (pair.Key, DMFParser.ElementWinSetValue(pair.Value)))
-                .ToDictionary();
+            var attributes = LastOfEach(winsets
+                .Where(winset => IsSetting(winset, controlId))
+                .Select(winset => (winset.Key, DMFParser.ElementWinSetValue(winset.Value))));
 
             WinSetElement(controlId, attributes, winsetParams);
         }
+    }
+
+    /// <summary>
+    /// Whether a winset's parameter is something to set on that element. A word without a '=' is only when it names one
+    /// of the element's settings, and then empties it. BYOND ignores others, such as the "b" of "text=a b".
+    /// </summary>
+    private bool IsSetting(WinsetParam winset, string? elementId) {
+        if (winset.HasEquals)
+            return true;
+
+        return elementId != null
+            && winset.Key is not ("id" or "parent" or "type")
+            && FindElementWithId(elementId)?.TryGetProperty(winset.Key, out _) is true;
+    }
+
+    /// <summary>
+    /// Whether the "element.attribute=value" or "element.attribute!=value" before a '?' in a winset is true
+    /// </summary>
+    private bool IsConditionTrue(WinsetParam condition, string? elementOverride) {
+        var parsed = DMFParser.GlobalWinSet(condition.Key, condition.Value, _serializationManager);
+        var elementId = parsed?.Element ?? elementOverride;
+        var element = parsed == null || elementId == null ? null : FindElementWithId(elementId);
+
+        if (element == null)
+            _sawmill.Error($"Invalid condition \"{condition.Key}={condition.Value}\"");
+
+        var isEqual = element != null && element.TryGetProperty(parsed!.Attribute, out var value) && value.Equals(parsed.Value);
+        return isEqual != condition.IsNot;
+    }
+
+    private static Dictionary<string, T> LastOfEach<T>(IEnumerable<(string Key, T Value)> winsets) {
+        var last = new Dictionary<string, T>();
+        foreach (var (key, value) in winsets)
+            last[key] = value;
+
+        return last;
     }
 
     /// <summary>
@@ -1654,6 +1637,10 @@ public interface IDreamInterfaceManager {
     public void StopRepeatingCommand(string command);
     public void WinSet(string? controlId, string winsetParams);
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false);
+
+    /// <inheritdoc cref="ParamsHelpers.ExpandEmbeddedWingets"/>
+    public string ExpandEmbeddedWingets(string text, bool raw = false);
+
     public string[] ExpandElementIds(string controlId);
 
     /// <summary>

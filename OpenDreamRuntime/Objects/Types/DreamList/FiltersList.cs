@@ -1,5 +1,6 @@
 using System.Linq;
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 
 namespace OpenDreamRuntime.Objects.Types;
 
@@ -75,6 +76,39 @@ public sealed class FiltersList(DreamObjectDefinition listDef, DreamObject owner
             if (filterObject.Filter == oldFilter)
                 filterObject.Filter = newFilter;
         }
+    }
+
+    /// <summary>
+    /// Changes one filter with animate()
+    /// </summary>
+    /// <param name="filterObject">The filter. Of several equal ones, the last is animated.</param>
+    /// <param name="newFilter">What it animates to</param>
+    /// <param name="call">How to animate it</param>
+    /// <returns>The object of the filter that was animated. It's another one if there are more like the old filter.</returns>
+    /// <exception cref="DMException">The filter is no longer on this list, or it's one that can't be animated</exception>
+    public DreamObjectFilter AnimateFilter(DreamObjectFilter filterObject, DreamFilter newFilter, AnimateCall call) {
+        if (owner.Deleted)
+            throw new DMException("Cannot animate a filter of a deleted atom");
+        if (owner is DreamObjectImage { IsMutableAppearance: true })
+            throw new DMException("Cannot animate abstract filter");
+
+        var oldFilter = filterObject.Filter;
+        var index = Array.LastIndexOf(GetAppearance().Filters, oldFilter);
+        if (index == -1)
+            throw new DMException($"Cannot animate a filter removed from {owner}");
+
+        if (owner is DreamObjectArea) { // TODO: Animate areas
+            SetFilter(index + 1, newFilter);
+        } else {
+            AtomManager.AnimateAppearance(owner, call with { Filter = index + 1 }, appearance => {
+                appearance.Filters[index] = newFilter;
+            });
+        }
+
+        var filters = GetAppearance().Filters;
+        if (Array.IndexOf(filters, oldFilter) == -1)
+            filterObject.Filter = newFilter;
+        return GetFilterObject(filters, newFilter);
     }
 
     /// <summary>

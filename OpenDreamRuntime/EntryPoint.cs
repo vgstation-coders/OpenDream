@@ -150,7 +150,7 @@ namespace OpenDreamRuntime {
                 // Send the appearances DM code just made, so they go out in the same tick as the states using them
                 _spriteSystem?.RegisterChangedAppearances();
                 _appearanceSystem?.SendQueuedAppearances();
-                _appearanceSystem?.SendScreenFlicks();
+                _appearanceSystem?.SendQueuedFlicks();
                 _replayRecorder.Update();
                 _debugManager.Update();
             }

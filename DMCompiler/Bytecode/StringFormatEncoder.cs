@@ -69,7 +69,10 @@ public static class StringFormatEncoder {
         ColorTeal,
         ColorCyan,
         Bold,
-        Italic
+        Italic,
+
+        // At the end, because the values of the others can be in savefiles
+        StringifyWithUpperArticle //[] at the start of a sentence, where the article is "The" and not "the"
     }
 
     /// <summary>The default stringification state of a [] within a DM string.</summary>
@@ -94,6 +97,6 @@ public static class StringFormatEncoder {
     public static bool IsInterpolation(FormatSuffix suffix) {
         //This logic requires that all the interpolated-value enums keep separated from the others.
         //I'd write some type-engine code to catch a discrepancy in that but alas, this language is just not OOPy enough.
-        return suffix <= FormatSuffix.ReferenceOfValue;
+        return suffix is <= FormatSuffix.ReferenceOfValue or FormatSuffix.StringifyWithUpperArticle;
     }
 }
