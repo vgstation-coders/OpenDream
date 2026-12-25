@@ -281,6 +281,10 @@ public sealed class VisContentsList : DreamList {
 
             holder.List!.Remove(holder);
             removed[i] = new(atom);
+
+            // Nothing shows it any more, so only clients near it need it
+            if (atom is DreamObjectMovable movable && atom.VisHolders!.Count == 0)
+                _pvsOverrideSystem?.RemoveGlobalOverride(movable.Entity);
         }
 
         _visContents.RemoveRange(index, count);
