@@ -1990,7 +1990,8 @@ internal static class DreamProcNativeRoot {
 
     /// <summary>
     /// Not a BYOND proc: how bright the lights made with opendream_light() and the skies made with opendream_sky() make a
-    /// turf, from 0 to 1, the same as clients draw it. For a movable, the turf it's on. Null for anything not on a turf.
+    /// turf, on average. 1 is as bright as clients can draw it, but lights add up to more than that, as in vgstation13's
+    /// lighting in BYOND. For a movable, the turf it's on. Null for anything not on a turf.
     /// </summary>
     [DreamProc("opendream_lumcount")]
     [DreamProcParameter("Loc", Type = DreamValueTypeFlag.DreamObject)]

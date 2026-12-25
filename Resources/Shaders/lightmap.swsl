@@ -1,16 +1,21 @@
 preset raw;
 blend_mode none;
 
+#include "/Shaders/light_corners.swsl"
+
 // opendream_light(): makes the lightmap from all the light added up (TEXTURE), or the light in the shadows where that's
 // brighter. Floors show the light on them. Walls show the light on the floor along the sides the player can see, so light on
-// the other side of a wall never shows.
+// the other side of a wall never shows. Neither shows more than vgstation13's lighting in BYOND does.
 uniform highp vec2 tileSize; // In TEXTURE's coordinates
 uniform sampler2D shadowLight;
+uniform sampler2D shownCorners; // The most light that can show on the corner of each tile, a pixel each
+uniform bool hasShadows; // Otherwise that's all the light there is
 
 // How far from a wall the light on it is taken, in tiles
 const highp float INSET = 0.08;
-// How bright the side of a wall furthest from where it's lit is
-const highp float WALL_BACK = 0.55;
+// Half of what the light on the corners is rounded to. With this much more light everywhere, it's the same as in BYOND where
+// nothing casts a shadow.
+const highp float HALF_STEP = 0.5 / 64.0;
 
 varying highp vec2 here;
 varying highp vec2 inTile;
@@ -25,8 +30,23 @@ void vertex() {
     VERTEX = apply_mvp(VERTEX);
 }
 
+// The most light that can show somewhere
+highp vec3 mostAt(highp vec2 at) {
+    highp vec2 tile = floor(at / tileSize);
+    highp vec4 weight = cornersAt(at / tileSize - tile);
+    highp vec2 pixel = tileSize / (tileSize + 1.0);
+    highp vec2 corner = (tile + 0.5) * pixel;
+
+    return texture2D(shownCorners, corner).rgb * weight.x +
+           texture2D(shownCorners, corner + vec2(pixel.x, 0.0)).rgb * weight.y +
+           texture2D(shownCorners, corner + vec2(0.0, pixel.y)).rgb * weight.z +
+           texture2D(shownCorners, corner + pixel).rgb * weight.w;
+}
+
 highp vec3 lightAt(highp vec2 point) {
     highp vec2 at = here + (point - inTile) * tileSize;
+    if (!hasShadows)
+        return mostAt(at);
 
     return max(max(texture2D(TEXTURE, at).rgb, texture2D(shadowLight, at).rgb), 0.0);
 }
@@ -52,18 +72,11 @@ void fragment() {
                 lightAt(vec2(-INSET, 1.0 + INSET)) * cornerWeight.z +
                 lightAt(vec2(1.0 + INSET, 1.0 + INSET)) * cornerWeight.w;
         light /= dot(weight + cornerWeight, vec4(1.0));
-
-        near = max(near * step(0.0001, seen), nearCorner * corners);
-        light *= mix(WALL_BACK, 1.0, max(max(near.x, near.y), max(near.z, near.w)));
     } else {
         light = lightAt(inTile);
     }
 
-    // Lights add up to more than can be shown. Rather than cutting that off, which would leave nothing but white wherever
-    // lights overlap, it gets closer and closer to full brightness. Keeps the color.
-    highp float brightest = max(light.r, max(light.g, light.b));
-    if (brightest > 0.6)
-        light *= (1.0 - 0.4 * exp((0.6 - brightest) / 0.4)) / brightest;
+    light = min(light + HALF_STEP, mostAt(here));
 
     COLOR = zFromSrgb(vec4(light, 1.0));
 }
