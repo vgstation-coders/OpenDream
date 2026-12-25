@@ -987,14 +987,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         var winsets = ParamsHelpers.EnumerateWinsetParams(winsetParams);
 
         if (string.IsNullOrEmpty(controlId)) {
+            // id=abc overrides the elements of other winsets without an element
+            var idWinset = winsets.FindLast(winset => winset is { Key: "id", HasEquals: true, IsCondition: false });
+            string? elementOverride = idWinset.Key == null ? null : DMFParser.GlobalWinSet(idWinset.Key, idWinset.Value, _serializationManager)?.Value;
+
             var parsedWinsets = winsets
-                .Where(winset => !winset.IsCondition)
+                .Where(winset => !winset.IsCondition && (winset.Key.Contains('.') || IsSetting(winset, elementOverride)))
                 .Distinct()
                 .ToDictionary(winset => winset, winset => DMFParser.GlobalWinSet(winset.Key, winset.Value, _serializationManager));
             var lastWinsets = LastOfEach(winsets.Where(parsedWinsets.ContainsKey).Select(winset => (winset.Key, parsedWinsets[winset])));
-
-            // id=abc overrides the elements of other winsets without an element
-            string? elementOverride = lastWinsets.GetValueOrDefault("id")?.Value;
 
             if (!winsets.Any(winset => winset.IsCondition) && DMFParser.TryGetParentedWinSet(lastWinsets, out var parentedId, out var parentedAttributes)) {
                 foreach (var key in parentedAttributes.Keys.ToList())
@@ -1006,9 +1007,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
             // Every one in order, repeated ones too. Several commands all run, each with what was set before it.
             foreach (var winset in ParamsHelpers.FollowWinsetConditions(winsets, condition => IsConditionTrue(condition, elementOverride))) {
-                var parsed = parsedWinsets[winset];
-
-                if (winset.Key is "id" || parsed is null) { // "id" is used to set the target, not an actual winset
+                if (winset.Key is "id" || parsedWinsets.GetValueOrDefault(winset) is not { } parsed) { // "id" is used to set the target, not an actual winset
                     continue;
                 } else if (winset.Key is "command" ) {
                     RunCommand(HandleEmbeddedWinget(controlId, parsed.Value, out _));
@@ -1036,10 +1035,25 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         } else {
             // Kept, a value's quotes broke commands: on-close="uiclose [id]" ran "uiclose,
             // so the server never heard that a tgui window was closed from its title bar
-            var attributes = LastOfEach(winsets.Select(pair => (pair.Key, DMFParser.ElementWinSetValue(pair.Value))));
+            var attributes = LastOfEach(winsets
+                .Where(winset => IsSetting(winset, controlId))
+                .Select(winset => (winset.Key, DMFParser.ElementWinSetValue(winset.Value))));
 
             WinSetElement(controlId, attributes, winsetParams);
         }
+    }
+
+    /// <summary>
+    /// Whether a winset's parameter is something to set on that element. A word without a '=' is only when it names one
+    /// of the element's settings, and then empties it. BYOND ignores others, such as the "b" of "text=a b".
+    /// </summary>
+    private bool IsSetting(WinsetParam winset, string? elementId) {
+        if (winset.HasEquals)
+            return true;
+
+        return elementId != null
+            && winset.Key is not ("id" or "parent" or "type")
+            && FindElementWithId(elementId)?.TryGetProperty(winset.Key, out _) is true;
     }
 
     /// <summary>
@@ -1048,10 +1062,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     private bool IsConditionTrue(WinsetParam condition, string? elementOverride) {
         var parsed = DMFParser.GlobalWinSet(condition.Key, condition.Value, _serializationManager);
         var elementId = parsed?.Element ?? elementOverride;
-        var element = elementId == null ? null : FindElementWithId(elementId);
+        var element = parsed == null || elementId == null ? null : FindElementWithId(elementId);
 
         if (element == null)
-            _sawmill.Error($"Invalid element in the condition \"{condition.Key}={condition.Value}\"");
+            _sawmill.Error($"Invalid condition \"{condition.Key}={condition.Value}\"");
 
         var isEqual = element != null && element.TryGetProperty(parsed!.Attribute, out var value) && value.Equals(parsed.Value);
         return isEqual != condition.IsNot;

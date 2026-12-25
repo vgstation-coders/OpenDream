@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using NUnit.Framework;
 using OpenDreamShared.Dream;
@@ -211,7 +212,7 @@ public sealed class WinsetParamsTests : ContentUnitTest {
     public void ConditionOperators(string winset, bool isNot) {
         var condition = ParamsHelpers.EnumerateWinsetParams(winset)[0];
 
-        Assert.That(condition, Is.EqualTo(new WinsetParam("a.b", "c") { IsNot = isNot, Separator = '?' }));
+        Assert.That(condition, Is.EqualTo(new WinsetParam("a.b", "c") { IsNot = isNot, HasEquals = true, Separator = '?' }));
     }
 
     /// <summary>
@@ -225,6 +226,34 @@ public sealed class WinsetParamsTests : ContentUnitTest {
 
         Assert.That(DMFParser.ElementWinSetValue(parameter.Value), Is.EqualTo(expected));
         Assert.That(parameter.IsNot, Is.False);
+    }
+
+    /// <summary>
+    /// A word after an unquoted value doesn't stop the rest of the winset, whatever is in it
+    /// </summary>
+    [TestCase("a.b=HP [100/100];a.c=x", "a.b=HP, .[100/100]=, a.c=x")]
+    [TestCase("a.b=HP [[100;a.c=x", "a.b=HP, .[[100=, a.c=x")]
+    [TestCase("a.b=HP [[;a.c=x", "a.b=HP, .[[=, a.c=x")]
+    [TestCase("a.b=[Captain] Bob", "a.b=[Captain], .Bob=")]
+    [TestCase("a.b=[[Captain Bob", "a.b=[[Captain, .Bob=")]
+    [TestCase("a.b=c d a.e=f", "a.b=c, .d=a.e")] // The word after one is its value
+    [TestCase("a.b=c d;a.e=f", "a.b=c, .d=, a.e=f")]
+    [TestCase("a.b=c a.d", "a.b=c, a.d=")]
+    public void LeftoverWords(string winset, string expected) {
+        var set = ParamsHelpers.FollowWinsetConditions(ParamsHelpers.EnumerateWinsetParams(winset), _ => throw new AssertionException("Not a condition"))
+            .Select(parameter => DMFParser.GlobalWinSet(parameter.Key, parameter.Value, IoCManager.Resolve<ISerializationManager>())!)
+            .Select(parsed => $"{parsed.Element}.{parsed.Attribute}={parsed.Value}");
+
+        Assert.That(string.Join(", ", set), Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void ManySeparatorsAreReadQuickly() {
+        var many = new string(';', 400_000);
+        var watch = Stopwatch.StartNew();
+
+        Assert.That(ParamsHelpers.EnumerateWinsetParams($"a.b=c{many}a.d=e"), Has.Count.EqualTo(2));
+        Assert.That(watch.Elapsed.TotalSeconds, Is.LessThan(1));
     }
 
     [Test]

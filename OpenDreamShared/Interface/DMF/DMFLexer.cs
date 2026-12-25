@@ -109,21 +109,9 @@ public sealed class DMFLexer(string source) {
                 Advance();
                 return new(TokenType.Colon, c);
             }
-            case '[': {
-                Advance();
-                if(GetCurrent() != '[') //must be [[
-                    throw new Exception("Expected '['");
-
-                StringBuilder textBuilder = new StringBuilder("[[");
-
-                while (Advance() != ']' && !AtEndOfSource) {
-                    textBuilder.Append(GetCurrent());
-                }
-
-                if (GetCurrent() != ']') throw new Exception("Expected ']'");
-                Advance();
-                textBuilder.Append("]]");
-                return new(TokenType.Lookup, textBuilder.ToString());
+            case '[' when GetLookup() is { } lookup: {
+                _currentSourceIndex += lookup.Length;
+                return new(TokenType.Lookup, lookup);
             }
             default: {
                 if (!char.IsAscii(c)) {
@@ -158,6 +146,17 @@ public sealed class DMFLexer(string source) {
                 return new(tokenType, text);
             }
         }
+    }
+
+    /// <summary>
+    /// The "[[element.param]]" that starts here. Any other '[' is text, as in "text=[Captain]".
+    /// </summary>
+    private string? GetLookup() {
+        if (string.CompareOrdinal(source, _currentSourceIndex, "[[", 0, 2) != 0)
+            return null;
+
+        var end = source.IndexOf("]]", _currentSourceIndex, StringComparison.Ordinal);
+        return end == -1 ? null : source.Substring(_currentSourceIndex, end + 2 - _currentSourceIndex);
     }
 
     private char GetCurrent() {

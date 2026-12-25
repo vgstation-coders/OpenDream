@@ -17,6 +17,11 @@ public readonly record struct WinsetParam(string Key, string Value) {
     public bool IsNot { get; init; }
 
     /// <summary>
+    /// Whether there's a '=' after its name. There isn't after the "b" of "text=a b", which may not be a setting at all.
+    /// </summary>
+    public bool HasEquals { get; init; }
+
+    /// <summary>
     /// What's between this parameter and the next one: '?' if this is a condition, ':' before what applies if one is
     /// false, ' ' if nothing separates them, and otherwise ';'
     /// </summary>
@@ -51,8 +56,8 @@ public static class ParamsHelpers {
 
             ReadWord("!=" + separators);
             var key = HttpUtility.UrlDecode(winsetParams.Substring(keyStart, index - keyStart));
-            var isNot = Skip("!").Length > 0;
-            Skip("="); // A '!' after it is part of the value, as url_encode() and list2params() leave it as it is
+            var isNot = Skip("!");
+            var hasEquals = Skip("="); // A '!' after it is part of the value, as url_encode() and list2params() leave it as it is
             var value = ReadWord("=" + separators); // Nothing in "a;b", which sets a and b to ""
             var hasValue = value.Length > 0;
 
@@ -69,22 +74,22 @@ public static class ParamsHelpers {
 
             // A '?' or ':' only makes a condition with a value before it and something after it. "a=Really?" sets a.
             var separator = index < winsetParams.Length && winsetParams[index] is '?' or ':' ? winsetParams[index++] : ' ';
-            if (Skip(";&").Length > 0 || (separator != ' ' && (!hasValue || index == winsetParams.Length)))
+            if (Skip(";&") || (separator != ' ' && (!hasValue || index == winsetParams.Length)))
                 separator = ';';
 
             if (key.Length > 0)
-                result.Add(new(key, value) { IsNot = isNot, Separator = separator });
+                result.Add(new(key, value) { IsNot = isNot, HasEquals = hasEquals, Separator = separator });
         }
 
         return result;
 
-        // Skips spaces and the given characters, and returns the characters
-        string Skip(string characters) {
-            var skipped = string.Empty;
+        // Skips spaces and the given characters, and returns whether there were any of the characters
+        bool Skip(string characters) {
+            var skipped = false;
 
             for (; index < winsetParams.Length; index++) {
                 if (characters.Contains(winsetParams[index]))
-                    skipped += winsetParams.Substring(index, 1); // Adding the char makes a span the client's sandbox doesn't allow
+                    skipped = true;
                 else if (!char.IsWhiteSpace(winsetParams[index]))
                     break;
             }
