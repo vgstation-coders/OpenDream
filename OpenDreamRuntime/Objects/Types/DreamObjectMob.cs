@@ -5,7 +5,33 @@ namespace OpenDreamRuntime.Objects.Types;
 
 public sealed class DreamObjectMob : DreamObjectMovable {
     public DreamConnection? Connection;
-    public string? Key;
+
+    /// <summary>
+    /// The key of the player this belongs to, who gets it when they join. Only one mob can have a player's key, in any
+    /// spelling: giving it to this one takes it from the one that had it.
+    /// </summary>
+    public string? Key {
+        get;
+        set {
+            var ckey = value != null ? DreamProcNativeHelpers.Ckey(value) : null;
+            if (ckey != Ckey) {
+                if (Ckey != null)
+                    DreamManager.MobsByCkey.Remove(Ckey);
+
+                if (ckey != null) {
+                    if (DreamManager.MobsByCkey.TryGetValue(ckey, out var previous))
+                        previous.Key = null;
+
+                    DreamManager.MobsByCkey.Add(ckey, this);
+                }
+            }
+
+            Ckey = ckey;
+            field = value;
+        }
+    }
+
+    public string? Ckey { get; private set; }
 
     // DM specific behavior, do not garbage collect mobs that have a key.
     public override bool ShouldGarbageCollect => string.IsNullOrEmpty(Key);
@@ -49,11 +75,16 @@ public sealed class DreamObjectMob : DreamObjectMovable {
         SeeInvisible = seeVis;
         Sight = (SightFlags)sight;
         _sightComponent.SeeInDark = AtomManager.GetLuminosityValue(seeInDark);
+
+        // A key from the type or the map doesn't take a player who's here out of their mob
+        if (objectDefinition.Variables["key"].TryGetValueAsString(out var key) && key != "" && FindPlayer(key) == null)
+            Key = key;
     }
 
     protected override void HandleDeletion() {
         DeleteContents(); // The Del() of these can give the player a new mob too
         Connection?.HandleMobDeletion();
+        Key = null;
 
         base.HandleDeletion();
     }
@@ -76,7 +107,7 @@ public sealed class DreamObjectMob : DreamObjectMovable {
                 value = (Key != null) ? new(Key) : DreamValue.Null;
                 return true;
             case "ckey":
-                value = (Key != null) ? new(DreamProcNativeHelpers.Ckey(Key)) : DreamValue.Null;
+                value = (Ckey != null) ? new(Ckey) : DreamValue.Null;
                 return true;
             case "see_invisible":
                 value = new(SeeInvisible);
@@ -107,23 +138,8 @@ public sealed class DreamObjectMob : DreamObjectMovable {
             // RobustToolbox auth allows usernames in form of a-z0-9_ so there can be a collision between User1 and User_1
             case "key":
             case "ckey":
-                if (!value.TryGetValueAsString(out Key)) { // TODO: Does the key get set to a player's un-canonized username?
-                    Connection?.Mob = null;
-                    break;
-                }
-
-                // BYOND keeps the key as assigned and matches players by ckey.
-                // A matching player's own key replaces it when they connect (see DreamConnection.Mob).
-                // One who isn't here gets the mob, and its Login(), when they come back.
-                var ckey = DreamProcNativeHelpers.Ckey(Key);
-
-                foreach (var connection in DreamManager.Connections) {
-                    if (connection.Session != null && DreamProcNativeHelpers.Ckey(connection.Key) == ckey) {
-                        connection.Mob = this;
-                        break;
-                    }
-                }
-
+                value.TryGetValueAsString(out var key);
+                AssignKey(key != "" ? key : null);
                 break;
             case "see_invisible":
                 value.TryGetValueAsInteger(out int seeVis);
@@ -143,6 +159,34 @@ public sealed class DreamObjectMob : DreamObjectMovable {
                 base.SetVar(varName, value);
                 break;
         }
+    }
+
+    /// <summary>
+    /// Sets mob.key as BYOND does. A player with this key who's here moves into the mob. One who isn't gets it, and its
+    /// Login(), when they come back: the mob that had the key loses it without a Logout().
+    /// </summary>
+    private void AssignKey(string? key) {
+        if (key != null && FindPlayer(key) is { } player) {
+            player.Mob = this;
+            return;
+        }
+
+        // BYOND ignores its own key in another spelling
+        if (key != null && DreamProcNativeHelpers.Ckey(key) == Ckey)
+            return;
+
+        Key = key;
+        Connection?.HandleMobKeyChange();
+    }
+
+    private DreamConnection? FindPlayer(string key) {
+        var ckey = DreamProcNativeHelpers.Ckey(key);
+        foreach (var connection in DreamManager.Connections) {
+            if (connection.Session != null && DreamProcNativeHelpers.Ckey(connection.Key) == ckey)
+                return connection;
+        }
+
+        return null;
     }
 
     public override void OperatorOutput(DreamValue b) {

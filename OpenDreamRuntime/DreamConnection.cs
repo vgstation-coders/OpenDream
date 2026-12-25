@@ -216,6 +216,22 @@ public sealed partial class DreamConnection {
     }
 
     /// <summary>
+    /// BYOND disconnects a player whose mob is given another key, or none. The client's Del() sees no mob then either.
+    /// </summary>
+    public void HandleMobKeyChange() {
+        if (_mob is not { } mob)
+            return;
+
+        mob.IncRef();
+        SetClientMob(null, true);
+        Client?.Delete();
+        if (!mob.Deleted)
+            mob.SpawnProc("Logout").Dispose();
+
+        mob.DecRef();
+    }
+
+    /// <summary>
     /// Sets the <see cref="Mob">connection's mob</see> without any side effects.
     /// </summary>
     private void SetClientMob(DreamObjectMob? newMob, bool preserveKey = false) {
