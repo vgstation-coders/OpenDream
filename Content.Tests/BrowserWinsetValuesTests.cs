@@ -31,6 +31,30 @@ public sealed class BrowserWinsetValuesTests {
         Assert.That(winset, Is.EqualTo("command=\"say [[a.b]]\";label.text=\"c\""));
     }
 
+    [TestCase("btn.command", "btn.command")]
+    [TestCase("%20command", "command")]
+    [TestCase("window.on-close%09", "window.on-close")]
+    public void CommandsOfElementsFillInTheirOwnWingets(string name, string expected) {
+        var winset = ParamsHelpers.ToWinsetParams($"{name}=say+%5B%5Ba.b%5D%5D", expandValue: _ => "filled in");
+
+        Assert.That(winset, Is.EqualTo($"{expected}=\"say [[a.b]]\""));
+    }
+
+    /// <summary>
+    /// The page picks the name, but the value can be anyone's text
+    /// </summary>
+    [TestCase("a.b%22")]
+    [TestCase("a.b%3Bcommand")]
+    [TestCase("x%20command")]
+    [TestCase("a.b%3Dc")]
+    [TestCase("a.b%3Fcommand")]
+    [TestCase("a.b%3Acommand")]
+    [TestCase("%2520command")] // Would be decoded again
+    [TestCase("%20")]
+    public void NamesThatAreMoreThanANameAreLeftOut(string name) {
+        Assert.That(ParamsHelpers.ToWinsetParams($"{name}=a&c.d=e"), Is.EqualTo("c.d=\"e\""));
+    }
+
     [Test]
     public void ElementOfALinkIsNotAParameter() {
         // byond://winset?element=label&text=a

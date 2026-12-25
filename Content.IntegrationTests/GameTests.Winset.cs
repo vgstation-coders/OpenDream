@@ -36,6 +36,9 @@ public sealed partial class GameTests {
         		type = LABEL
         		size = 200x20
         		text = "four"
+        	elem "btn"
+        		type = BUTTON
+        		size = 200x20
         	elem "input"
         		type = INPUT
         		size = 200x20
@@ -119,6 +122,9 @@ public sealed partial class GameTests {
     [TestCase(".winset \"lab1.text=%5B%5Blab2.text%5D%5D\"", "[[lab2.text]]")] // An encoded one is text
     [TestCase(".winset \"lab2.text=x;lab1.text=[[lab2.text]]\"", "two")] // From before anything is set
     [TestCase(".winset \"command=\".winset lab1.text=[[lab2.text]]\"\"", "two")]
+    [TestCase(".winset \"lab1.text=[[lab2.text as arg]]\"", "two")] // The quotes are for the winset to read
+    [TestCase(".winset \"lab1.text=[[lab2.text as string]]\"", "two")]
+    [TestCase(".winset \"lab1.text=\"[[lab2.text as json]]\"\"", "two")]
     public async Task WinsetCommandFillsInLookups(string command, string expected) {
         await OnInterface(interfaceManager => {
             RunSkinCommand(interfaceManager, command, fromWinset: false);
@@ -128,6 +134,26 @@ public sealed partial class GameTests {
             RunSkinCommand(interfaceManager, command, fromWinset: true);
 
             Assert.That(interfaceManager.WinGet("lab1", "text"), Is.EqualTo(expected));
+        });
+    }
+
+    /// <summary>
+    /// A command that's only set gets what's filled in when it runs, so that can't become more of the command
+    /// </summary>
+    [TestCase("btn.command")]
+    [TestCase("btn.%20command")]
+    [TestCase("main.on-size")]
+    public async Task CommandOfAnElementFillsInItsLookupsWhenItRuns(string setting) {
+        await OnInterface(interfaceManager => {
+            interfaceManager.WinSet(null, "lab2.text=\"x;lab3.text=set\"");
+            interfaceManager.RunCommand($".winset \"{setting}=\".winset lab1.text=[[lab2.text]]\"\"");
+
+            var command = interfaceManager.WinGet(setting.Split('.')[0], setting.Split('.')[1].Replace("%20", ""));
+            Assert.That(command, Is.EqualTo(".winset lab1.text=[[lab2.text]]"));
+
+            interfaceManager.RunCommand(command);
+            Assert.That(interfaceManager.WinGet("lab1", "text"), Is.EqualTo("x;lab3.text=set"));
+            Assert.That(interfaceManager.WinGet("lab3", "text"), Is.EqualTo("three"));
         });
     }
 

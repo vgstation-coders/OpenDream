@@ -872,7 +872,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     winsetParams = winsetParams.Substring(1, winsetParams.Length - 2); //clip quotes
 
                 // Sizes go in whole, as in vgstation13's "layout_size.text=[[mainwindow.inner-size]]". BYOND gives only the width.
-                WinSet(null, winsetParams, ParamsHelpers.EnumerateWinsetParams(winsetParams, value => ExpandEmbeddedWingets(value, raw: true)));
+                WinSet(null, winsetParams, ParamsHelpers.EnumerateWinsetParams(winsetParams,
+                    value => ParamsHelpers.ExpandEmbeddedWingets(value, raw: true, WinGetForWinset)));
                 break;
 
             case not null when fullCommand.StartsWith(".output"): {
@@ -937,6 +938,18 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         if (ret is not var (verbId, verbSrc, _))
             return;
         verbSystem.StopRepeatingVerb(verbSrc, verbId);
+    }
+
+    /// <summary>
+    /// Gives a value to put in a .winset. It ends up without the quotes and escape codes of a format such as "text as arg",
+    /// as they're only there for the winset to read. BYOND's "as json-dm" leaves JSON.
+    /// </summary>
+    private string WinGetForWinset(string elementId, string query) {
+        var format = query.IndexOf(" as ", StringComparison.Ordinal);
+        if (format != -1)
+            query = query[..format] + (query.EndsWith(" as json-dm") ? " as json" : "");
+
+        return WinGet(elementId, query);
     }
 
     public string ExpandEmbeddedWingets(string text, bool raw = false) {

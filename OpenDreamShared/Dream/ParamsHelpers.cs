@@ -45,7 +45,8 @@ public static class ParamsHelpers {
     /// </summary>
     /// <param name="expandValue">
     /// Fills in the [[element.param]]s of a value. What's put in stays part of that value, whatever is in it, so another
-    /// player's text can't set anything else or run a command. A command's own are left for when it runs.
+    /// player's text can't set anything else or run a command. Those in a command, also one that's only set as an
+    /// element's, are left for when it runs.
     /// </param>
     public static List<WinsetParam> EnumerateWinsetParams(string winsetParams, Func<string, string>? expandValue = null) {
         const string separators = ";&?:";
@@ -68,7 +69,7 @@ public static class ParamsHelpers {
 
             // What was decoded or filled in is put in quotes, because the DMF parser would take a space or a quote in it
             // for syntax: "command=say+%22hi%22" only ran "say"
-            var expand = key == "command" ? null : expandValue;
+            var expand = IsCommandSetting(key) ? null : expandValue;
             if (!value.StartsWith('"') && !value.StartsWith('\'')) {
                 // An encoded [[element.param]] is text, and what's filled in isn't decoded
                 var decoded = expand == null
@@ -139,6 +140,28 @@ public static class ParamsHelpers {
             SkipUntil(ends + " \t\r\n");
             return quoted;
         }
+    }
+
+    /// <summary>
+    /// Whether a winset's parameter is a command: "command", or one that an element runs later, such as "button.command"
+    /// or "window.on-close"
+    /// </summary>
+    private static bool IsCommandSetting(string key) {
+        var setting = key.AsSpan(key.LastIndexOf('.') + 1).Trim();
+
+        return setting.Equals("command", StringComparison.OrdinalIgnoreCase) || setting.StartsWith("on-", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Whether a parameter's name can be written in a winset without being read as anything else
+    /// </summary>
+    private static bool IsPlainName(string name) {
+        for (var i = 0; i < name.Length; i++) {
+            if (char.IsWhiteSpace(name[i]) || char.IsControl(name[i]) || "\"';&?=!\\%+".Contains(name[i]) || (name[i] == ':' && i != 0))
+                return false;
+        }
+
+        return name.Length > 0;
     }
 
     /// <summary>
@@ -223,7 +246,8 @@ public static class ParamsHelpers {
 
     /// <summary>
     /// Makes winset params of url-encoded names and values, with every value in quotes so that all of it is used,
-    /// whatever is in it. They stay in order, with those that are repeated.
+    /// whatever is in it. They stay in order, with those that are repeated. One whose name would be read as more than a
+    /// name is left out.
     /// </summary>
     /// <param name="urlEncoded">The names and values, separated by '&amp;'</param>
     /// <param name="except">The name of a parameter to leave out</param>
@@ -236,15 +260,15 @@ public static class ParamsHelpers {
             if (equalsPos < 1)
                 continue;
 
-            var name = HttpUtility.UrlDecode(parameter.Substring(0, equalsPos));
-            if (name == except)
+            var name = HttpUtility.UrlDecode(parameter.Substring(0, equalsPos)).Trim();
+            if (name == except || !IsPlainName(name))
                 continue;
 
             if (result.Length > 0)
                 result.Append(';');
 
             var value = HttpUtility.UrlDecode(parameter.Substring(equalsPos + 1));
-            if (expandValue != null && name != "command")
+            if (expandValue != null && !IsCommandSetting(name))
                 value = expandValue(value);
 
             result.Append(name).Append('=').Append(new DMFPropertyString(value).AsArg());
