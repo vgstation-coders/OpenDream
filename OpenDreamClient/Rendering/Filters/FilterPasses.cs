@@ -17,7 +17,7 @@ public sealed class FilterPasses : IDisposable {
     /// <summary>
     /// The picture this makes can change while the filter doesn't: it uses a render_source, or its icon hasn't loaded yet
     /// </summary>
-    public bool CanChange => !string.IsNullOrEmpty(_renderSource) || _isIconLoading;
+    public bool CanChange => Passes.Count > 0 && (!string.IsNullOrEmpty(_renderSource) || _isIconLoading);
 
     private readonly DreamFilter _filter;
     private readonly IPrototypeManager _prototypeManager;
@@ -51,7 +51,7 @@ public sealed class FilterPasses : IDisposable {
     /// render_source each frame.
     /// </summary>
     public void UpdateIcon(IDreamResourceManager resourceManager, Dictionary<string, IRenderTexture> renderSourceLookup) {
-        if (_renderSource == null)
+        if (_renderSource == null || Passes.Count == 0)
             return;
 
         var shader = Passes[0].Shader;
@@ -160,6 +160,8 @@ public sealed class FilterPasses : IDisposable {
                 shader.SetParameter("flags", (int)alpha.Flags & 3);
                 break;
             }
+            case DreamFilterDisplace { Size: 0 }: // Even with FILTER_OVERLAY, which would draw the picture over itself
+                break;
             case DreamFilterDisplace displace: {
                 var shader = Add("displace");
                 shader.SetParameter("iconOffset", new Vector2(displace.X, displace.Y));

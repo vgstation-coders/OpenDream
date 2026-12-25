@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenDreamClient.Rendering.Filters;
+using OpenDreamClient.Resources;
 using OpenDreamShared.Dream;
 using Robust.Shared.Maths;
 using Robust.Shared.Prototypes;
@@ -35,6 +36,20 @@ public sealed partial class GameTests {
 
             Assert.That(passes.Passes, Is.Not.Empty);
             Assert.That(passes.GetSpace(new Box2i(Vector2i.Zero, icon), icon), Is.EqualTo(expected));
+        });
+    }
+
+    /// <summary>
+    /// A displace of size 0 does nothing in BYOND, also with FILTER_OVERLAY. vgstation13's plane masters have one.
+    /// </summary>
+    [Test]
+    public async Task DisplaceOfNothingChangesNothing([Values(0, 1)] int flags) {
+        await _client.WaitAssertion(() => {
+            var filter = new DreamFilterDisplace { Size = 0, Flags = flags, RenderSource = "map" };
+            using var passes = new FilterPasses(filter, _client.ResolveDependency<IPrototypeManager>());
+            passes.UpdateIcon(_client.ResolveDependency<IDreamResourceManager>(), new());
+
+            Assert.That(passes.Passes, Is.Empty);
         });
     }
 }
