@@ -1,3 +1,4 @@
+using System.Linq;
 using OpenDreamShared.Dream;
 
 namespace OpenDreamClient.Rendering.Filters;
@@ -12,23 +13,19 @@ public readonly struct FilterGroup : IEquatable<FilterGroup> {
 
     private const int WaveBounded = 2;
 
-    public readonly int Count;
+    public readonly DreamFilter[] Filters;
 
-    private readonly DreamFilter[] _filters;
-    private readonly int _start;
-
-    public DreamFilter First => _filters[_start];
-    public ReadOnlySpan<DreamFilter> Filters => _filters.AsSpan(_start, Count);
+    public DreamFilter First => Filters[0];
+    public int Count => Filters.Length;
 
     /// <param name="filters">All filters of an appearance</param>
     /// <param name="start">Which of them to start from. The ones after it that are drawn with it are found here.</param>
     public FilterGroup(DreamFilter[] filters, int start = 0) {
-        _filters = filters;
-        _start = start;
-        Count = 1;
+        var count = 1;
+        while (count < MaxCount && start + count < filters.Length && AreDrawnTogether(filters[start], filters[start + count]))
+            count++;
 
-        while (Count < MaxCount && start + Count < filters.Length && AreDrawnTogether(filters[start], filters[start + Count]))
-            Count++;
+        Filters = (count == filters.Length) ? filters : filters.Skip(start).Take(count).ToArray();
     }
 
     public bool Equals(FilterGroup other) => Filters.SequenceEqual(other.Filters);

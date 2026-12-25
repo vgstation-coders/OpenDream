@@ -5,29 +5,29 @@ uniform bool iconIsRendered; // It's a render_source: sRGB colors times their al
 uniform highp vec4 iconRegion; // The part of the texture to use: its left, bottom, right and top in pixels
 uniform highp vec2 iconOffset; // The filter's x and y
 
-highp vec4 iconTexel(highp vec2 texel) {
+highp vec4 iconTexel(highp vec2 texel, bool isStraight) {
     texel += 0.5;
     if (texel.x < iconRegion.x || texel.y < iconRegion.y || texel.x > iconRegion.z || texel.y > iconRegion.w)
         return vec4(0.0);
 
     highp vec2 uv = texel / vec2(textureSize(icon, 0));
-    if (iconIsRendered)
-        return texture2D(icon, uv);
+    highp vec4 color = iconIsRendered ? texture2D(icon, uv) : iconColor(icon, uv);
+    if (color.a == 0.0)
+        return vec4(0.0);
 
-    highp vec4 color = iconColor(icon, uv);
-    return vec4(color.rgb * color.a, color.a);
+    return (iconIsRendered || isStraight) ? color : vec4(color.rgb * color.a, color.a);
 }
 
-// Its color times its alpha. The position is in pixels from the middle of the picture, where the middle of the icon is too.
-// In between pixels it's a mix of them, as in BYOND.
-highp vec4 iconAt(highp vec2 position) {
+// Its color times its alpha. With isStraight that's only so for a render_source. The position is in pixels from the middle of
+// the picture, where the middle of the icon is too. In between pixels it's a mix of them, as in BYOND.
+highp vec4 iconAt(highp vec2 position, bool isStraight) {
     highp vec2 texel = position - iconOffset + (iconRegion.xy + iconRegion.zw) / 2.0 - 0.5;
     highp vec2 corner = floor(texel);
     highp vec2 part = texel - corner;
 
     return mix(
-        mix(iconTexel(corner), iconTexel(corner + vec2(1.0, 0.0)), part.x),
-        mix(iconTexel(corner + vec2(0.0, 1.0)), iconTexel(corner + vec2(1.0, 1.0)), part.x),
+        mix(iconTexel(corner, isStraight), iconTexel(corner + vec2(1.0, 0.0), isStraight), part.x),
+        mix(iconTexel(corner + vec2(0.0, 1.0), isStraight), iconTexel(corner + vec2(1.0, 1.0), isStraight), part.x),
         part.y
     );
 }

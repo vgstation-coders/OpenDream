@@ -64,7 +64,7 @@ public sealed partial record DreamFilterBloom : DreamFilter {
     [ViewVariables, DataField("threshold")] public Color Threshold;
     [ViewVariables, DataField("size")] public float Size;
     [ViewVariables, DataField("offset")] public float Offset;
-    [ViewVariables, DataField("alpha")] public float Alpha;
+    [ViewVariables, DataField("alpha")] public float Alpha; // That of the threshold, see DreamFilterHelpers
 }
 
 [Serializable, NetSerializable]
@@ -108,7 +108,7 @@ public sealed partial record DreamFilterLayer : DreamFilter {
     [ViewVariables, DataField("color")] public ColorMatrix Color = ColorMatrix.Identity;
     [ViewVariables, DataField("transform")] public Matrix3x2 Transform = Matrix3x2.Identity;
     [ViewVariables, DataField("blend_mode")] public float BlendMode;
-    [ViewVariables, DataField("alpha")] public float Alpha = 1f; // Unused
+    [ViewVariables, DataField("alpha")] public float Alpha = 1f; // Up to 1, not 255
 }
 
 [Serializable, NetSerializable]

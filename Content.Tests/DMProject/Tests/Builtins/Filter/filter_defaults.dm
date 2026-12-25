@@ -27,5 +27,10 @@
 	ASSERT(F.color == "#ff000080")
 	F.color = "#00ff00"
 	ASSERT(F:alpha == 255)
+	F = filter(type="bloom", threshold="#dddddd") // Or that of its threshold
+	ASSERT(F:alpha == 255)
+	F:alpha = 64
+	ASSERT(F:threshold == "#dddddd40")
 
+	ASSERT(WAVE_SIDEWAYS == 1 && WAVE_BOUNDED == 2)
 	ASSERT(FILTER_OVERLAY == 1 && FILTER_UNDERLAY == 2)

@@ -27,7 +27,7 @@ public sealed class FilterGroupTests {
         for (var i = 0; i < filters.Length;) {
             var group = new FilterGroup(filters, i);
 
-            Assert.That(group.Filters.ToArray(), Is.EqualTo(filters.Skip(i).Take(group.Count)));
+            Assert.That(group.Filters, Is.EqualTo(filters.Skip(i).Take(group.Count)));
             counts.Add(group.Count);
             i += group.Count;
         }

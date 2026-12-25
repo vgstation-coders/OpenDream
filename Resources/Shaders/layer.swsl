@@ -7,6 +7,7 @@ blend_mode none;
 // Draws the filter's icon over or below a picture. TEXTURE and the result are sRGB colors times their alpha.
 uniform highp mat4 colorMatrix; // The filter's color, see colormatrix.swsl
 uniform highp vec4 offsetVector;
+uniform bool isMatrix; // Rather than a plain color
 uniform highp float alpha;
 uniform highp vec4 inverseRows; // From the picture's middle to the icon's
 uniform highp vec2 inverseOffset;
@@ -20,24 +21,34 @@ void fragment() {
     highp vec2 fromMiddle = (UV - 0.5) / TEXTURE_PIXEL_SIZE;
     highp vec2 position = vec2(dot(inverseRows.xy, fromMiddle), dot(inverseRows.zw, fromMiddle)) + inverseOffset;
     highp vec2 edge = (iconRegion.zw - iconRegion.xy) / 2.0;
-    bool isOnIcon = abs(position.x) < edge.x && abs(position.y) < edge.y;
+    highp vec2 nudge = vec2(0.001, -0.001); // A pixel whose middle is on an edge is only in at the left and the top
+    highp vec2 inside = position + vec2(dot(inverseRows.xy, nudge), dot(inverseRows.zw, nudge));
+    bool isOnIcon = abs(inside.x) < edge.x && abs(inside.y) < edge.y;
 
     if (isOnIcon) {
-        highp vec4 layer = iconAt(clamp(position, 0.5 - edge, edge - 0.5)); // Its edges stay sharp
-        highp vec4 straight = layer.a > 0.0 ? vec4(layer.rgb / layer.a, layer.a) : vec4(0.0);
+        if (isMatrix) // Then it takes the nearest pixel
+            position = floor(position + edge) - edge + 0.5;
+        highp vec4 color = iconAt(clamp(position, 0.5 - edge, edge - 0.5), true); // Its edges stay sharp
+        bool isRenderMatrix = iconIsRendered && isMatrix;
 
-        straight = clamp(straight * colorMatrix + offsetVector, 0.0, 1.0);
-        straight.a = clamp(straight.a * alpha, 0.0, 1.0);
-        layer = vec4(straight.rgb * straight.a, straight.a);
+        // As in BYOND, a render_source's color stays times the alpha it had, unless there's a matrix
+        if (isRenderMatrix)
+            color.rgb = color.a > 0.0 ? color.rgb / color.a : vec3(0.0);
+        color = clamp(color * colorMatrix + offsetVector, 0.0, 1.0);
+        color.a = clamp(color.a * alpha, 0.0, 1.0);
+        if (isRenderMatrix)
+            color.rgb *= color.a;
+
+        highp vec4 layer = iconIsRendered ? color : vec4(color.rgb * color.a, color.a);
 
         if (blendMode == 2) // BLEND_ADD
             COLOR = vec4(picture.rgb + layer.rgb, layer.a + picture.a * (1.0 - layer.a));
         else if (blendMode == 3) // BLEND_SUBTRACT
             COLOR = isBelow ? vec4(layer.rgb - picture.rgb, layer.a) : vec4(picture.rgb - layer.rgb, picture.a);
         else if (blendMode == 4) // BLEND_MULTIPLY
-            COLOR = vec4(picture.rgb * (straight.rgb + 1.0 - layer.a), picture.a);
+            COLOR = vec4(picture.rgb * (color.rgb + 1.0 - color.a), picture.a);
         else if (blendMode == 5) // BLEND_INSET_OVERLAY
-            COLOR = vec4(layer.rgb * picture.a + picture.rgb * (1.0 - layer.a), picture.a);
+            COLOR = picture.a > 0.0 ? vec4(layer.rgb + picture.rgb * (1.0 - layer.a), picture.a) : picture;
         else if (isBelow)
             COLOR = picture + layer * (1.0 - picture.a);
         else

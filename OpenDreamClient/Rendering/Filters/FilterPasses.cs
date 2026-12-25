@@ -335,6 +335,7 @@ public sealed class FilterPasses : IDisposable {
                 shader.SetParameter("iconOffset", Vector2.Zero); // See Prepare()
                 shader.SetParameter("colorMatrix", layer.Color.GetMatrix4());
                 shader.SetParameter("offsetVector", layer.Color.GetOffsetVector());
+                shader.SetParameter("isMatrix", !layer.Color.IsPlainColor());
                 shader.SetParameter("alpha", layer.Alpha);
                 shader.SetParameter("isBelow", isBelow);
                 shader.SetParameter("blendMode", (int)blendMode);
@@ -426,7 +427,7 @@ public sealed class FilterPasses : IDisposable {
     /// The waves that do something, with how far and in which direction it is from one crest to the next
     /// </summary>
     private IEnumerable<(DreamFilterWave Wave, Vector2 Period)> GetWaves() {
-        foreach (var filter in _group.Filters.ToArray()) {
+        foreach (var filter in _group.Filters) {
             var wave = (DreamFilterWave)filter;
             var period = new Vector2(wave.X, wave.Y);
 
@@ -472,7 +473,7 @@ public sealed class FilterPasses : IDisposable {
     }
 
     private void AddBloom(DreamFilterBloom bloom) {
-        var alpha = Math.Clamp(bloom.Alpha, 0, 255) / 255;
+        var alpha = bloom.Threshold.A;
         if (alpha == 0 || (bloom.Size <= 0 && bloom.Offset <= 0))
             return;
 

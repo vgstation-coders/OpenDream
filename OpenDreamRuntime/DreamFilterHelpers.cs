@@ -136,6 +136,7 @@ public static class DreamFilterHelpers {
 
         var newFilter = filter with { };
         field.SetValue(newFilter, newValue);
+        UpdateColorAlpha(newFilter, varName);
         return newFilter;
     }
 
@@ -192,6 +193,8 @@ public static class DreamFilterHelpers {
             case DreamFilterDropShadow shadow when varName == "alpha": shadow.Color.A = ToColorAlpha(shadow.Alpha); break;
             case DreamFilterOutline outline when varName == "color": outline.Alpha = MathF.Round(outline.Color.A * 255); break;
             case DreamFilterOutline outline when varName == "alpha": outline.Color.A = ToColorAlpha(outline.Alpha); break;
+            case DreamFilterBloom bloom when varName == "threshold": bloom.Alpha = MathF.Round(bloom.Threshold.A * 255); break;
+            case DreamFilterBloom bloom when varName == "alpha": bloom.Threshold.A = ToColorAlpha(bloom.Alpha); break;
         }
 
         static float ToColorAlpha(float alpha) => Math.Clamp(alpha, 0, 255) / 255;

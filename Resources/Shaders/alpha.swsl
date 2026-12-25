@@ -17,11 +17,11 @@ void fragment() {
     highp vec4 shown;
     highp float mask; // Only its alpha counts, whatever its color
     if (isSwapped) {
-        shown = iconAt(fromMiddle + iconOffset);
+        shown = iconAt(fromMiddle + iconOffset, false);
         mask = pictureAt(position - iconOffset).a;
     } else {
         shown = zTexture(UV);
-        mask = iconAt(fromMiddle).a;
+        mask = iconAt(fromMiddle, false).a;
     }
 
     COLOR = shown * (isInverse ? 1.0 - mask : mask);
