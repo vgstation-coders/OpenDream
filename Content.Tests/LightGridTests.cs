@@ -269,6 +269,31 @@ public sealed class LightGridTests {
         }
     }
 
+    [Test]
+    public void ShownLightIsAsInByond() {
+        Assert.Multiple(() => {
+            Assert.That(LightGrid.ShownOnCorner(new(0.5f, 0.25f, 0), Vector3.Zero), Is.EqualTo(new Vector3(0.5f, 0.25f, 0)));
+            Assert.That(LightGrid.ShownOnCorner(new(2, 1, 0.5f), Vector3.Zero), Is.EqualTo(new Vector3(1, 0.5f, 0.25f)), "Keeps the color");
+            Assert.That(LightGrid.ShownOnCorner(new(0.51f, 0, 0.004f), Vector3.Zero), Is.EqualTo(new Vector3(33 / 64f, 0, 0)), "Rounded");
+            Assert.That(LightGrid.ShownOnCorner(new(0.5f, -1, 0), Vector3.Zero), Is.EqualTo(new Vector3(0.5f, -1, 0)), "One color taken away");
+            Assert.That(LightGrid.ShownOnCorner(new(0, -1, -0.5f), Vector3.Zero), Is.EqualTo(Vector3.Zero), "All colors taken away");
+            Assert.That(LightGrid.ShownOnCorner(Vector3.Zero, new(0.51f)), Is.EqualTo(new Vector3(0.51f)), "Not under the sky");
+        });
+    }
+
+    [Test]
+    public void LightIsSmoothedBetweenCorners() {
+        var middle = new Vector2(0.5f, 0.5f);
+        var near = LightGrid.SmoothFalloff(middle, 4, new(2, 0));
+        var far = LightGrid.SmoothFalloff(middle, 4, new(3, 0));
+
+        Assert.Multiple(() => {
+            Assert.That(near, Is.EqualTo(LightGrid.Falloff(2.5f, 4)).Within(0.0001f), "On a corner");
+            Assert.That(LightGrid.SmoothFalloff(middle, 4, new(2.5f, 0)), Is.EqualTo((near + far) / 2).Within(0.0001f));
+            Assert.That(LightGrid.SmoothFalloff(middle, 4, new(5.5f, 0)), Is.Zero, "Too far away");
+        });
+    }
+
     /// <param name="rows">From the top. W is a wall.</param>
     private static LightGrid Map(params string[] rows) {
         var grid = new LightGrid();
