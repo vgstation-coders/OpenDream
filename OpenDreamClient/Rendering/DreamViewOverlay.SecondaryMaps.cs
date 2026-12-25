@@ -174,7 +174,7 @@ internal sealed partial class DreamViewOverlay {
     /// the lowest x and y where the atom is. What's on them is drawn as far as this client knows it, which for a screen
     /// object is everything (ServerScreenOverlaySystem sends it).
     /// </summary>
-    private void ProcessVisTurfs(VisTurf[] visTurfs, RendererMetaData parent, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis) {
+    private void ProcessVisTurfs(VisTurf[] visTurfs, RendererMetaData parent, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis) {
         // A turf with turfs in its vis_contents would show itself forever
         if (_collectingVisTurfs)
             return;
@@ -184,7 +184,7 @@ internal sealed partial class DreamViewOverlay {
 
         _collectingVisTurfs = true;
         try {
-            ProcessVisTurfs(visTurfs, z, lowestTile, highestTile, new MapId(z), gridUid, grid, parent, ref tieBreaker, result, seeVis);
+            ProcessVisTurfs(visTurfs, z, lowestTile, highestTile, new MapId(z), gridUid, grid, parent, isScreen, ref tieBreaker, result, seeVis);
         } finally {
             _collectingVisTurfs = false;
         }
@@ -218,7 +218,7 @@ internal sealed partial class DreamViewOverlay {
     }
 
     private void ProcessVisTurfs(VisTurf[] visTurfs, int z, Vector2i lowestTile, Vector2i highestTile, MapId mapId, EntityUid gridUid,
-        MapGridComponent grid, RendererMetaData parent, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis) {
+        MapGridComponent grid, RendererMetaData parent, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis) {
         // Where the lowest turf is drawn in the client's view, see CollectVisibleSprites()
         var origin = _mapSystem.GridTileToWorld(gridUid, grid, lowestTile).Position - Vector2.One;
 
@@ -237,7 +237,7 @@ internal sealed partial class DreamViewOverlay {
             var flick = _appearanceSystem.GetTurfFlick(tilePos.X, tilePos.Y, z);
 
             tieBreaker++;
-            ProcessIconComponents(turfIcon, parent.Position + worldPos - origin, EntityUid.Invalid, parent.IsScreen, true, ref tieBreaker, result,
+            ProcessIconComponents(turfIcon, parent.Position + worldPos - origin, EntityUid.Invalid, isScreen, true, ref tieBreaker, result,
                 seeVis, parent, turfCoords: new Vector3(tilePos.X, tilePos.Y, z), flick: flick);
         }
 
@@ -258,7 +258,7 @@ internal sealed partial class DreamViewOverlay {
 
             tieBreaker++;
             var firstSprite = result.Count;
-            ProcessIconComponents(sprite.Icon, parent.Position + worldPos - new Vector2(0.5f) - origin, entity, parent.IsScreen, true, ref tieBreaker,
+            ProcessIconComponents(sprite.Icon, parent.Position + worldPos - new Vector2(0.5f) - origin, entity, isScreen, true, ref tieBreaker,
                 result, seeVis, parent, flick: _appearanceSystem.GetMovableFlick(entity));
             if (!_lightmapActive || gridUid == _lightmapGrid) // The lighting is the lightmap's, if it's of this z-level
                 ShowLightmap(result, firstSprite, entityTile);

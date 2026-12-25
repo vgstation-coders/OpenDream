@@ -32,7 +32,14 @@
 	shown_turf.layer = 2.5
 	holder.vis_contents = list(part(6), part(2), shown_turf)
 
-	for(var/obj/O in list(part(5), holder, part(3)))
+	// Behind the map, with what takes its layer
+	var/obj/background = part(BACKGROUND_LAYER + 1)
+	var/obj/inheriting = part(7)
+	inheriting.name = "layer inherited"
+	inheriting.vis_flags = VIS_INHERIT_LAYER
+	background.vis_contents = list(inheriting)
+
+	for(var/obj/O in list(part(5), holder, part(3), background))
 		O.screen_loc = "1,1"
 		C.screen += O
 

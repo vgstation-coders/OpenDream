@@ -36,6 +36,7 @@ public sealed partial class GameTests {
                     .Where(name => name?.StartsWith("layer ") is true);
 
                 Assert.That(drawn, Is.EqualTo(new[] {
+                    "layer 20001", "layer inherited", // With BACKGROUND_LAYER
                     "layer 2.5", "layer 9", // On the map
                     "layer 2", "layer 2.5", "layer 3", "layer 4", "layer 4 overlay", "layer 5", "layer 6", "layer 9"
                 }));

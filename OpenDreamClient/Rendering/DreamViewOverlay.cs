@@ -434,6 +434,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             //BYOND also floats a layer of 0 on overlays, underlays and images (but not on vis_contents)
             var isFloatLayer = isVisChild ? effectiveLayer < 0 : effectiveLayer <= 0;
             current.Layer = isFloatLayer ? parentIcon.Layer : effectiveLayer;
+            if (isFloatLayer || (isVisChild && (current.VisFlags & VisFlags.InheritLayer) != 0))
+                current.IsScreen = parentIcon.IsScreen; // With BACKGROUND_LAYER, it goes behind the map with its parent
             current.AttachTo(parentIcon, attachedAs ?? (isVisChild ? AttachedOrder.VisContent : AttachedOrder.Overlay),
                 isVisChild ? 0 : Math.Min(0, effectiveLayer));
 
@@ -582,7 +584,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // and turfs in vis_contents, which have no entity
         if (icon.Appearance.VisTurfs.Length > 0)
-            ProcessVisTurfs(icon.Appearance.VisTurfs, current, ref tieBreaker, result, seeVis);
+            ProcessVisTurfs(icon.Appearance.VisTurfs, current, isScreen, ref tieBreaker, result, seeVis);
 
         //maptext is basically just an image of rendered text added as an overlay
         if(icon.Appearance.Maptext != null){ //if has maptext
