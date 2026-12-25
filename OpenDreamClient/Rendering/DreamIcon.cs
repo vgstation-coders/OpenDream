@@ -73,6 +73,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     // and the last junction icon state worked out for a turn
     private AtomDirection _drawnDirection;
     private string? _drawnIconState;
+    private ColorMatrix _drawnColorMatrix; // Also has the color of what this is on, which can change without this
     private DMIResource? _turnDMI;
     private string? _turnFromState, _turnToState;
     private int _turnHeading;
@@ -82,7 +83,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         get;
         private set {
             if (field != null)
-                renderTargetPool.Return(field);
+                renderTargetPool.ReturnAtEndOfFrame(field); // Something else may have been drawn with it this frame
             field = value;
         }
     }
@@ -154,9 +155,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 iconState = TurnJunction(dmi, iconState, heading);
             }
 
-            if (direction != _drawnDirection || iconState != _drawnIconState) {
+            if (direction != _drawnDirection || iconState != _drawnIconState || !_drawnColorMatrix.Equals(iconMetaData.ColorMatrixToApply)) {
                 _drawnDirection = direction;
                 _drawnIconState = iconState;
+                _drawnColorMatrix = iconMetaData.ColorMatrixToApply;
                 _textureDirty = true;
             }
 

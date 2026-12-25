@@ -10,6 +10,8 @@ public sealed class MovableContentsList(DreamObjectDefinition listDef, DreamObje
     /// </summary>
     private List<DreamObjectMovable>? _movables;
 
+    public DreamObjectMovable? First => _movables is { Count: > 0 } ? _movables[0] : null;
+
     /// <summary>
     /// Keeps the list up to date. Only for <see cref="DreamObjectMovable.SetLoc"/>, which everything that changes
     /// this list goes through.
