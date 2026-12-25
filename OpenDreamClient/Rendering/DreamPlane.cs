@@ -6,6 +6,12 @@ namespace OpenDreamClient.Rendering;
 
 internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable {
     public IRenderTexture RenderTarget => _temporaryRenderTarget ?? mainRenderTarget;
+
+    /// <summary>
+    /// The plane's sprites, without what the plane master does to them
+    /// </summary>
+    public Texture SpritesTexture => mainRenderTarget.Texture;
+
     public RendererMetaData? Master;
     public bool Enabled = true;
 
@@ -88,13 +94,13 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 Master.SetRenderedTexture(mainRenderTarget.Texture);
                 var texture = Master.GetTexture(overlay, handle);
                 Master.TextureOverride = null;
-                Master.PlaneCoverage = null; // It has the matrix now
                 if (texture == null)
                     return;
 
-                handle.UseShader(overlay.GetBlendAndColorShader(Master, Master.DrawnIsRendered, useOverlayMode: true));
+                handle.UseShader(overlay.GetBlendAndColorShader(Master, Master.DrawnIsRendered, ignoreColor: true, useOverlayMode: true));
                 handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(_temporaryRenderTarget.Size, Master.MainIcon?.TextureRenderOffset ?? Vector2.Zero));
-                handle.DrawTextureRect(texture, new Box2(Vector2.Zero, texture.Size), Master.ColorToApply);
+                handle.DrawTextureRect(texture, new Box2(Vector2.Zero, texture.Size),
+                    Master.ColorToApply with { A = Master.ColorToApply.A * Master.AlphaToApply });
             }, new Color());
         }
     }

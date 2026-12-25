@@ -155,6 +155,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _appearanceSystem = _entitySystemManager.GetEntitySystem<ClientAppearanceSystem>();
         _screenOverlaySystem = _entitySystemManager.GetEntitySystem<ClientScreenOverlaySystem>();
         _clientMobSystem = _entitySystemManager.GetEntitySystem<ClientMobSystem>();
+        _clientColorSystem = _entitySystemManager.GetEntitySystem<ClientColorSystem>();
         _imagesSystem = _entitySystemManager.GetEntitySystem<ClientImagesSystem>();
         _spriteSystem = _entitySystemManager.GetEntitySystem<DMISpriteSystem>();
 
@@ -306,6 +307,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         UpdateLightmap(worldHandle, eyeCoords.Position, tiles, (sight & SightFlags.SeeTurfs) != 0);
 
         CollectVisibleSprites(tiles, gridUid, grid, eye, eyeTile, mob, seeVis, sight, worldAABB, lookupAABB);
+        ApplyClientColor();
         ClearPlanes();
         ProcessSprites(worldHandle, targetSize, worldAABB);
         CollectScreenTexts(args.Viewport, viewportSize, worldAABB);
@@ -380,6 +382,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             // The icon a KEEP_TOGETHER group is of has its color, alpha, transform and blend mode applied to the whole group once it's drawn.
             // Anything further down inherits them from what it's on, as it would without a group.
             var parentAppliesToGroup = keepTogether && !parentIcon.InKeepTogetherGroup;
+
+            current.AppearanceFlags |= parentIcon.AppearanceFlags & AppearanceFlags.NoClientColor;
 
             if(isVisChild) {
                 current.IsVisContent = true;
@@ -488,7 +492,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             renderTargetPlaceholder.Layer = current.Layer;
             renderTargetPlaceholder.RenderSource = current.RenderTarget;
             renderTargetPlaceholder.MouseOpacity = current.MouseOpacity;
-            renderTargetPlaceholder.AppearanceFlags = current.AppearanceFlags;
+            renderTargetPlaceholder.AppearanceFlags = current.AppearanceFlags | AppearanceFlags.NoClientColor;
             renderTargetPlaceholder.AttachTo(current, AttachedOrder.RenderTarget);
             result.Add(renderTargetPlaceholder);
         }
@@ -782,6 +786,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             AddDrawnLayer(iconMetaData, clickable, clickable == frame ? drawMatrix : CalculateDrawingMatrix(iconMetaData.TransformToApply,
                 pixelPosition - iconMetaData.MainIcon!.TextureRenderOffset + iconMetaData.DrawnOffset, clickable.Size, renderTargetSize), colorToApply.A);
         }
+        if (GetClientColorMatrix(iconMetaData) is { } clientColor)
+            shader = clientColor.GetShader(shader, iconMetaData, ref colorToApply);
 
         DrawSpriteQuad(handle, frame, frame.Size, drawMatrix, colorToApply, iconMetaData, renderTargetSize, shader, project3D);
     }
@@ -806,9 +812,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
             matrix *= Matrix3x2.CreateScale(_drawScale);
 
         // BYOND draws them onto an image first and then that on the map. That only makes a difference if they're cut off at its
-        // edges, or if where one is over another would show.
+        // edges, or if where one is over another would show. And a client.color is applied after the particles' own colors.
         const int maxImageSize = 4096;
-        var isPlain = (!cutOff && color.A >= 1 && sprite.BlendMode is BlendMode.Default or BlendMode.Overlay &&
+        var clientColor = GetClientColorMatrix(sprite);
+        var isPlain = (!cutOff && color.A >= 1 && clientColor == null && sprite.BlendMode is BlendMode.Default or BlendMode.Overlay &&
                        sprite.ColorMatrixToApply.Equals(ColorMatrix.Identity)) ||
                       size.X > maxImageSize || size.Y > maxImageSize; // Not every graphics card has room for that
         if (isPlain) {
@@ -824,7 +831,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }, new Color());
         _renderTargetPool.ReturnAtEndOfFrame(image);
 
-        handle.UseShader(IsDrawingCoverage ? GetSpriteShader(sprite, isRendered: true) : GetBlendAndColorShader(sprite, isRendered: true, isGroup: true));
+        var shader = IsDrawingCoverage ? GetSpriteShader(sprite, isRendered: true) : GetBlendAndColorShader(sprite, isRendered: true, isGroup: true);
+        handle.UseShader(clientColor?.GetShader(shader, sprite.ColorMatrixToApply, ref color) ?? shader);
         handle.SetTransform(matrix);
         handle.DrawTextureRect(image.Texture, Box2.FromDimensions(Vector2.Zero, size), color);
     }
@@ -986,7 +994,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                         if (plane.Master.RenderTarget?.StartsWith('*') is true)
                             continue;
 
-                        plane.Master.SetRenderedTexture(plane.RenderTarget.Texture);
+                        plane.Master.SetRenderedTexture(plane.SpritesTexture); // Drawing it applies its colors and filters
                         DrawIcon(handle, target.Size, plane.Master, Vector2.Zero);
                     } else {
                         DrawPlaneTexture(handle, plane.RenderTarget.Texture, target.Size);

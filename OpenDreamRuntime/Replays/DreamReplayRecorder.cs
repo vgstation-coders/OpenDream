@@ -339,6 +339,7 @@ public sealed partial class DreamReplayRecorder {
         _entitySystemManager.TryGetEntitySystem<ServerScreenOverlaySystem>(out var screenSystem);
         _entitySystemManager.TryGetEntitySystem<ServerClientImagesSystem>(out var imagesSystem);
         _entitySystemManager.TryGetEntitySystem<ServerClientMobSystem>(out var clientMobSystem);
+        _entitySystemManager.TryGetEntitySystem<ServerClientColorSystem>(out var clientColorSystem);
         foreach (var connection in _dreamManager.Connections) {
             if (connection.Session is not { } session || connection.Client is not { } client)
                 continue;
@@ -352,6 +353,8 @@ public sealed partial class DreamReplayRecorder {
 
             if (clientMobSystem != null)
                 messages.Add(new ReplayClientEventMessage { User = session.UserId, Event = clientMobSystem.MakeMobEvent(connection.Mob) });
+            if (clientColorSystem?.MakeColorEvent(client) is { } colorEvent)
+                messages.Add(new ReplayClientEventMessage { User = session.UserId, Event = colorEvent });
 
             if (screenSystem != null) {
                 foreach (var screenObject in client.Screen.Enumerate()) {

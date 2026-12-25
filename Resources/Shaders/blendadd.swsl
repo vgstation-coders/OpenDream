@@ -31,8 +31,11 @@ void fragment() {
 
     highp vec4 atomColor = zToSrgb(MODULATE);
 
+    // A matrix can make a color brighter than full. BYOND limits it before the alpha.
+    highp vec3 added = clamp(COLOR.rgb * atomColor.rgb, 0.0, 1.0);
+
     // The engine adds rgb * alpha to the color, but alpha * alpha to the alpha
     highp float root = sqrt(clamp(COLOR.a * atomColor.a, 0.0, 1.0));
-    COLOR = vec4(COLOR.rgb * atomColor.rgb * root, root);
+    COLOR = vec4(added * root, root);
     MODULATE = vec4(1.0);
 }

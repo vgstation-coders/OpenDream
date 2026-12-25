@@ -61,6 +61,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
     [Dependency] private ClientAppearanceSystem _appearanceSystem = default!;
     [Dependency] private ClientScreenOverlaySystem _screenSystem = default!;
     [Dependency] private ClientImagesSystem _imagesSystem = default!;
+    [Dependency] private ClientColorSystem _clientColorSystem = default!;
 
     private static readonly ResPath ReplayInterfaceFile = new("/OpenDream/ReplayInterface.dmf");
 
@@ -334,6 +335,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
         _screen.Clear();
         _screenSystem.ScreenObjects.Clear();
         _imagesSystem.ClearClientImages();
+        _clientColorSystem.Reset();
         _soundEngine.StopAllChannels();
         _timing.TimeScale = 1;
 
@@ -509,18 +511,23 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
 
         var images = new List<AddClientImageEvent>();
         ReplayClientInfoMessage? clientInfo = null;
+        ClientColorEvent? clientColor = null;
         if (ShownPlayer() is { } user && _playerEvents.TryGetValue(user, out var events)) {
             for (; _eventCursor < events.Count && events[_eventCursor].Index <= index; _eventCursor++) {
                 switch (events[_eventCursor].Message) {
                     case ReplayClientResetMessage:
                         _screen.Clear();
                         images.Clear();
+                        clientColor = null;
                         break;
                     case ReplayClientInfoMessage info:
                         clientInfo = info;
                         break;
                     case ReplayClientEventMessage { Event: ClientMobEvent mob }:
                         _followedMob = mob.Mob;
+                        break;
+                    case ReplayClientEventMessage { Event: ClientColorEvent color }:
+                        clientColor = color;
                         break;
                     case ReplayClientEventMessage { Event: AddScreenObjectEvent add }:
                         _screen.Add(add.ScreenObject);
@@ -542,10 +549,13 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
             }
         }
 
-        // The free camera sees no one's images
+        // The free camera sees no one's images or client.color
+        _clientColorSystem.Reset();
         if (_followedPlayer != null) {
             foreach (var image in images)
                 _imagesSystem.AddClientImage(image);
+            if (clientColor != null)
+                _clientColorSystem.SetColor(clientColor);
         }
 
         ApplyClientInfo(_followedPlayer != null ? clientInfo : null);
@@ -565,6 +575,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
                 case ReplayClientResetMessage:
                     _screen.Clear();
                     _imagesSystem.ClearClientImages();
+                    _clientColorSystem.Reset();
                     break;
                 case ReplayClientInfoMessage info:
                     if (_followedPlayer != null)
@@ -572,6 +583,10 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
                     break;
                 case ReplayClientEventMessage { Event: ClientMobEvent mob }:
                     _followedMob = mob.Mob;
+                    break;
+                case ReplayClientEventMessage { Event: ClientColorEvent color }:
+                    if (_followedPlayer != null)
+                        _clientColorSystem.SetColor(color);
                     break;
                 case ReplayClientEventMessage { Event: AddScreenObjectEvent add }:
                     _screen.Add(add.ScreenObject);

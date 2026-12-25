@@ -1,0 +1,18 @@
+blend_mode none;
+light_mode unshaded;
+
+// Puts a finished drop shadow, TEXTURE, below a picture or on it. All in sRGB colors times their alpha.
+uniform sampler2D picture;
+uniform bool isInset;
+
+void fragment() {
+    highp vec4 shadow = zTexture(UV);
+    highp vec4 shown = texture2D(picture, UV);
+
+    if (!isInset)
+        COLOR = shown + shadow * (1.0 - shown.a);
+    else if (shown.a > 0.0)
+        COLOR = vec4(shown.rgb * (1.0 - shadow.a) + shadow.rgb, shown.a);
+    else
+        COLOR = vec4(0.0);
+}

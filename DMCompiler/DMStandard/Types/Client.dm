@@ -46,7 +46,7 @@
 	var/timezone as opendream_readonly|opendream_nocompiletimeset
 
 	var/script as opendream_unimplemented
-	var/color = 0 as opendream_unimplemented
+	var/color
 	var/control_freak as opendream_unimplemented
 	var/mouse_pointer_icon
 	var/preload_rsc = 1 as opendream_unimplemented

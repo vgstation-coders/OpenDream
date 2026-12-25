@@ -17,6 +17,14 @@ public sealed class DreamObjectClient : DreamObject {
     public bool ShowPopupMenus { get; private set; } = true;
     public IconResource? CursorIcon;
 
+    /// <summary>An appearance with client.color, or null if it was never set. <see cref="ServerClientColorSystem"/> sets it.</summary>
+    public ImmutableAppearance? Color;
+
+    /// <summary>What animate() is doing to the color</summary>
+    public SpriteAnimations? ColorAnimations;
+
+    private readonly ServerClientColorSystem? _colorSystem;
+
     public DreamObjectClient(DreamObjectDefinition objectDefinition, DreamConnection connection, ServerScreenOverlaySystem? screenOverlaySystem, ServerClientImagesSystem? clientImagesSystem) : base(objectDefinition) {
         Connection = connection;
         Screen = new(ObjectTree, screenOverlaySystem, Connection);
@@ -26,6 +34,9 @@ public sealed class DreamObjectClient : DreamObject {
         DreamManager.Clients.Add(this);
 
         View = DreamManager.WorldInstance.DefaultView;
+
+        if (EntityManager.TrySystem(out _colorSystem) && objectDefinition.Variables.TryGetValue("color", out var color))
+            _colorSystem.SetColor(this, color);
     }
 
     protected override void HandleDeletion() {
@@ -123,6 +134,9 @@ public sealed class DreamObjectClient : DreamObject {
                 return true;
             case "mouse_pointer_icon":
                 value = CursorIcon is null ? DreamValue.Null : new(CursorIcon);
+                return true;
+            case "color":
+                value = Color is null ? DreamValue.Null : AtomManager.GetAppearanceVar(Color, varName);
                 return true;
             default:
                 return base.TryGetVar(varName, out value);
@@ -249,6 +263,9 @@ public sealed class DreamObjectClient : DreamObject {
 
                 break;
             }
+            case "color":
+                _colorSystem?.SetColor(this, value);
+                break;
             case "statpanel":
                 if (!value.TryGetValueAsString(out var statPanel))
                     return;

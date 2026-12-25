@@ -36,6 +36,12 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public Color ColorToApply;
     public ColorMatrix ColorMatrixToApply;
     public float AlphaToApply;
+
+    /// <summary>
+    /// The client.color to draw this with. It's already in <see cref="ColorToApply"/> instead if it can be.
+    /// </summary>
+    public ClientColorMatrix? ClientColor;
+
     public Matrix3x2 TransformToApply;
     public Vector2 RenderPosOffset;
     public string? RenderSource;
@@ -195,6 +201,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         ColorToApply = Color.White;
         ColorMatrixToApply = ColorMatrix.Identity;
         AlphaToApply = 1.0f;
+        ClientColor = null;
         TransformToApply = Matrix3x2.Identity;
         RenderPosOffset = Vector2.Zero;
         RenderSource = "";

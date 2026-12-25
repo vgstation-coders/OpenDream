@@ -173,7 +173,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
             var animationFrame = flick != null ? flickFrame : GetAnimationFrame(iconState, direction);
             if (!iconMetaData.WithoutFilters) { // The cached texture has them
-                if (CachedTexture != null && !_textureDirty && flick == null) {
+                if (CachedTexture != null && !_textureDirty && flick == null && NeedsFullRender(iconMetaData)) {
                     iconMetaData.DrawnLayers = _cachedLayers;
                     iconMetaData.DrawnIsRendered = true;
                     return CachedTexture.Texture;
@@ -190,7 +190,8 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         if (frame == null) {
             CachedTexture = null;
         } else if (!NeedsFullRender(iconMetaData)) {
-            CachedTexture = null; // It had filters or a color matrix before, such as those of an animate() that ended
+            // It had filters or a color matrix before, such as those of an animate() that ended, or no client.color
+            CachedTexture = null;
             TextureRenderOffset = Vector2.Zero;
             if (textureOverride != null)
                 iconMetaData.DrawnLayers = iconMetaData.OverrideLayers;
@@ -214,11 +215,12 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
 
     /// <summary>
     /// Whether this has filters or a color matrix, and so is drawn onto a render target of its own first. Its color and alpha
-    /// don't need that. They're applied as it's drawn, and sprites of the same icon can be drawn all at once.
+    /// don't need that. They're applied as it's drawn, and sprites of the same icon can be drawn all at once. Nor does its
+    /// color matrix with a client.color, which is applied right after it.
     /// </summary>
     public bool NeedsFullRender(RendererMetaData iconMetaData) {
         return (!iconMetaData.WithoutFilters && Appearance?.Filters.Length > 0) ||
-               !iconMetaData.ColorMatrixToApply.Equals(ColorMatrix.Identity);
+               (iconMetaData.ClientColor == null && !iconMetaData.ColorMatrixToApply.Equals(ColorMatrix.Identity));
     }
 
     /// <summary>
@@ -425,11 +427,15 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// <returns>The final texture</returns>
     [SuppressMessage("ReSharper", "AccessToModifiedClosure")] // RenderInRenderTarget executes immediately, shouldn't be an issue
     private IRenderTexture FullRenderTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture frame, out TextureLayers layers) {
+        var filters = iconMetaData.MainIcon!.Appearance!.Filters;
+        var spaces = new Box2i[filters.Length]; // What each filter can draw on, from the bottom left of the frame
+        var space = new Box2i(Vector2i.Zero, frame.Size);
         Vector2 requiredRenderSpace = frame.Size;
-        foreach (var filter in iconMetaData.MainIcon!.Appearance!.Filters) {
-            var requiredSpace = filter.CalculateRequiredRenderSpace(frame.Size,
-                renderSource => viewOverlay.RenderSourceLookup.GetValueOrDefault(renderSource)?.Size ?? new(0, 0));
+        for (var i = 0; i < filters.Length; i++) {
+            var passes = appearanceSystem.GetFilterPasses(filters[i], viewOverlay.RenderSourceLookup);
+            var requiredSpace = passes.GetRenderSpace(space, frame.Size);
 
+            spaces[i] = space = passes.GetSpace(space, frame.Size);
             requiredRenderSpace = Vector2.Max(requiredRenderSpace, requiredSpace);
         }
 
@@ -459,32 +465,37 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
         }, Color.Black.WithAlpha(0));
 
-        foreach (DreamFilter filterId in iconMetaData.MainIcon!.Appearance!.Filters) {
-            ShaderInstance s = appearanceSystem.GetFilterShader(filterId, viewOverlay.RenderSourceLookup);
+        for (var i = 0; i < filters.Length; i++) {
+            var passes = appearanceSystem.GetFilterPasses(filters[i], viewOverlay.RenderSourceLookup);
+            var drawn = spaces[i].Translated(pong.Size / 2 - frame.Size / 2);
+            var picture = pong; // As it is before this filter
 
-            handle.RenderInRenderTarget(ping, () => {
-                handle.UseShader(s);
-
-                // Technically this should be ping.Size, but they are the same size so avoid the extra closure alloc
-                handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero));
-                handle.DrawTextureRect(pong.Texture, new Box2(Vector2.Zero, pong.Size));
-            }, Color.Black.WithAlpha(0));
-
-            // The blur filter runs a more performant two passes
-            if (filterId.FilterType == "blur") {
-                s = appearanceSystem.GetFilterShader(filterId with {FilterType = "blur_vertical"}, viewOverlay.RenderSourceLookup);
-                (ping, pong) = (pong, ping);
+            for (var j = 0; j < passes.Passes.Count; j++) {
+                var (shader, needsPicture) = passes.Passes[j];
+                var isLast = j == passes.Passes.Count - 1;
+                if (needsPicture)
+                    shader.SetParameter("picture", picture.Texture);
 
                 handle.RenderInRenderTarget(ping, () => {
-                    handle.UseShader(s);
+                    // What the last one needs may take more room than what it makes
+                    var box = isLast ? drawn : new Box2i(Vector2i.Zero, pong.Size);
+
+                    handle.UseShader(shader);
 
                     // Technically this should be ping.Size, but they are the same size so avoid the extra closure alloc
                     handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, Vector2.Zero));
-                    handle.DrawTextureRect(pong.Texture, new Box2(Vector2.Zero, pong.Size));
+                    handle.DrawTextureRectRegion(pong.Texture, box, subRegion: new UIBox2(box.Left, pong.Size.Y - box.Top, box.Right, pong.Size.Y - box.Bottom));
                 }, Color.Black.WithAlpha(0));
+
+                (ping, pong) = (pong, ping);
+                if (ping == picture && !isLast)
+                    ping = renderTargetPool.Rent(pong.Size); // A later one may need the picture
             }
 
-            (ping, pong) = (pong, ping);
+            if (picture != ping && picture != pong)
+                renderTargetPool.Return(picture);
+            if (passes.CanChange)
+                _textureDirty = true;
         }
 
         layers = new TextureLayers();
