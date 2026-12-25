@@ -235,12 +235,10 @@ public sealed partial class AtomManager {
                 break;
             case "color":
                 if(value.TryGetValueAsDreamList(out var list)) {
-                    if(DreamProcNativeHelpers.TryParseColorMatrix(list, out var matrix)) {
+                    if(DreamProcNativeHelpers.TryParseColorMatrix(list, out var matrix))
                         appearance.SetColor(in matrix);
-                        break;
-                    }
 
-                    throw new ArgumentException($"Cannot set appearance's color to {value}");
+                    break;
                 }
 
                 value.TryGetValueAsString(out var colorString);
@@ -420,7 +418,7 @@ public sealed partial class AtomManager {
                     return new DreamValue(matrixList);
                 }
 
-                if (appearance.Color == Color.White) {
+                if (appearance.Color.WithAlpha(1f) == Color.White) {
                     return DreamValue.Null;
                 }
 

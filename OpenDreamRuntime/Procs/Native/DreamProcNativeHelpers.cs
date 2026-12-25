@@ -712,84 +712,66 @@ internal static partial class DreamProcNativeHelpers {
     /// list(rr, rg, rb, ra, gr, gg, gb, ga, br, bg, bb, ba, ar, ag, ab, aa) <br/>
     /// list(rr, rg, rb, ra, gr, gg, gb, ga, br, bg, bb, ba, ar, ag, ab, aa, cr, cg, cb, ca) <br/>
     /// list(rgb() or null, rgb() or null, rgb() or null, rgb() or null, rgb() or null) <br/>
+    /// list(red, green, blue, alpha), as the numbers rgb() takes <br/>
+    /// list(rgb()) <br/>
+    /// The first four may be longer or end early, except with 13 to 15 values.
     /// </remarks>
-    /// <returns>True if the list was successfully parsed, false if not.</returns>
+    /// <returns>
+    /// True if the list was successfully parsed, false if not. BYOND then leaves the color of an atom as it was, without an error.
+    /// </returns>
     public static bool TryParseColorMatrix(DreamList list, out ColorMatrix matrix) {
         matrix = ColorMatrix.Identity;
-        var listArray = list.CopyKeys();
-        try {
-            switch (list.GetLength()) {
-                case 0:
-                    return true; // Just return the identity matrix. NOTE: Not sure if *exactly* parity.
-                case 1: // 0 to 5 is the rgb() string spam:
-                case 2: // list(rgb() or null, rgb() or null, rgb() or null, rgb() or null, rgb() or null)
-                case 3:
-                case 4:
-                case 5:
-                    for (var i = 0; i < listArray.Count && i < 5; ++i) {
-                        var listValue = listArray[i];
-                        if (listValue.TryGetValueAsString(out var RGBString)) {
-                            if (ColorHelpers.TryParseColor(RGBString, out var color)) {
-                                // Without an alpha of its own, a row leaves the alpha as it was: the alpha row keeps it, and
-                                // the others add nothing to it
-                                if (!ColorHelpers.IncludesTransparency(RGBString))
-                                    color.A = (i == 3) ? 1f : 0f;
+        var values = list.CopyKeys();
 
-                                matrix.SetRow(i, color);
-                            }
-                        }
-                    }
-                    return true;
-                case 9: // list(rr,rg,rb, gr,gg,gb, br,bg,bb)
-                    for (var row = 0; row < listArray.Count && row < 3; ++row) {
-                        var offset = row * 3;
-                        matrix.SetRow(row, listArray[offset].MustGetValueAsFloat(),
-                                           listArray[offset + 1].MustGetValueAsFloat(),
-                                           listArray[offset + 2].MustGetValueAsFloat(),
-                                           0f);
-                    }
-                    return true;
-                case 12: // list(rr,rg,rb, gr,gg,gb, br,bg,bb, cr,cg,cb)
-                    for (var row = 0; row < listArray.Count && row < 3; ++row) {
-                        var offset = row * 3;
-                        matrix.SetRow(row, listArray[offset].MustGetValueAsFloat(),
-                                           listArray[offset + 1].MustGetValueAsFloat(),
-                                           listArray[offset + 2].MustGetValueAsFloat(),
-                                           0f);
-                    }
-                    //We skip over the alpha row in this one. It's kinda wonky.
-                    matrix.SetRow(4, listArray[9].MustGetValueAsFloat(),
-                                     listArray[10].MustGetValueAsFloat(),
-                                     listArray[11].MustGetValueAsFloat(),
-                                     0f);
-                    return true;
+        switch (values.Count) {
+            case 0:
+                return true;
+            case 1: // The same as the color outside of a list
+                if (values[0].TryGetValueAsString(out var singleColor)) {
+                    if (ColorHelpers.TryParseColor(singleColor, out var color))
+                        matrix = new ColorMatrix(color);
 
-                case 16: // list(rr, rg, rb, ra, gr, gg, gb, ga, br, bg, bb, ba, ar, ag, ab, aa)
-                    for (var row = 0; row < listArray.Count && row < 4; ++row) {
-                        var offset = row * 4;
-                        matrix.SetRow(row, listArray[offset].MustGetValueAsFloat(),
-                                           listArray[offset + 1].MustGetValueAsFloat(),
-                                           listArray[offset + 2].MustGetValueAsFloat(),
-                                           listArray[offset + 3].MustGetValueAsFloat());
-                    }
                     return true;
-                case 20: // list(rr, rg, rb, ra, gr, gg, gb, ga, br, bg, bb, ba, ar, ag, ab, aa, cr, cg, cb, ca)
-                    for (var row = 0; row < listArray.Count && row < 5; ++row) {
-                        var offset = row * 4;
-                        matrix.SetRow(row, listArray[offset].MustGetValueAsFloat(),
-                                           listArray[offset + 1].MustGetValueAsFloat(),
-                                           listArray[offset + 2].MustGetValueAsFloat(),
-                                           listArray[offset + 3].MustGetValueAsFloat());
+                }
+
+                return values[0].IsNull;
+            case 3 or 4 or 5:
+                for (var row = 0; row < values.Count; ++row) {
+                    if (values[row].TryGetValueAsString(out var rgbString)) {
+                        if (!ColorHelpers.TryParseColor(rgbString, out var color))
+                            continue;
+
+                        // Without an alpha of its own, a row leaves the alpha as it was: the alpha row keeps it, and
+                        // the others add nothing to it
+                        if (!ColorHelpers.IncludesTransparency(rgbString))
+                            color.A = (row == 3) ? 1f : 0f;
+
+                        matrix.SetRow(row, color);
+                    } else if (row < 4 && values[row].TryGetValueAsFloat(out var scale)) { // Scales its own component, 0 to 255
+                        Vector4 scaled = new(0f) { [row] = scale / 255f };
+
+                        matrix.SetRow(row, scaled.X, scaled.Y, scaled.Z, scaled.W);
                     }
-                    return true;
-                default:
-                    return false;
-            }
-        } catch(InvalidCastException) { // Lets us use MustGet more liberally in here.
-            return false;
-        } catch(IndexOutOfRangeException) { // Trying to access stuff that should be there but isn't is also pretty catchable for us, here.
-            return false;
+                }
+
+                return true;
+            case >= 9 and <= 12: // Alpha omitted
+                for (var row = 0; row < 3; ++row)
+                    matrix.SetRow(row, GetNumber(row * 3), GetNumber(row * 3 + 1), GetNumber(row * 3 + 2), 0f);
+
+                matrix.SetRow(4, GetNumber(9), GetNumber(10), GetNumber(11), 0f);
+                return true;
+            case >= 16: // Alpha included
+                for (var row = 0; row < 5; ++row)
+                    matrix.SetRow(row, GetNumber(row * 4), GetNumber(row * 4 + 1), GetNumber(row * 4 + 2), GetNumber(row * 4 + 3));
+
+                return true;
+            default:
+                return false;
         }
+
+        // Anything that isn't a number counts as 0, and so do the values a list is too short for
+        float GetNumber(int index) => index < values.Count && values[index].TryGetValueAsFloat(out var number) ? number : 0f;
     }
 
     /// <summary>
