@@ -14,7 +14,7 @@ void fragment() {
 
     // The map's color says how far away to look: 128 is no distance, and 255 is the filter's size to the right or down.
     // Where it's see-through, that's less.
-    highp vec4 map = iconAt(position - 0.5 / TEXTURE_PIXEL_SIZE);
+    highp vec4 map = iconAt(position - 0.5 / TEXTURE_PIXEL_SIZE, false);
     highp vec2 away = (map.rg * 255.0 - 128.0 * map.a) / 127.0 * size;
 
     COLOR = pictureAt(position + vec2(away.x, -away.y));

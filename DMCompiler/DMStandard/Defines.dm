@@ -179,8 +179,8 @@
 #define OUTLINE_SQUARE	(1<<1)
 
 //filter(type="wave", ...) flags arg
-#define WAVE_BOUNDED	(1<<0)
-#define WAVE_SIDEWAYS	(1<<1)
+#define WAVE_SIDEWAYS	(1<<0)
+#define WAVE_BOUNDED	(1<<1)
 
 //see mouse handling
 #define MOUSE_INACTIVE_POINTER 0

@@ -1,0 +1,24 @@
+light_mode unshaded;
+blend_mode none;
+
+#include "/Shaders/filter_picture.swsl"
+#include "/Shaders/filter_swing.swsl"
+
+// Waves through the whole picture, all at once. TEXTURE and the result are sRGB colors times their alpha.
+uniform highp vec2[10] directions; // Where each wave moves pixels to, as far as it does
+uniform highp vec2[10] gradients; // How much of the wave there is to a pixel
+uniform highp float[10] offsets; // The filters' offset
+
+void fragment() {
+    highp vec2 position = getPosition(UV / TEXTURE_PIXEL_SIZE);
+    highp vec2 away = vec2(0.0);
+
+    for (int i = 0; i < 10; i++) {
+        if (i >= count)
+            break;
+
+        away += directions[i] * sin(6.28318531 * (dot(gradients[i], position) + offsets[i]));
+    }
+
+    COLOR = swungPicture(UV / TEXTURE_PIXEL_SIZE, away);
+}

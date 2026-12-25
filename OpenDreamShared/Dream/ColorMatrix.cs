@@ -155,6 +155,14 @@ public struct ColorMatrix(
     }
 
     /// <summary>
+    /// Whether it does no more than a color could, as in "#80ff80"
+    /// </summary>
+    public bool IsPlainColor() {
+        return Equals(new ColorMatrix(new Color(c11, c22, c33, c44)))
+            && c11 is >= 0 and <= 1 && c22 is >= 0 and <= 1 && c33 is >= 0 and <= 1 && c44 is >= 0 and <= 1;
+    }
+
+    /// <summary>
     /// Whether what's fully transparent stays so, and nothing else becomes so
     /// </summary>
     public readonly bool KeepsVisibility() {

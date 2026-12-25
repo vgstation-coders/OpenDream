@@ -1,3 +1,6 @@
+// BYOND only compiles bloom:threshold if something has such a var
+/datum/has_threshold/var/threshold
+
 // What a filter has if it isn't given
 /proc/RunTest()
 	var/dm_filter/F = filter(type="displace")
@@ -27,5 +30,10 @@
 	ASSERT(F.color == "#ff000080")
 	F.color = "#00ff00"
 	ASSERT(F:alpha == 255)
+	var/bloom = filter(type="bloom", threshold="#dddddd") // Or that of its threshold
+	ASSERT(bloom:alpha == 255)
+	bloom:alpha = 64
+	ASSERT(bloom:threshold == "#dddddd40")
 
+	ASSERT(WAVE_SIDEWAYS == 1 && WAVE_BOUNDED == 2)
 	ASSERT(FILTER_OVERLAY == 1 && FILTER_UNDERLAY == 2)

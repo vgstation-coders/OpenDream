@@ -10,8 +10,16 @@ public sealed class RenderTargetPool(IClyde clyde) {
     /// </summary>
     public const RenderTargetColorFormat ColorFormat = RenderTargetColorFormat.Rgba8;
 
-    private readonly Dictionary<Vector2i, List<IRenderTexture>> _renderTargets = new();
+    /// <summary>
+    /// How many frames one can go unused before it's freed. Without that, something that changes size all the time would leave
+    /// one behind for every size it had.
+    /// </summary>
+    public const int MaxUnusedFrames = 1000;
+
+    // The ones that were returned last are at the end, and are also the first to be used again
+    private readonly Dictionary<Vector2i, List<(IRenderTexture Target, long Returned)>> _renderTargets = new();
     private readonly Stack<IRenderTexture> _renderTargetsToReturn = new();
+    private long _frame;
 
     public IRenderTexture Rent(Vector2i size) {
         IRenderTexture result;
@@ -20,7 +28,7 @@ public sealed class RenderTargetPool(IClyde clyde) {
             result = clyde.CreateRenderTarget(size, new(ColorFormat));
         } else {
             result = listResult.Count > 0
-                ? listResult.Pop()
+                ? listResult.Pop().Target
                 : clyde.CreateRenderTarget(size, new(ColorFormat));
         }
 
@@ -33,11 +41,11 @@ public sealed class RenderTargetPool(IClyde clyde) {
 
     public void Return(IRenderTexture rental) {
         if (!_renderTargets.TryGetValue(rental.Size, out var storeList)) {
-            storeList = new List<IRenderTexture>(4);
+            storeList = new List<(IRenderTexture, long)>(4);
             _renderTargets.Add(rental.Size, storeList);
         }
 
-        storeList.Add(rental);
+        storeList.Add((rental, _frame));
     }
 
     [Access(typeof(DreamViewOverlay))]
@@ -45,5 +53,20 @@ public sealed class RenderTargetPool(IClyde clyde) {
         //some render targets need to be kept until the end of the render cycle, so return them here.
         while (_renderTargetsToReturn.TryPop(out var toReturn))
             Return(toReturn);
+
+        if (++_frame % MaxUnusedFrames == 0)
+            FreeUnused();
+    }
+
+    private void FreeUnused() {
+        foreach (var (size, targets) in _renderTargets) {
+            var unused = 0;
+            while (unused < targets.Count && targets[unused].Returned <= _frame - MaxUnusedFrames)
+                targets[unused++].Target.Dispose();
+
+            targets.RemoveRange(0, unused);
+            if (targets.Count == 0)
+                _renderTargets.Remove(size);
+        }
     }
 }

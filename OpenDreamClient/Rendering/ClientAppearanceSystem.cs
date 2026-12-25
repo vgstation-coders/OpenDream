@@ -58,8 +58,8 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     private Dictionary<uint, ImmutableAppearance> _appearances = new();
     private readonly Dictionary<uint, List<Action<ImmutableAppearance>>> _appearanceLoadCallbacks = new();
     private readonly Dictionary<uint, DreamIcon> _turfIcons = new();
-    private readonly Dictionary<DreamFilter, FilterPasses> _filterPasses = new();
-    private readonly HashSet<DreamFilter> _usedFilters = new();
+    private readonly Dictionary<FilterGroup, FilterPasses> _filterPasses = new();
+    private readonly HashSet<FilterGroup> _usedFilters = new();
     private readonly Dictionary<(int X, int Y, int Z), DreamIcon> _animatedTurfIcons = new();
     private readonly Dictionary<(int X, int Y, int Z), Flick> _turfFlicks = new();
     private readonly Dictionary<EntityUid, Flick> _movableFlicks = new();
@@ -302,9 +302,9 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
     }
 
     /// <summary>
-    /// What to draw a filter with. Every sprite with the same filter shares it, until none uses it in a frame.
+    /// What to draw a filter with. Every sprite with the same one shares it, until none uses it in a frame.
     /// </summary>
-    public FilterPasses GetFilterPasses(DreamFilter filter, Dictionary<string, IRenderTexture> renderSourceLookup) {
+    public FilterPasses GetFilterPasses(FilterGroup filter, Dictionary<string, IRenderTexture> renderSourceLookup) {
         if (!_filterPasses.TryGetValue(filter, out var passes)) {
             passes = new(filter, _protoManager);
             _filterPasses.Add(filter, passes);

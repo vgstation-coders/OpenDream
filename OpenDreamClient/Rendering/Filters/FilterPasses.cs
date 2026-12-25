@@ -8,7 +8,8 @@ using Robust.Shared.Prototypes;
 namespace OpenDreamClient.Rendering.Filters;
 
 /// <summary>
-/// What a filter is drawn with: one or more shaders in turn. Each is given what the one before it made.
+/// What a filter, or some that are drawn at once, is drawn with: one or more shaders in turn. Each is given what the one before
+/// it made.
 /// </summary>
 public sealed class FilterPasses : IDisposable {
     /// <summary>In turn. None if the filter changes nothing.</summary>
@@ -20,6 +21,7 @@ public sealed class FilterPasses : IDisposable {
     public bool CanChange => Passes.Count > 0 && (!string.IsNullOrEmpty(_renderSource) || _isIconLoading);
 
     private readonly DreamFilter _filter;
+    private readonly FilterGroup _group;
     private readonly IPrototypeManager _prototypeManager;
     private readonly string? _renderSource;
     private readonly int _iconId;
@@ -28,13 +30,16 @@ public sealed class FilterPasses : IDisposable {
     private bool _isIconLoading;
     private Vector2i _iconSize;
     private int _reach; // How far around a pixel its shaders look for what to draw there
+    private Vector2i _swing; // How far a wave or ripple can move a pixel
 
-    public FilterPasses(DreamFilter filter, IPrototypeManager prototypeManager) {
-        _filter = filter;
+    public FilterPasses(FilterGroup group, IPrototypeManager prototypeManager) {
+        _group = group;
+        _filter = group.First;
         _prototypeManager = prototypeManager;
-        (_renderSource, _iconId) = filter switch {
+        (_renderSource, _iconId) = _filter switch {
             DreamFilterAlpha alpha => (alpha.RenderSource, alpha.Icon),
             DreamFilterDisplace displace => (displace.RenderSource, displace.Icon),
+            DreamFilterLayer layer => (layer.RenderSource, layer.Icon),
             _ => (null, 0)
         };
 
@@ -87,6 +92,36 @@ public sealed class FilterPasses : IDisposable {
     }
 
     /// <summary>
+    /// Sets what depends on where it's drawn. For every time it's drawn, as sprites with the same filters share this.
+    /// </summary>
+    /// <param name="space">How much room there is for the picture before it, see <see cref="GetSpace"/></param>
+    /// <param name="iconSize">The size of the icon that has the filter</param>
+    public void Prepare(Box2i space, Vector2i iconSize) {
+        if (Passes.Count == 0)
+            return;
+
+        var shader = Passes[0].Shader;
+        var iconMiddle = (Vector2)iconSize / 2;
+
+        switch (_filter) {
+            case DreamFilterLayer layer: {
+                var transform = layer.Transform * Matrix3x2.CreateTranslation(GetLayerOffset(layer, iconSize));
+                if (!Matrix3x2.Invert(transform, out var inverse))
+                    inverse = new Matrix3x2(0, 0, 0, 0, float.MaxValue, float.MaxValue); // Too thin to see
+
+                shader.SetParameter("inverseRows", new Vector4(inverse.M11, inverse.M21, inverse.M12, inverse.M22));
+                shader.SetParameter("inverseOffset", inverse.Translation);
+                break;
+            }
+            case DreamFilterWave or DreamFilterRipple:
+                shader.SetParameter("space", new Vector4(space.Left - iconMiddle.X, space.Bottom - iconMiddle.Y, space.Right - iconMiddle.X, space.Top - iconMiddle.Y));
+                if (_filter is DreamFilterWave)
+                    shader.SetParameter("gradients", GetWaveGradients(space));
+                break;
+        }
+    }
+
+    /// <summary>
     /// How much room there is for the picture after this filter. As in BYOND, a filter only makes it bigger if it needs that,
     /// and the next one can't draw outside of it.
     /// </summary>
@@ -99,30 +134,113 @@ public sealed class FilterPasses : IDisposable {
             case DreamFilterBlur or DreamFilterOutline { Size: >= 0 }:
                 return space.Enlarged(_reach);
             case DreamFilterDropShadow { Size: >= 0 } shadow:
-                var cast = space.Enlarged(_reach);
-
-                return space.Union(new Box2i(
-                    cast.Left + (int)MathF.Floor(shadow.X), cast.Bottom + (int)MathF.Floor(shadow.Y),
-                    cast.Right + (int)MathF.Ceiling(shadow.X), cast.Top + (int)MathF.Ceiling(shadow.Y)
-                ));
+                return space.Union(Move(space, new Vector2(shadow.X, shadow.Y))).Enlarged(_reach);
+            case DreamFilterLayer { BlendMode: (float)BlendMode.Multiply or (float)BlendMode.InsertOverlay }: // Only shows on the picture
+                return space;
+            case DreamFilterLayer layer when _iconSize != Vector2i.Zero:
+                return space.Union(GetLayerBox(layer, iconSize));
+            case DreamFilterWave wave when !FilterGroup.IsBounded(wave.Flags):
+            case DreamFilterRipple ripple when !FilterGroup.IsBounded(ripple.Flags):
+                return Enlarge(space, _swing);
             default:
                 return space;
         }
     }
 
     /// <summary>
-    /// How big the render targets for this filter have to be, with the icon in their middle
+    /// Where there can be something to see after this filter
     /// </summary>
+    /// <param name="filled">Where there can be before it</param>
     /// <param name="space">How much room there was before it, see <see cref="GetSpace"/></param>
     /// <param name="iconSize">The size of the icon that has the filter</param>
-    public Vector2i GetRenderSpace(Box2i space, Vector2i iconSize) {
-        var needed = GetSpace(space, iconSize).Union(space.Enlarged(_reach));
+    public Box2i GetFilled(Box2i filled, Box2i space, Vector2i iconSize) {
+        var spaceAfter = GetSpace(space, iconSize);
 
-        return iconSize + new Vector2i(
-            Math.Max(-needed.Left, needed.Right - iconSize.X),
-            Math.Max(-needed.Bottom, needed.Top - iconSize.Y)
-        ) * 2;
+        switch (_filter) {
+            case DreamFilterAlpha alpha when (alpha.Flags & (MaskInverse | MaskSwap)) == 0:
+                return filled.Intersect(Move(GetIconBox(iconSize), new Vector2(alpha.X, alpha.Y)));
+            case DreamFilterAlpha alpha when (alpha.Flags & MaskSwap) != 0:
+            case DreamFilterColor color when !color.Color.KeepsVisibility():
+                return spaceAfter;
+            case DreamFilterDisplace displace:
+                return filled.Enlarged((int)MathF.Ceiling(MathF.Abs(displace.Size))).Intersect(space);
+            case DreamFilterBloom:
+                return filled.Enlarged(_reach).Intersect(space);
+            case DreamFilterWave or DreamFilterRipple:
+                return Enlarge(filled, _swing).Intersect(spaceAfter);
+            default:
+                return GetSpace(filled, iconSize).Intersect(spaceAfter);
+        }
     }
+
+    /// <summary>
+    /// Which part of the picture before this filter it needs
+    /// </summary>
+    /// <param name="needed">The part of the picture after it that's needed</param>
+    public Box2i GetNeeded(Box2i needed) => _filter switch {
+        DreamFilterAlpha alpha when (alpha.Flags & MaskSwap) != 0 => needed.Union(Move(needed, new Vector2(-alpha.X, -alpha.Y))),
+        DreamFilterDisplace displace => needed.Enlarged((int)MathF.Ceiling(MathF.Abs(displace.Size)) + 1),
+        DreamFilterDropShadow shadow => needed.Union(Move(needed.Enlarged(_reach), new Vector2(-shadow.X, -shadow.Y))),
+        DreamFilterWave or DreamFilterRipple => Enlarge(needed, _swing + Vector2i.One),
+        _ => needed.Enlarged(_reach)
+    };
+
+    /// <summary>
+    /// Where its shaders have something to draw for each other
+    /// </summary>
+    /// <param name="filled">Where there can be something to see before it</param>
+    /// <param name="needed">The part of the picture after it that's needed</param>
+    public Box2i GetWorkingSpace(Box2i filled, Box2i needed) {
+        if (Passes.Count < 2)
+            return needed;
+
+        var offset = (_filter is DreamFilterDropShadow shadow) ? new Vector2(shadow.X, shadow.Y) : Vector2.Zero;
+        filled = filled.Enlarged(_reach);
+        needed = needed.Enlarged(_reach);
+        return filled.Union(Move(filled, offset)).Intersect(needed.Union(Move(needed, -offset)));
+    }
+
+    private Box2i GetIconBox(Vector2i iconSize) => Box2i.FromDimensions((iconSize - _iconSize) / 2, _iconSize).Enlarged(1);
+
+    /// <returns>Where the layer filter's x and y put its icon, from the middle of the one that has the filter</returns>
+    private Vector2 GetLayerOffset(DreamFilterLayer layer, Vector2i iconSize) {
+        // It's on whole pixels, counted from the top left
+        var space = iconSize - _iconSize;
+
+        return new Vector2(
+            MathF.Truncate(layer.X) - (space.X % 2 != 0 ? 0.5f : 0f),
+            MathF.Truncate(layer.Y) + (space.Y % 2 != 0 ? 0.5f : 0f)
+        );
+    }
+
+    private Box2i GetLayerBox(DreamFilterLayer layer, Vector2i iconSize) {
+        var transform = layer.Transform;
+        var middle = Vector2.Transform(GetLayerOffset(layer, iconSize), transform) + (Vector2)iconSize / 2; // As if it were moved first
+        var half = (Vector2)_iconSize / 2;
+        var reach = new Vector2(
+            MathF.Abs(transform.M11) * half.X + MathF.Abs(transform.M21) * half.Y,
+            MathF.Abs(transform.M12) * half.X + MathF.Abs(transform.M22) * half.Y
+        );
+
+        // Not quite whole pixels are due to rounding
+        return Clamp(
+            new Vector2(MathF.Floor(middle.X - reach.X + 0.01f), MathF.Floor(middle.Y - reach.Y + 0.01f)),
+            new Vector2(MathF.Ceiling(middle.X + reach.X - 0.01f), MathF.Ceiling(middle.Y + reach.Y - 0.01f))
+        );
+    }
+
+    private static Box2i Move(Box2i box, Vector2 offset) => Clamp(
+        new Vector2(box.Left + MathF.Floor(offset.X), box.Bottom + MathF.Floor(offset.Y)),
+        new Vector2(box.Right + MathF.Ceiling(offset.X), box.Top + MathF.Ceiling(offset.Y))
+    );
+
+    private static Box2i Clamp(Vector2 bottomLeft, Vector2 topRight) {
+        return new((Vector2i)ClampCorner(bottomLeft), (Vector2i)ClampCorner(topRight));
+
+        static Vector2 ClampCorner(Vector2 corner) => Vector2.Clamp(corner, new Vector2(-MaxDistance), new Vector2(MaxDistance));
+    }
+
+    private static Box2i Enlarge(Box2i box, Vector2i size) => new(box.Left - size.X, box.Bottom - size.Y, box.Right + size.X, box.Top + size.Y);
 
     /// <summary>
     /// How much wider BYOND's filters make a picture at a time to make it <paramref name="size"/> pixels wider on every side.
@@ -149,8 +267,11 @@ public sealed class FilterPasses : IDisposable {
         }
     }
 
-    private const int MaskSwap = 2, FilterOverlay = 1, OutlineSquare = 2;
-    private const float MaxWidening = 100f;
+    private const int MaskInverse = 1, MaskSwap = 2, FilterOverlay = 1, FilterUnderlay = 2, OutlineSquare = 2, WaveSideways = 1;
+    private const float MaxWidening = 100f, MaxSwing = 100f;
+
+    /// <summary>How far from the icon a filter can draw, in pixels. No texture can be much bigger.</summary>
+    private const float MaxDistance = 4096f;
 
     private void AddPasses() {
         switch (_filter) {
@@ -208,8 +329,33 @@ public sealed class FilterPasses : IDisposable {
             case DreamFilterGreyscale:
                 Add("greyscale");
                 break;
+            case DreamFilterLayer layer: {
+                var isBelow = ((int)layer.Flags & (FilterOverlay | FilterUnderlay)) == FilterUnderlay;
+                var blendMode = (BlendMode)layer.BlendMode;
+                if (isBelow && blendMode is BlendMode.Multiply or BlendMode.InsertOverlay) // Nothing changes in BYOND
+                    break;
 
-            // TODO: angular_blur, bloom, layer, motion_blur, radial_blur, rays, ripple, wave
+                var shader = Add("layer");
+                shader.SetParameter("iconOffset", Vector2.Zero); // See Prepare()
+                shader.SetParameter("colorMatrix", layer.Color.GetMatrix4());
+                shader.SetParameter("offsetVector", layer.Color.GetOffsetVector());
+                shader.SetParameter("isMatrix", !layer.Color.IsPlainColor());
+                shader.SetParameter("alpha", layer.Alpha);
+                shader.SetParameter("isBelow", isBelow);
+                shader.SetParameter("blendMode", (int)blendMode);
+                break;
+            }
+            case DreamFilterWave:
+                AddWaves();
+                break;
+            case DreamFilterRipple:
+                AddRipples();
+                break;
+            case DreamFilterBloom bloom:
+                AddBloom(bloom);
+                break;
+
+            // TODO: angular_blur, motion_blur, radial_blur, rays
         }
     }
 
@@ -236,6 +382,112 @@ public sealed class FilterPasses : IDisposable {
     /// </summary>
     private void AddShadowComposite(bool isInset) {
         Add("drop_shadow_composite", needsPicture: true).SetParameter("isInset", isInset);
+    }
+
+    private void AddWaves() {
+        var directions = new Vector2[FilterGroup.MaxCount];
+        var offsets = new float[FilterGroup.MaxCount];
+        var swing = Vector2.Zero;
+        var count = 0;
+
+        foreach (var (wave, period) in GetWaves()) {
+            var direction = period / period.Length() * wave.Size;
+            if (((int)wave.Flags & WaveSideways) != 0)
+                direction = new Vector2(direction.Y, -direction.X);
+
+            directions[count] = direction;
+            offsets[count] = wave.Offset;
+            swing += Vector2.Abs(direction);
+            count++;
+        }
+
+        if (count == 0)
+            return;
+
+        var shader = Add("wave");
+        shader.SetParameter("directions", directions);
+        shader.SetParameter("offsets", offsets);
+        shader.SetParameter("count", count);
+        shader.SetParameter("isBounded", FilterGroup.IsBounded(((DreamFilterWave)_filter).Flags));
+        SetSwing(swing);
+    }
+
+    /// <summary>
+    /// How much of a wave's period there is to a pixel. BYOND stretches the waves by as much as they make the picture bigger.
+    /// </summary>
+    private Vector2[] GetWaveGradients(Box2i space) {
+        var gradients = new Vector2[FilterGroup.MaxCount];
+        var size = Vector2.Max(space.Size, Vector2.One);
+        var stretch = FilterGroup.IsBounded(((DreamFilterWave)_filter).Flags) ? Vector2.One : (size + (Vector2)_swing * 2) / size;
+        var count = 0;
+
+        foreach (var (_, period) in GetWaves())
+            gradients[count++] = period / period.LengthSquared() * stretch;
+
+        return gradients;
+    }
+
+    /// <summary>
+    /// The waves that do something, with how far and in which direction it is from one crest to the next
+    /// </summary>
+    private IEnumerable<(DreamFilterWave Wave, Vector2 Period)> GetWaves() {
+        foreach (var filter in _group.Filters) {
+            var wave = (DreamFilterWave)filter;
+            var period = new Vector2(wave.X, wave.Y);
+
+            if (wave.Size != 0 && period != Vector2.Zero)
+                yield return (wave, period);
+        }
+    }
+
+    private void AddRipples() {
+        var middles = new Vector2[FilterGroup.MaxCount];
+        var rings = new Vector2[FilterGroup.MaxCount];
+        var strengths = new Vector2[FilterGroup.MaxCount];
+        var swing = 0f;
+        var count = 0;
+
+        foreach (var filter in _group.Filters) {
+            var ripple = (DreamFilterRipple)filter;
+            if (ripple.Size == 0 || ripple.Repeat <= 0 || ripple.Falloff < 0)
+                continue;
+
+            middles[count] = new Vector2(ripple.X, ripple.Y);
+            rings[count] = new Vector2(ripple.Radius, ripple.Repeat);
+            strengths[count] = new Vector2(ripple.Size, ripple.Falloff);
+            swing += MathF.Abs(ripple.Size);
+            count++;
+        }
+
+        if (count == 0)
+            return;
+
+        var shader = Add("ripple");
+        shader.SetParameter("middles", middles);
+        shader.SetParameter("rings", rings);
+        shader.SetParameter("strengths", strengths);
+        shader.SetParameter("count", count);
+        shader.SetParameter("isBounded", FilterGroup.IsBounded(((DreamFilterRipple)_filter).Flags));
+        SetSwing(new Vector2(swing));
+    }
+
+    private void SetSwing(Vector2 swing) {
+        swing = Vector2.Min(swing, new Vector2(MaxSwing));
+        _swing = new Vector2i((int)MathF.Ceiling(swing.X - 0.0001f), (int)MathF.Ceiling(swing.Y - 0.0001f));
+    }
+
+    private void AddBloom(DreamFilterBloom bloom) {
+        var alpha = bloom.Threshold.A;
+        if (alpha == 0 || (bloom.Size <= 0 && bloom.Offset <= 0))
+            return;
+
+        Add("bloom").SetParameter("threshold", ToVector(bloom.Threshold));
+        AddWidening(bloom.Offset);
+        AddBlur(MathF.Max(bloom.Size, 0));
+
+        var composite = Add("bloom_composite", needsPicture: true);
+        composite.SetParameter("threshold", ToVector(bloom.Threshold));
+        composite.SetParameter("alpha", alpha);
     }
 
     private void AddBlur(float size) {
