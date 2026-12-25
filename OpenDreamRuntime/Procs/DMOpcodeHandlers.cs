@@ -501,9 +501,10 @@ namespace OpenDreamRuntime.Procs {
 
                 switch (formatType) {
                     //Interp values
-                    case FormatSuffix.StringifyWithArticle:{
+                    case FormatSuffix.StringifyWithArticle:
+                    case FormatSuffix.StringifyWithUpperArticle: {
                         prevInterpStart = formattedString.Length;
-                        formattedString.Append(interps[nextInterpIndex].Stringify(state));
+                        formattedString.Append(interps[nextInterpIndex].Stringify(state, formatType.Value));
                         prevInterpEnd = formattedString.Length;
                         prevInterpIndex = nextInterpIndex;
                         nextInterpIndex++;
