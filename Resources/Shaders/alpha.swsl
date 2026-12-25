@@ -1,9 +1,14 @@
 blend_mode none;
 light_mode unshaded;
+
+#include "/Shaders/rendered_colors.swsl"
+
+// TEXTURE and the result are sRGB colors times their alpha
 uniform highp float x;
 uniform highp float y;   
 uniform highp int flags;
 uniform sampler2D mask_texture;
+uniform bool maskIsRendered; // mask_texture is a render_source, instead of an icon
 
 void fragment() {
     highp vec4 mask_color;
@@ -17,7 +22,13 @@ void fragment() {
 
     if(mask_swap_flag){        
         ratio = mask_size/input_size;
-        new_color = texture(mask_texture, UV);  
+        if (maskIsRendered) {
+            new_color = texture(mask_texture, UV);
+        } else {
+            new_color = iconColor(mask_texture, UV);
+            new_color.rgb *= new_color.a;
+        }
+
         mask_color = zTexture((-ratio/2.0+0.5)+UV*ratio);        
     } else {
         ratio = input_size/mask_size;
@@ -25,15 +36,6 @@ void fragment() {
         mask_color = texture(mask_texture, (-ratio/2.0+0.5)+UV*ratio);
     }
     
-    // The mask is the average of RGB multiplied by A
-    // Haven't actually tested this in BYOND, but it does give us behavior seen in SS13
-    highp float mask = (mask_color.r + mask_color.g + mask_color.b) / 3.0 * mask_color.a;
-
-    if(mask_invert_flag){
-        new_color.a *= 1.0-mask;
-    } else {
-        new_color.a *= mask;
-    }
-
-    COLOR = new_color;
+    // Only the mask's alpha counts, whatever its color
+    COLOR = new_color * (mask_invert_flag ? 1.0 - mask_color.a : mask_color.a);
 }

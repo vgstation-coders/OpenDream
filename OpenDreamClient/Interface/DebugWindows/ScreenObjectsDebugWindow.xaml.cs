@@ -46,6 +46,7 @@ internal sealed partial class ScreenObjectsDebugWindow : OSWindow {
 
         container.AddChild(new TextureRect {
             Texture = screenObject.Icon.LastRenderedTexture,
+            ShaderOverride = screenObject.Icon.LastTextureIsRendered ? DreamViewOverlay.RenderedToScreenInstance : null,
             Stretch = TextureRect.StretchMode.KeepAspect,
             SetSize = new(128, 128)
         });

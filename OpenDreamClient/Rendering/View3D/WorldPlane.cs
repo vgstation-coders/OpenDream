@@ -95,6 +95,6 @@ internal sealed class WorldPlane(IView3DOverlay overlay, View3DTiles tiles, ICly
     }
 
     private IRenderTexture CreateTarget(Vector2i size) {
-        return clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8Srgb), name: "3D World");
+        return clyde.CreateRenderTarget(size, new(RenderTargetPool.ColorFormat), name: "3D World");
     }
 }

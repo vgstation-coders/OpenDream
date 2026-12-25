@@ -48,6 +48,9 @@ public sealed class DreamObjectClient : DreamObject {
         Images.DecRef();
 
         base.HandleDeletion();
+
+        // The network only reports it later, and nothing should use this client until then
+        Connection.HandleDisconnection();
     }
 
     protected override bool TryGetVar(string varName, out DreamValue value) {

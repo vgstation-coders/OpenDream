@@ -13,6 +13,9 @@ using OpenDreamClient.Rendering.View3D;
 namespace OpenDreamClient.Rendering;
 
 internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfaceManager interfaceManager, IGameTiming gameTiming, IClyde clyde, ClientAppearanceSystem appearanceSystem) : IDisposable {
+    /// <summary>What the space around an icon with animated filters is a multiple of, in pixels</summary>
+    private const int AnimatedMarginStep = 32;
+
     public delegate void SizeChangedEventHandler();
 
     public List<DreamIcon> Overlays { get; } = new();
@@ -94,11 +97,17 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     public Vector2 TextureRenderOffset = Vector2.Zero;
     public Texture? LastRenderedTexture;
 
+    /// <summary>
+    /// <see cref="LastRenderedTexture"/> has to be drawn with <see cref="DreamViewOverlay.RenderedToScreenInstance"/>
+    /// </summary>
+    public bool LastTextureIsRendered;
+
     private int _animationFrame;
     private TimeSpan _lastAppearanceChange = gameTiming.CurTime;
     private Box2? _cachedAABB;
     private bool _textureDirty = true;
     private bool _animationComplete;
+    private bool _disposed;
 
     public DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfaceManager interfaceManager, IGameTiming gameTiming, IClyde clyde, ClientAppearanceSystem appearanceSystem, uint appearanceId,
         AtomDirection? parentDir = null, string? parentIconState = null) : this(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem) {
@@ -106,15 +115,33 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     public void Dispose() {
-        CachedTexture = null;
+        _disposed = true;
+        _appearance = null; // An icon file that's still loading is of no use any more
+        EndAnimations();
         LastRenderedTexture = null;
+        DisposeParts(Overlays);
+        DisposeParts(Underlays);
         DMI = null; //triggers the removal of the onUpdateCallback
+    }
+
+    /// <summary>
+    /// Lets go of overlays or underlays. Their icon files know them, so just forgetting them would keep them and their
+    /// render targets around for good.
+    /// </summary>
+    private void DisposeParts(List<DreamIcon> parts) {
+        foreach (var part in parts) {
+            part.SizeChanged -= CheckSizeChange;
+            part.Dispose();
+        }
+
+        parts.Clear();
     }
 
     public Texture? GetTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture? textureOverride, ClientAppearanceSystem.Flick? flick) {
         Texture? frame;
 
         iconMetaData.DrawnLayers = null;
+        iconMetaData.DrawnIsRendered = textureOverride != null && iconMetaData.OverrideIsRendered;
         if (textureOverride == null) {
             if (Appearance == null || DMI == null)
                 return null;
@@ -148,6 +175,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (!iconMetaData.WithoutFilters) { // The cached texture has them
                 if (CachedTexture != null && !_textureDirty && flick == null && NeedsFullRender(iconMetaData)) {
                     iconMetaData.DrawnLayers = _cachedLayers;
+                    iconMetaData.DrawnIsRendered = true;
                     return CachedTexture.Texture;
                 }
 
@@ -173,11 +201,13 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 var texture = FullRenderTexture(viewOverlay, handle, iconMetaData, frame, out iconMetaData.DrawnLayers);
 
                 renderTargetPool.ReturnAtEndOfFrame(texture);
+                iconMetaData.DrawnIsRendered = true;
                 return texture.Texture;
             }
 
             CachedTexture = FullRenderTexture(viewOverlay, handle, iconMetaData, frame, out _cachedLayers);
             iconMetaData.DrawnLayers = _cachedLayers;
+            iconMetaData.DrawnIsRendered = true;
         }
 
         return CachedTexture?.Texture;
@@ -215,6 +245,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
 
         appearanceSystem.LoadAppearance(appearanceId.Value, appearance => {
+            if (_disposed)
+                return;
+
             if (parentDir != null && appearance.InheritsDirection) {
                 _direction = parentDir.Value;
             } else {
@@ -369,7 +402,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             });
         }
 
-        Overlays.Clear();
+        DisposeParts(Overlays);
         foreach (var overlayAppearance in _appearance.Overlays) {
             DreamIcon overlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, overlayAppearance.MustGetId(), _direction, _iconState);
             overlay.SizeChanged += CheckSizeChange;
@@ -377,7 +410,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             Overlays.Add(overlay);
         }
 
-        Underlays.Clear();
+        DisposeParts(Underlays);
         foreach (var underlayAppearance in _appearance.Underlays) {
             DreamIcon underlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, underlayAppearance.MustGetId(), _direction, _iconState);
             underlay.SizeChanged += CheckSizeChange;
@@ -402,6 +435,12 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             requiredRenderSpace = Vector2.Max(requiredRenderSpace, requiredSpace);
         }
 
+        // An animated filter may need another size each frame, and the pool keeps a render target of every size it was asked for
+        if (_animations is { AnimatesFilters: true }) {
+            var margin = (requiredRenderSpace - frame.Size) / 2 / AnimatedMarginStep;
+            requiredRenderSpace = frame.Size + new Vector2(MathF.Ceiling(margin.X), MathF.Ceiling(margin.Y)) * AnimatedMarginStep * 2;
+        }
+
         var ping = renderTargetPool.Rent((Vector2i)requiredRenderSpace);
         var pong = renderTargetPool.Rent(ping.Size);
 
@@ -415,7 +454,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 : DreamViewOverlay.ColorInstance.Duplicate();
             colorShader.SetParameter("colorMatrix", colorMatrix.GetMatrix4());
             colorShader.SetParameter("offsetVector", colorMatrix.GetOffsetVector());
-            colorShader.SetParameter("isPlaneMaster",iconMetaData.IsPlaneMaster);
+            colorShader.SetParameter("isRendered", iconMetaData.TextureOverride != null && iconMetaData.OverrideIsRendered);
             handle.UseShader(colorShader);
 
             handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, (pong.Size/2 - frame.Size/2)));

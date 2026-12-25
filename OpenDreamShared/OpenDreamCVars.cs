@@ -36,8 +36,8 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// Not BYOND behaviour: draw the lights DM code makes with opendream_light() with soft shadows, on the graphics card.
-    /// Otherwise each tile's light is drawn smoothed into the next, which looks like the light worked out per tile in BYOND
-    /// games and costs the graphics card next to nothing. Either way it's the light that opendream_lumcount() gives DM code.
+    /// Otherwise it's just as vgstation13's lighting in BYOND has it, which costs the graphics card next to nothing. Nothing is
+    /// ever brighter than that with shadows, either.
     /// Switched with the ".light-shadows on|off" client command.
     /// </summary>
     public static readonly CVarDef<bool> LightShadows =

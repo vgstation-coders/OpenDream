@@ -26,6 +26,7 @@ internal sealed partial class ContextMenuItem : PanelContainer {
         NameLabel.Text = name;
 
         Icon.Texture = icon.LastRenderedTexture;
+        Icon.ShaderOverride = icon.LastTextureIsRendered ? DreamViewOverlay.RenderedToScreenInstance : null;
         Icon.Modulate = icon.Appearance?.Color ?? Color.White;
     }
 

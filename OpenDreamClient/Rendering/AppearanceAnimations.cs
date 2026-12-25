@@ -13,13 +13,18 @@ namespace OpenDreamClient.Rendering;
 /// from that end, which shrinks to nothing. A var that DM changes in the meantime shows right away and the animation goes
 /// on, and what parallel animations do to the same var adds up. All of it follows what BYOND's client was measured to do.
 /// </remarks>
-public sealed class AppearanceAnimations {
+public sealed partial class AppearanceAnimations {
     private readonly List<Sequence> _sequences = new();
 
     /// <summary>The last sequence to be started. It may have finished.</summary>
     private Sequence? _last;
 
     public bool IsEmpty => _sequences.Count == 0;
+
+    /// <summary>
+    /// Whether any of them changes a filter, instead of only the icon itself
+    /// </summary>
+    public bool AnimatesFilters => _sequences.Exists(sequence => sequence.AnimatesFilters);
 
     public void Clear() {
         _sequences.Clear();
@@ -34,7 +39,7 @@ public sealed class AppearanceAnimations {
     /// <param name="call">How to play it</param>
     /// <param name="now">When the call was made. Unlike the call's own time, this is in the same terms as that of <see cref="Apply(ImmutableAppearance, TimeSpan)"/>.</param>
     public void Start(ImmutableAppearance start, ImmutableAppearance end, in AnimateCall call, TimeSpan now) {
-        var step = new Step(end, call.Duration, call.Easing, call.IsLinearTransform);
+        var step = new Step(end, call.Duration, call.Easing, call.IsLinearTransform, call.Filter);
 
         if (call.EndsOthersNow) {
             Clear();
@@ -58,6 +63,7 @@ public sealed class AppearanceAnimations {
                 var olderCount = _sequences.Count(older => older.CallTime < time);
 
                 sequence.Start = Apply(_last.Start, olderCount, now);
+                sequence.HoldsOtherFilters = olderCount > 0;
             } else if (!call.Restart) {
                 sequence.ContinuesFrom = _last;
             }
@@ -84,8 +90,10 @@ public sealed class AppearanceAnimations {
                 continue;
 
             // It goes on from what they look like at that moment
-            if (sequence.ContinuesFrom?.IsFinished(begin) == false)
+            if (sequence.ContinuesFrom?.IsFinished(begin) == false) {
                 sequence.Start = Apply(sequence.Start, i, begin);
+                sequence.HoldsOtherFilters = true;
+            }
 
             sequence.ReplacesAt = null;
             sequence.ContinuesFrom = null;
@@ -178,7 +186,8 @@ public sealed class AppearanceAnimations {
         }
     }
 
-    private readonly record struct Step(ImmutableAppearance End, TimeSpan Duration, AnimationEasing Easing, bool LinearTransform);
+    /// <param name="Filter">Which filter this animates, counted from 1, or 0 if it's the vars of what has them</param>
+    private readonly record struct Step(ImmutableAppearance End, TimeSpan Duration, AnimationEasing Easing, bool LinearTransform, int Filter);
 
     /// <summary>
     /// An animate() call and the ones chained to it
@@ -197,8 +206,20 @@ public sealed class AppearanceAnimations {
         /// <summary>If this one is still playing at <see cref="ReplacesAt"/>, go on from what's shown then</summary>
         public Sequence? ContinuesFrom;
 
+        /// <summary>
+        /// This began in the middle of another sequence. BYOND then leaves every filter as it was, but the one the first step
+        /// is for, and shows where the others end up once that step is over.
+        /// </summary>
+        public bool HoldsOtherFilters;
+
         /// <summary>How long all the steps take once</summary>
         public TimeSpan Duration = firstStep.Duration;
+
+        /// <summary>
+        /// Not whether a step is for a filter: one for the icon itself takes the filters along if it began in the same tick
+        /// </summary>
+        public bool AnimatesFilters => !Start.Filters.SequenceEqual(End.Filters)
+            || _steps.Exists(step => !step.End.Filters.SequenceEqual(End.Filters));
 
         private readonly List<Step> _steps = new() { firstStep };
 
@@ -250,6 +271,8 @@ public sealed class AppearanceAnimations {
             // TODO: icon, infra_luminosity, luminosity
 
             AddColor(result, from, to, end, factor);
+            AddFilters(result, from, to, end, new FilterProgress(factor, now >= begin, step.LinearTransform),
+                HoldsOtherFilters && ReferenceEquals(from, Start) ? step.Filter - 1 : null);
 
             if (!from.Transform.SequenceEqual(end.Transform) || !to.Transform.SequenceEqual(end.Transform)) {
                 var transform = InterpolateTransform(from.Transform, to.Transform, factor, step.LinearTransform);

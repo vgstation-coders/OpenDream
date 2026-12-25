@@ -71,7 +71,7 @@ internal sealed class QuadBatch(IView3DOverlay overlay, View3DCamera camera) {
     /// Queues the quad in <see cref="World"/> and <see cref="UV"/>
     /// </summary>
     /// <param name="source">Its texture. Not part of an atlas, see <see cref="SourceTexture"/>.</param>
-    /// <param name="shader">Draws it, or null for the default</param>
+    /// <param name="shader">Draws it, or null to draw it like an icon</param>
     /// <param name="color">Multiplies the texture's colors</param>
     public void Queue(Texture source, ShaderInstance? shader, Color color) {
         Queue(source, shader, color, World, UV);
@@ -116,7 +116,7 @@ internal sealed class QuadBatch(IView3DOverlay overlay, View3DCamera camera) {
         if (_vertices.Count == 0)
             return;
 
-        _handle.UseShader(_shader);
+        _handle.UseShader(_shader ?? overlay.IconInstance);
         _handle.SetTransform(Matrix3x2.Identity);
         _handle.DrawPrimitives(DrawPrimitiveTopology.TriangleList, _texture!, CollectionsMarshal.AsSpan(_vertices));
         Clear();

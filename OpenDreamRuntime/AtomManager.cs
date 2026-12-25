@@ -626,8 +626,7 @@ public sealed partial class AtomManager {
             }
             case DreamObjectArea:
             case DreamObjectClient:
-            case DreamObjectFilter:
-                break; // TODO: Animate areas, clients and filters
+                break; // TODO: Animate areas and clients
             default:
                 throw new ArgumentException($"Cannot animate appearance of {atom}");
         }

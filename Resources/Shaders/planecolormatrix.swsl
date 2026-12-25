@@ -6,26 +6,16 @@ blend_mode none;
 uniform sampler2D coverage; // See planecoverage.swsl
 uniform lowp mat4 colorMatrix;
 uniform lowp vec4 offsetVector; // The final row of the 4x5 matrix it kinda is
-uniform bool multiplies; // The plane is drawn with BLEND_MULTIPLY, which needs its colors times their alpha
 
 void fragment() {
     highp vec3 covered = zTexture(UV).rgb;
-    highp vec2 alphas = zTextureSpec(coverage, UV).rg;
-    highp float alpha = alphas.r;
-    highp vec4 oldColor = vec4(0.0);
-    if (alpha > 0.0) {
-        // Added light has its alpha applied to its sRGB color (see blendadd.swsl), the rest to its linear color
-        highp vec3 added = min(zToSrgb(vec4(covered, 1.0)).rgb / alpha, 1.0);
-        highp vec3 drawn = zToSrgb(vec4(min(covered / alpha, 1.0), 1.0)).rgb;
-
-        oldColor = vec4(mix(added, drawn, clamp(alphas.g / alpha, 0.0, 1.0)), alpha);
-    }
+    highp float alpha = texture2D(coverage, UV).r;
+    highp vec4 oldColor = alpha > 0.0 ? vec4(min(covered / alpha, 1.0), alpha) : vec4(0.0);
 
     COLOR[0] = dot(oldColor, vec4(colorMatrix[0][0], colorMatrix[0][1], colorMatrix[0][2], colorMatrix[0][3]));
     COLOR[1] = dot(oldColor, vec4(colorMatrix[1][0], colorMatrix[1][1], colorMatrix[1][2], colorMatrix[1][3]));
     COLOR[2] = dot(oldColor, vec4(colorMatrix[2][0], colorMatrix[2][1], colorMatrix[2][2], colorMatrix[2][3]));
     COLOR[3] = dot(oldColor, vec4(colorMatrix[3][0], colorMatrix[3][1], colorMatrix[3][2], colorMatrix[3][3]));
-    COLOR = zFromSrgb(clamp(COLOR + offsetVector, 0.0, 1.0));
-    if (multiplies)
-        COLOR.rgb *= COLOR.a;
+    COLOR = clamp(COLOR + offsetVector, 0.0, 1.0);
+    COLOR.rgb *= COLOR.a;
 }

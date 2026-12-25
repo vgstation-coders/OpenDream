@@ -65,8 +65,9 @@
 	proc/New(TopicData)
 		// Search every mob for one with our ckey
 		// TODO: This /mob|mob thing is kinda silly huh?
+		var/our_ckey = ckey
 		for (var/mob/M as /mob|mob in world)
-			if (M.key == key)
+			if (M.ckey == our_ckey) // The mob may have been given their key in another spelling
 				mob = M
 				break
 

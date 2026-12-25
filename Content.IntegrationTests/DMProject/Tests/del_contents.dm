@@ -78,27 +78,6 @@ var/global/list/del_contents_steps
 	del_contents_step(src)
 	..()
 
-/mob/del_contents/player/Login()
-	..()
-	global.del_contents_steps += "[name] in"
-
-/mob/del_contents/player/Logout()
-	global.del_contents_steps += "[name] out"
-	..()
-
-// Puts the player in a new mob and deletes it, with a box around it or not. See GameTests.DelContents.cs.
-/proc/del_contents_player(client/player, name, in_box)
-	global.del_contents_steps = list()
-	var/obj/box = in_box ? new /obj(locate(1, 1, 1)) : null
-	var/mob/del_contents/player/new_mob = new(in_box ? box : locate(1, 1, 1), name)
-	player.mob = new_mob
-	if(in_box)
-		del(box)
-	else
-		del(new_mob)
-	ASSERT(isnull(new_mob))
-	return jointext(global.del_contents_steps, ", ")
-
 /datum/unit_test/test_del_contents/RunTest()
 	var/turf/T = locate(1, 1, 1)
 	global.del_contents_steps = list()
