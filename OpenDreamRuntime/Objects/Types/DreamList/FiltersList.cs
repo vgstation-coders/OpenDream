@@ -152,7 +152,11 @@ public sealed class FiltersList(DreamObjectDefinition listDef, DreamObject owner
 
         // Sharing the filter is safe because writing a var replaces it instead of changing it
         AtomManager.UpdateAppearance(owner, appearance => {
-            appearance.Filters.Add(filterObject.Filter);
+            var filter = filterObject.Filter;
+            if (!string.IsNullOrEmpty(filter.FilterName)) // It takes the place of the one with that name
+                appearance.Filters.RemoveAll(other => other.FilterName == filter.FilterName);
+
+            appearance.Filters.Add(filter);
         });
     }
 

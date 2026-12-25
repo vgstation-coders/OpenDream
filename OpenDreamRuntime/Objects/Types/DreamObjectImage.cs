@@ -363,6 +363,8 @@ public sealed class DreamObjectImage : DreamObject {
             }
             case "filters": {
                 value.TryGetValueAsDreamList(out var valueList);
+                if (valueList == _filters)
+                    break; // They stay as they are
 
                 _filters.Cut();
 

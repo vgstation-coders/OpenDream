@@ -155,6 +155,9 @@ public class DreamObjectAtom(DreamObjectDefinition objectDefinition) : DreamObje
                 break;
             }
             case "filters": {
+                if (value.TryGetValueAsDreamList(out var ownFilters) && ownFilters == _filters)
+                    break; // They stay as they are
+
                 Filters.Cut();
 
                 // filters = list("type"=...) or list(filter(...), filter(...))
