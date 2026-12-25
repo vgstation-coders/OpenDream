@@ -39,16 +39,15 @@ public sealed class LightFieldTests {
         var grid = new LightGrid();
         var tints = new Vector3[size.X * size.Y];
         var skyLight = new Vector3[size.X * size.Y];
-        grid.Begin(size.X, size.Y);
+        grid.Begin(size.X, size.Y, missing: true);
         for (var y = 0; y < size.Y; y++) {
             for (var x = 0; x < size.X; x++) {
                 var tile = origin + new Vector2i(x, y);
                 if (tile.X < 0 || tile.Y < 0 || tile.X >= MapSize.X || tile.Y >= MapSize.Y)
                     continue; // No tile there
 
-                if (opaque(tile))
-                    grid.SetOpaque(new(x, y));
-                else if (sky != null)
+                grid.SetOpaque(new(x, y), opaque(tile));
+                if (!opaque(tile) && sky != null)
                     skyLight[y * size.X + x] = sky(tile);
                 tints[y * size.X + x] = tint(tile);
             }
@@ -233,16 +232,14 @@ public sealed class LightFieldTests {
             for (var x = 0; x < size; x++) {
                 for (var y = 0; y < size; y++) {
                     var wall = x % roomWidth == 0 || y % roomHeight == 0;
-                    // Here light can get around a wall by the outside of the map, where BYOND has no tiles
-                    var edge = x is 0 or size - 1 || y is 0 or size - 1;
 
-                    walls[x, y] = edge || random.Next(100) < (wall ? 88 : 3);
+                    walls[x, y] = random.Next(100) < (wall ? 88 : 3);
                 }
             }
 
             var lights = new List<Light>();
             for (var i = 0; i < 5; i++) {
-                var tile = new Vector2i(random.Next(1, size - 1), random.Next(1, size - 1));
+                var tile = new Vector2i(random.Next(size), random.Next(size));
                 if (!walls[tile.X, tile.Y])
                     lights.Add(new(tile + new Vector2(0.5f), random.Next(2, 10), Vector3.One * (1 + random.NextSingle() * 3)));
             }
@@ -291,6 +288,35 @@ public sealed class LightFieldTests {
     }
 
     /// <summary>
+    /// There's nothing outside the map for light to get around a wall by, on the server or on clients
+    /// </summary>
+    [Test]
+    public void LightStaysInRoomAtTheEdgeOfTheMap() {
+        // A room in the corner of the map, with nothing but the map's edge on two sides
+        static bool Wall(Vector2i tile) => (tile.X == 6 && tile.Y <= 9) || (tile.Y == 9 && tile.X <= 6);
+
+        var lights = new List<Light> { new(new(4.5f, 1.5f), 9, Vector3.One * 2), new(new(1.5f, 6.5f), 9, Vector3.One * 2) };
+        var field = new LightField(MapSize, new TestTiles(Wall, _ => Vector3.One), Bounce);
+        for (var i = 0; i < lights.Count; i++)
+            SetLight(field, i + 1, lights[i]);
+
+        var client = ClientLight(Wall, _ => Vector3.One, lights, Vector2i.Zero, new(21, 15));
+        for (var x = 0; x < 21; x++) {
+            for (var y = 0; y < 15; y++) {
+                if (Wall(new(x, y)))
+                    continue;
+
+                var server = field.LightAt(new(x, y));
+                if (x < 6 && y < 9)
+                    Assert.That(server.X, Is.GreaterThan(0), $"{x}, {y}, in the room");
+                else
+                    Assert.That(server, Is.EqualTo(Vector3.Zero), $"{x}, {y}, outside it");
+                Assert.That((server - client[x, y]).Length(), Is.LessThan(0.005f), $"{x}, {y}, on clients");
+            }
+        }
+    }
+
+    /// <summary>
     /// What vgstation13 decides by how bright a tile is shouldn't depend on whether it's on BYOND
     /// </summary>
     [Test]
@@ -305,6 +331,10 @@ public sealed class LightFieldTests {
             lights.Add(new(middle, 1.4f + random.NextSingle() * 9, Vector3.One * (0.2f + random.NextSingle() * 2),
                 new(random.Next(-13, 14) / 32f, random.Next(-13, 14) / 32f)));
         }
+
+        // Some take light away
+        for (var i = 0; i < 3; i++)
+            lights.Add(new(new Vector2(random.Next(size), random.Next(size)) + new Vector2(0.5f), 6, Vector3.One * -1.5f));
 
         var byond = ByondLight(new bool[size, size], lights);
         var field = new LightField(new(size, size), new TestTiles(_ => false, _ => Vector3.One), Bounce);

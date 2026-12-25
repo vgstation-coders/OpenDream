@@ -274,7 +274,9 @@ public sealed class LightGridTests {
         Assert.Multiple(() => {
             Assert.That(LightGrid.ShownOnCorner(new(0.5f, 0.25f, 0), Vector3.Zero), Is.EqualTo(new Vector3(0.5f, 0.25f, 0)));
             Assert.That(LightGrid.ShownOnCorner(new(2, 1, 0.5f), Vector3.Zero), Is.EqualTo(new Vector3(1, 0.5f, 0.25f)), "Keeps the color");
-            Assert.That(LightGrid.ShownOnCorner(new(0.51f, -1, 0.004f), Vector3.Zero), Is.EqualTo(new Vector3(33 / 64f, 0, 0)), "Rounded");
+            Assert.That(LightGrid.ShownOnCorner(new(0.51f, 0, 0.004f), Vector3.Zero), Is.EqualTo(new Vector3(33 / 64f, 0, 0)), "Rounded");
+            Assert.That(LightGrid.ShownOnCorner(new(0.5f, -1, 0), Vector3.Zero), Is.EqualTo(new Vector3(0.5f, -1, 0)), "One color taken away");
+            Assert.That(LightGrid.ShownOnCorner(new(0, -1, -0.5f), Vector3.Zero), Is.EqualTo(Vector3.Zero), "All colors taken away");
             Assert.That(LightGrid.ShownOnCorner(Vector3.Zero, new(0.51f)), Is.EqualTo(new Vector3(0.51f)), "Not under the sky");
         });
     }

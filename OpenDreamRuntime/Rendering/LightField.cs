@@ -90,7 +90,7 @@ public sealed class LightField {
     /// <summary>
     /// Whether each tile stops light. Only found once light is first asked for.
     /// </summary>
-    private readonly LightGrid _walls = new();
+    private readonly LightGrid _walls = new() { IsWholeMap = true };
 
     /// <summary>
     /// Whether each tile is outdoors, found along with the walls
@@ -315,19 +315,18 @@ public sealed class LightField {
     private void FindChunkLight(Vector2i chunk, Chunk light) {
         var origin = chunk * ChunkSize - new Vector2i(LightGrid.BounceMargin, LightGrid.BounceMargin);
 
-        _area.Begin(AreaSize, AreaSize);
+        _area.Begin(AreaSize, AreaSize, missing: true);
         for (var y = 0; y < AreaSize; y++) {
             for (var x = 0; x < AreaSize; x++) {
                 var tile = origin + new Vector2i(x, y);
                 var inside = _walls.Contains(tile);
-                var opaque = inside && _walls.IsOpaque(tile);
+                var opaque = _walls.IsOpaque(tile);
 
-                if (opaque)
-                    _area.SetOpaque(new(x, y));
+                if (inside)
+                    _area.SetOpaque(new(x, y), opaque);
 
-                // Clients have no tiles outside the map, so nothing there to reflect light
                 _tints[y * AreaSize + x] = inside ? _tiles.TintOf(tile) : Vector3.Zero;
-                _sky[y * AreaSize + x] = inside && !opaque && _outdoors[tile.Y * Size.X + tile.X]
+                _sky[y * AreaSize + x] = !opaque && _outdoors[tile.Y * Size.X + tile.X]
                     ? Vector3.Max(_tiles.SkyOver(tile), Vector3.Zero)
                     : Vector3.Zero;
             }

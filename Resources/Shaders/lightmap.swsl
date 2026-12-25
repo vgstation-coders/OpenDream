@@ -8,7 +8,9 @@ blend_mode none;
 // the other side of a wall never shows. Neither shows more than vgstation13's lighting in BYOND does.
 uniform highp vec2 tileSize; // In TEXTURE's coordinates
 uniform sampler2D shadowLight;
-uniform sampler2D shownCorners; // The most light that can show on the corner of each tile, a pixel each
+// The most light that can show on the corner of each tile, a pixel each. The right half has how much less than none it is, by
+// lights with negative power.
+uniform sampler2D shownCorners;
 uniform bool hasShadows; // Otherwise that's all the light there is
 
 // How far from a wall the light on it is taken, in tiles
@@ -16,6 +18,8 @@ const highp float INSET = 0.08;
 // Half of what the light on the corners is rounded to. With this much more light everywhere, it's the same as in BYOND where
 // nothing casts a shadow.
 const highp float HALF_STEP = 0.5 / 64.0;
+// How much less than none 1.0 is in shownCorners, as LightLeast
+const highp float LEAST = 255.0 / 64.0;
 
 varying highp vec2 here;
 varying highp vec2 inTile;
@@ -30,17 +34,24 @@ void vertex() {
     VERTEX = apply_mvp(VERTEX);
 }
 
-// The most light that can show somewhere
+// The most light that can show on a corner, from the left half of shownCorners
+highp vec3 mostOnCorner(highp vec2 at) {
+    at.x *= 0.5;
+
+    return texture2D(shownCorners, at).rgb - texture2D(shownCorners, at + vec2(0.5, 0.0)).rgb * LEAST;
+}
+
+// The most light that can show somewhere, which can be less than none
 highp vec3 mostAt(highp vec2 at) {
     highp vec2 tile = floor(at / tileSize);
     highp vec4 weight = cornersAt(at / tileSize - tile);
     highp vec2 pixel = tileSize / (tileSize + 1.0);
     highp vec2 corner = (tile + 0.5) * pixel;
 
-    return texture2D(shownCorners, corner).rgb * weight.x +
-           texture2D(shownCorners, corner + vec2(pixel.x, 0.0)).rgb * weight.y +
-           texture2D(shownCorners, corner + vec2(0.0, pixel.y)).rgb * weight.z +
-           texture2D(shownCorners, corner + pixel).rgb * weight.w;
+    return mostOnCorner(corner) * weight.x +
+           mostOnCorner(corner + vec2(pixel.x, 0.0)) * weight.y +
+           mostOnCorner(corner + vec2(0.0, pixel.y)) * weight.z +
+           mostOnCorner(corner + pixel) * weight.w;
 }
 
 highp vec3 lightAt(highp vec2 point) {
@@ -76,7 +87,7 @@ void fragment() {
         light = lightAt(inTile);
     }
 
-    light = min(light + HALF_STEP, mostAt(here));
+    light = max(min(light + HALF_STEP, mostAt(here)), 0.0);
 
     COLOR = zFromSrgb(vec4(light, 1.0));
 }

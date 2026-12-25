@@ -2009,7 +2009,7 @@ internal static class DreamProcNativeRoot {
             return DreamValue.Null;
 
         var light = lightsSystem.LightAt(turf.X, turf.Y, turf.Z);
-        return new DreamValue((light.X + light.Y + light.Z) / 3);
+        return new DreamValue(Math.Max(0, (light.X + light.Y + light.Z) / 3)); // Less than 0 by lights with negative power
     }
 
     /// <summary>

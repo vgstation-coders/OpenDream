@@ -80,6 +80,11 @@ public sealed class LightGrid {
     /// </summary>
     private const float ShownStep = 1 / 64f;
 
+    /// <summary>
+    /// vgstation13 takes a corner with less light than this in every color to have none in BYOND (LIGHTING_SOFT_THRESHOLD)
+    /// </summary>
+    private const float LeastShown = 0.005f;
+
     private static readonly Vector2[] Rays = CreateRays();
 
     /// <summary>
@@ -101,11 +106,18 @@ public sealed class LightGrid {
         Corners = SouthWest | SouthEast | NorthWest | NorthEast
     }
 
+    /// <summary>
+    /// Whether this is all of the map, so there are no tiles outside it, and no light gets around a wall there. Otherwise
+    /// they're clear.
+    /// </summary>
+    public bool IsWholeMap { get; init; }
+
     public int Width { get; private set; }
     public int Height { get; private set; }
 
     private bool[] _opaque = [];
     private bool[] _lastOpaque = [];
+    private bool[] _missing = [];
     private Vector3[] _leaving = [];
     private Vector3[] _source = [];
     private Neighbors[] _neighbors = [];
@@ -118,17 +130,22 @@ public sealed class LightGrid {
     /// <summary>
     /// Makes every tile clear, to find the walls again
     /// </summary>
-    public void Begin(int width, int height) {
+    /// <param name="missing">
+    /// Every tile is outside the map until <see cref="SetOpaque"/> is called for it. There's nothing there for light to get
+    /// around a wall by.
+    /// </param>
+    public void Begin(int width, int height, bool missing = false) {
         Width = width;
         Height = height;
         if (_opaque.Length != width * height) {
             _opaque = new bool[width * height];
             _lastOpaque = new bool[width * height];
-            return;
+            _missing = new bool[width * height];
         }
 
         (_opaque, _lastOpaque) = (_lastOpaque, _opaque);
-        Array.Clear(_opaque);
+        Array.Fill(_opaque, missing);
+        Array.Fill(_missing, missing);
     }
 
     /// <returns>Whether any walls have changed since they were last found</returns>
@@ -137,15 +154,18 @@ public sealed class LightGrid {
     }
 
     public void SetOpaque(Vector2i tile, bool opaque = true) {
-        if (Contains(tile))
-            _opaque[tile.Y * Width + tile.X] = opaque;
+        if (!Contains(tile))
+            return;
+
+        _opaque[tile.Y * Width + tile.X] = opaque;
+        _missing[tile.Y * Width + tile.X] = false;
     }
 
     /// <summary>
-    /// Tiles outside the grid are clear
+    /// For tiles outside the grid, see <see cref="IsWholeMap"/>
     /// </summary>
     public bool IsOpaque(Vector2i tile) {
-        return Contains(tile) && _opaque[tile.Y * Width + tile.X];
+        return Contains(tile) ? _opaque[tile.Y * Width + tile.X] : IsWholeMap;
     }
 
     public bool Contains(Vector2i tile) {
@@ -380,13 +400,16 @@ public sealed class LightGrid {
 
     /// <summary>
     /// The most light that can show at a corner of a tile, as vgstation13's lighting in BYOND has it: no more than full
-    /// brightness, keeping the color, and rounded.
+    /// brightness, keeping the color, and rounded. A color can have less than none, by lights with negative power. That makes it
+    /// darker up to the next corner, but only where there's any light of another color.
     /// </summary>
     /// <param name="lights">The light of all lights on the corner, as <see cref="Shine"/> gives it</param>
     /// <param name="sky">The sky's light there. It changes slowly, so with any the light isn't rounded, or that'd show.</param>
     public static Vector3 ShownOnCorner(Vector3 lights, Vector3 sky) {
-        var light = Vector3.Max(lights + sky, Vector3.Zero);
+        var light = lights + sky;
         var brightest = Math.Max(light.X, Math.Max(light.Y, light.Z));
+        if (brightest < LeastShown)
+            return Vector3.Zero;
         if (brightest > 1)
             light /= brightest;
 
@@ -455,7 +478,8 @@ public sealed class LightGrid {
 
     /// <summary>
     /// The light on a tile, on average over the tile. Where nothing casts a shadow it's the same as that of its corners in
-    /// vgstation13's lighting in BYOND, as it always is for an opaque tile. Like there, lights add up to more than can be shown.
+    /// vgstation13's lighting in BYOND, as it always is for an opaque tile. Like there, lights add up to more than can be shown,
+    /// or to less than none with negative power.
     /// </summary>
     /// <param name="direct">The light shining on 4 points of each tile, as <see cref="Shine"/> gives it</param>
     /// <param name="shadows">From <see cref="FindShadowLight"/></param>
@@ -481,8 +505,11 @@ public sealed class LightGrid {
             sum += isOpaque ? most : Vector3.Min(Vector3.Max(shining[i], (shadow[i] + middle) / 2), most);
         }
 
-        return (sum + SmoothedAtCorner(sky, tile, -1, -1) + SmoothedAtCorner(sky, tile, 1, -1) +
-                SmoothedAtCorner(sky, tile, 1, 1) + SmoothedAtCorner(sky, tile, -1, 1)) / 4;
+        // Where some of the tile has less than no light, that counts against the rest of it
+        sum = Vector3.Min(sum, SmoothedCorners(corners, Width, tile, new(0.5f)) * 4);
+
+        return (sum + SmoothedAtCorner(sky, tile, -1, -1, true) + SmoothedAtCorner(sky, tile, 1, -1, true) +
+                SmoothedAtCorner(sky, tile, 1, 1, true) + SmoothedAtCorner(sky, tile, -1, 1, true)) / 4;
     }
 
     /// <summary>
@@ -611,15 +638,18 @@ public sealed class LightGrid {
     /// <param name="tile">The tile</param>
     /// <param name="towardsX">-1 for a corner on the west side, 1 for the east</param>
     /// <param name="towardsY">-1 for a corner on the south side, 1 for the north</param>
-    public Vector3 SmoothedAtCorner(ReadOnlySpan<Vector3> light, Vector2i tile, int towardsX, int towardsY) {
+    /// <param name="isSky">
+    /// Whether it's the light of the sky. That comes from every tile under it, so there's less at the edge of the map.
+    /// </param>
+    public Vector3 SmoothedAtCorner(ReadOnlySpan<Vector3> light, Vector2i tile, int towardsX, int towardsY, bool isSky = false) {
         var sum = Vector3.Zero;
         var count = 0;
 
-        AddOpen(light, tile, ref sum, ref count);
-        var sideOpen = AddOpen(light, tile + new Vector2i(towardsX, 0), ref sum, ref count);
-        sideOpen |= AddOpen(light, tile + new Vector2i(0, towardsY), ref sum, ref count);
+        AddOpen(light, tile, isSky, ref sum, ref count);
+        var sideOpen = AddOpen(light, tile + new Vector2i(towardsX, 0), isSky, ref sum, ref count);
+        sideOpen |= AddOpen(light, tile + new Vector2i(0, towardsY), isSky, ref sum, ref count);
         if (sideOpen)
-            AddOpen(light, tile + new Vector2i(towardsX, towardsY), ref sum, ref count);
+            AddOpen(light, tile + new Vector2i(towardsX, towardsY), isSky, ref sum, ref count);
 
         return count == 0 ? Vector3.Zero : sum / count;
     }
@@ -640,11 +670,15 @@ public sealed class LightGrid {
             Vector3.Lerp(corners[north], corners[north + 1], inTile.X), inTile.Y);
     }
 
-    private bool AddOpen(ReadOnlySpan<Vector3> light, Vector2i tile, ref Vector3 sum, ref int count) {
-        if (!Contains(tile) || IsOpaque(tile))
+    private bool AddOpen(ReadOnlySpan<Vector3> light, Vector2i tile, bool isSky, ref Vector3 sum, ref int count) {
+        if (!Contains(tile))
             return false;
 
-        sum += light[tile.Y * Width + tile.X];
+        var index = tile.Y * Width + tile.X;
+        if (_opaque[index] && !(isSky && _missing[index]))
+            return false;
+
+        sum += light[index];
         count++;
         return true;
     }
