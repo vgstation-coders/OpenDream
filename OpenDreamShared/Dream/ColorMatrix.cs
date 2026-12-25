@@ -111,18 +111,6 @@ public struct ColorMatrix(
     }
 
     /// <summary>
-    /// Gets the diagonal values in this matrix. Used for detecting whether this matrix is convertible into a Color.
-    /// </summary>
-    /// <returns></returns>
-    [Pure]
-    public IEnumerable<float> GetDiagonal() {
-        yield return c11;
-        yield return c22;
-        yield return c33;
-        yield return c44;
-    }
-
-    /// <summary>
     /// Returns all of the values in this struct, in order.
     /// </summary>
     [Pure]

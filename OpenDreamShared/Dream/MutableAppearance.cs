@@ -259,28 +259,24 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
     private static bool TryRepresentMatrixAsRgbaColor(in ColorMatrix matrix, [NotNullWhen(true)] out Color? maybeColor) {
         maybeColor = null;
 
-        // The R G B A values need to be bounded [0,1] for a color conversion to work;
+        // The R G B A values need to be 0 to 255 once rounded for a color conversion to work;
         // anything higher implies trying to render "superblue" or something.
-        float diagonalSum = 0f;
-        foreach (float diagonalValue in matrix.GetDiagonal()) {
-            if (diagonalValue < 0 || diagonalValue > 1)
-                return false;
-            diagonalSum += diagonalValue;
-        }
+        if (!TryGetByte(matrix.c11, out var r) || !TryGetByte(matrix.c22, out var g) ||
+            !TryGetByte(matrix.c33, out var b) || !TryGetByte(matrix.c44, out var a))
+            return false;
 
         // and then all of the other values need to be zero, including the offset vector.
-        float sum = 0f;
-        foreach (float value in matrix.GetValues()) {
-            if (value < 0f) // To avoid situations like negatives and positives cancelling out this checksum.
-                return false;
-            sum += value;
+        if (!matrix.Equals(new ColorMatrix(new Color(matrix.c11, matrix.c22, matrix.c33, matrix.c44))))
+            return false;
+
+        maybeColor = new Color(r, g, b, a);
+        return true;
+
+        static bool TryGetByte(float value, out byte result) {
+            var rounded = MathF.Truncate(value * 255f + 0.5f); // Towards 0, so down to -1.49 is 0 as well
+            result = (byte)rounded;
+            return rounded is >= 0f and <= 255f;
         }
-
-        if (sum - diagonalSum == 0) // PREEETTY sure I can trust the floating-point math here. Not 100% though
-            maybeColor = new Color(ToByte(matrix.c11), ToByte(matrix.c22), ToByte(matrix.c33), ToByte(matrix.c44));
-        return maybeColor is not null;
-
-        static byte ToByte(float value) => (byte)MathF.Round(value * 255f, MidpointRounding.AwayFromZero);
     }
 
     //it is *ESSENTIAL* that this matches the hashcode of the equivelant ImmutableAppearance. There's a debug assert and everything.

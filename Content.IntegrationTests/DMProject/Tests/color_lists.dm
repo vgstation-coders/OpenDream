@@ -11,6 +11,14 @@
 	check(list(510, 255, 255), list(2,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1, 0,0,0,0))
 	check(list(255, 255, 255, 51), null)
 
+	// They're rounded before it matters whether they're too low or too high
+	check(list(255.49, -0.4, -1.49), "#ff0000")
+	check(list(255.49, 254.5, 255), null)
+	check(list(255.5, 255, 255), list(255.5/255,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1, 0,0,0,0))
+	check(list(255, 255, -1.5), list(1,0,0,0, 0,1,0,0, 0,0,-1.5/255,0, 0,0,0,1, 0,0,0,0))
+	check(list(1.001,0,0, 0,-0.001,0, 0,0,1), "#ff00ff")
+	check(list(0.5,0,0, 0,0.5,0, 0,0,0.5, 0.0001,0,0), list(0.5,0,0,0, 0,0.5,0,0, 0,0,0.5,0, 0,0,0,1, 0.0001,0,0,0))
+
 	// They can be mixed with rgb() texts and nulls, which are whole rows
 	check(list(null, 0, null), "#ff00ff")
 	check(list(0, 0, 0, "#ffffff"), list(0,0,0,0, 0,0,0,0, 0,0,0,0, 1,1,1,1, 0,0,0,0))
