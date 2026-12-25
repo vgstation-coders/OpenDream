@@ -126,6 +126,14 @@ public partial class DMParser {
             _position = text.Length;
             return _atStart;
         }
+
+        /// <summary>Adds an escaped "\<" or "\>", which isn't part of a tag but a character like any other</summary>
+        public void AppendEscapedBracket(StringBuilder text, string bracket) {
+            IsAtStart(text); // Read what's before it
+            text.Append(bracket);
+            _position = text.Length;
+            _atStart = false;
+        }
     }
 
     /// <summary>
@@ -350,10 +358,12 @@ public partial class DMParser {
                         else {
                             escapeSequence += c;
                             switch (escapeSequence) {
-                                case "[":
-                                case "]":
                                 case "<":
                                 case ">":
+                                    sentenceStart.AppendEscapedBracket(stringBuilder, escapeSequence);
+                                    break;
+                                case "[":
+                                case "]":
                                 case "\"":
                                 case "'":
                                 case "\\":
