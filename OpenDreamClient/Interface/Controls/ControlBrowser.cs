@@ -240,6 +240,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         // Which links leave the page is up to BrowserLinks.GetAction(), this has to agree with it
         "navigation.addEventListener('navigate', function (e) {" +
             "var to = new URL(e.destination.url);" +
+            "if (to.protocol === 'byond:') return;" + // Fetched instead, so the page still goes where it was going
             "var stays = e.destination.sameDocument || !/^https?:$/.test(to.protocol) ||" +
                 "(to.search && to.origin === location.origin && to.pathname === location.pathname);" +
             "leavingUntil = stays ? 0 : performance.now() + 5000;" +
@@ -716,13 +717,13 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     /// <summary>
     /// The BYOND object that BYOND's own browser gives to pages: winset(), winget(), command() and topic().
     /// Its calls are fetched rather than followed as byond:// links, as a second link in a row cancels the first.
-    /// The page's own byond:// links are fetched too: RT doesn't follow them, or tell us about them, since v299.2.4.
+    /// The page's own byond:// links are fetched too: RT's browser refuses them since v299.2.4, before we hear of them.
     /// "{key}" stands for <see cref="_byondObjectKey"/>.
     /// </summary>
     private const string ByondObjectScript = "<script>(function () {" +
         "var waiting = {}, last = 0;" +
         "function hyphenate(name) { return name.replace(/([a-z])([A-Z])/g, function (_, a, b) { return a + '-' + b.toLowerCase(); }); }" +
-        "function call(name, params) { fetch('http://127.0.0.1" + ByondObjectPath + "{key}/' + name + '?' + params.toString()); }" +
+        "function call(name, params) { fetch('http://127.0.0.1" + ByondObjectPath + "{key}/' + name + '?' + params.toString()).catch(function () {}); }" +
         "function fields(params, rename) {" +
             "var result = new URLSearchParams();" +
             "for (var name in params) {" +
@@ -746,11 +747,23 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             "topic: function (params) { call('topic', fields(params)); }," +
             "opendreamAnswer: function (id, result) { var resolve = waiting[id]; delete waiting[id]; if (resolve) resolve(result); }" +
         "};" +
+        "function callByLink(e, url) { e.preventDefault(); call('link', new URLSearchParams({ url: url })); }" +
         // Links, forms and location.href alike
-        "navigation.addEventListener('navigate', function (e) {" +
-            "if (!/^byond:/.test(e.destination.url)) return;" +
-            "e.preventDefault(); call('link', new URLSearchParams({ url: e.destination.url }));" +
-        "});" +
+        "navigation.addEventListener('navigate', function (e) { if (/^byond:/.test(e.destination.url)) callByLink(e, e.destination.url); });" +
+        // A link clicked with Ctrl, Shift or the middle button, or with a target, goes to a new window, which this page's
+        // navigation doesn't hear of. So does a form sent with a key held, but not when it's sent again after the click.
+        "function onClick(e) {" +
+            "if (e.defaultPrevented || e.button > 1) return;" +
+            "var path = e.composedPath();" +
+            "var link = path.find(function (el) { return el instanceof HTMLAnchorElement || el instanceof HTMLAreaElement; });" +
+            "if (link && link.protocol === 'byond:' && !link.isContentEditable) callByLink(e, link.href);" +
+            "if (e.button !== 0 || !(e.ctrlKey || e.shiftKey || e.altKey || e.metaKey)) return;" +
+            "var button = path.find(function (el) {" +
+                "return (el instanceof HTMLButtonElement || el instanceof HTMLInputElement) && /^(submit|image)$/.test(el.type); });" +
+            "if (!button || !button.form || !/^\\s*byond:/i.test(button.getAttribute('formaction') || button.form.getAttribute('action'))) return;" +
+            "e.preventDefault(); setTimeout(function () { button.form.requestSubmit(button); }, 0);" +
+        "}" +
+        "window.addEventListener('click', onClick); window.addEventListener('auxclick', onClick);" +
         "document.addEventListener('DOMContentLoaded', function () {" +
             "document.dispatchEvent(new Event('byond-ready')); window.dispatchEvent(new Event('byond-ready'));" +
         "});" +
