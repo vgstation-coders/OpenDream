@@ -555,11 +555,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
                     continue;
                 if(sprite.Icon.Appearance == null)
                     continue;
+
+                var imageFlick = _appearanceSystem.GetMovableFlick(imageEntity);
                 if(sprite.Icon.Appearance.Override) {
                     current.MainIcon = sprite.Icon;
+                    current.Flick = imageFlick; // The atom's own doesn't show, as in BYOND
                     current.Position += (sprite.Icon.Appearance.TotalPixelOffset / (float)IconSize);
                 } else
-                    ProcessIconComponents(sprite.Icon, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current);
+                    ProcessIconComponents(sprite.Icon, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current, flick: imageFlick);
             }
         }
 

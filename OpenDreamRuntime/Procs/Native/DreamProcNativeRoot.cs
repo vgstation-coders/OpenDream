@@ -790,10 +790,11 @@ internal static class DreamProcNativeRoot {
         var iconArg = bundle.GetArgument(0, "Icon");
         var objectArg = bundle.GetArgument(1, "Object");
 
-        if (!objectArg.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom))
+        if (!objectArg.TryGetValueAsDreamObject(out var target) ||
+            target is not (DreamObjectAtom or DreamObjectImage { IsMutableAppearance: false }))
             return DreamValue.Null;
 
-        var appearance = bundle.AtomManager.MustGetAppearance(atom);
+        var appearance = bundle.AtomManager.MustGetAppearance(target);
         int iconId;
         if (iconArg.TryGetValueAsString(out var iconState)) {
             if (appearance.Icon == null)
@@ -811,7 +812,7 @@ internal static class DreamProcNativeRoot {
         if (!entitySystemManager.TryGetEntitySystem(out ServerAppearanceSystem? appearanceSystem))
             return DreamValue.Null;
 
-        appearanceSystem.Flick(atom, iconId, iconState);
+        appearanceSystem.Flick(target, iconId, iconState);
         return DreamValue.Null;
     }
 
