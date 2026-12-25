@@ -2795,6 +2795,13 @@ namespace OpenDreamRuntime.Procs {
             using var controlStack = state.Pop();
             using var messageStack = state.Pop();
             using var receiverStack = state.Pop();
+
+            // An image is shown on the map as with receiver << image, whatever the control
+            if (messageStack.TryGetValueAsDreamObject<DreamObjectImage>(out _)) {
+                PerformOutput(receiverStack, messageStack);
+                return ProcStatus.Continue;
+            }
+
             string? control = controlStack.IsNull ? null : controlStack.GetValueAsString();
             // An HTML file is sent as its page, for a browser to show
             string message = messageStack.TryGetValueAsDreamResource(out var file) && file.IsHtml
