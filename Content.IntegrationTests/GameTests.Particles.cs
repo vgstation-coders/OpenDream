@@ -10,6 +10,7 @@ using OpenDreamRuntime.Objects.Types;
 using OpenDreamShared.Rendering;
 using Robust.Client.Graphics;
 using Robust.Shared.GameObjects;
+using Robust.Shared.Random;
 
 namespace Content.IntegrationTests;
 
@@ -72,6 +73,28 @@ public sealed partial class GameTests {
                 particlesObject.SetVariable("icon_state", DreamValue.Null);
                 var shown = _server.ResolveDependency<IEntityManager>().GetComponent<DreamParticlesComponent>(holder.Entity).Data.Icons;
                 Assert.That(shown.Select(state => state.IconState), Is.EqualTo(new[] { string.Empty }));
+            });
+        } finally {
+            await _server.WaitPost(() => holder.Delete());
+            await RunTicksSync(_client, _server, 5);
+        }
+    }
+
+    /// <summary>
+    /// A color matrix colors particles with what it makes of white, whatever their icon's colors are
+    /// </summary>
+    [Test]
+    public async Task ParticlesTakeColorMatrix() {
+        DreamObjectMovable holder = null;
+        await ShowParticles((movable, _) => holder = movable);
+
+        try {
+            await _server.WaitAssertion(() => {
+                foreach (var kind in new[] { "matrix", "generator" }) {
+                    holder.SpawnProc("set_color", null, new DreamValue(kind)).Dispose();
+                    var color = _server.ResolveDependency<IEntityManager>().GetComponent<DreamParticlesComponent>(holder.Entity).Data.Color!.Generate(new RobustRandom());
+                    Assert.That(new[] { color.R, color.G, color.B, color.A }, Is.EqualTo(new[] { 0.7f, 0.6f, 0f, 0.5f }).Within(0.001f), kind);
+                }
             });
         } finally {
             await _server.WaitPost(() => holder.Delete());

@@ -35,3 +35,7 @@
 		plane_master.plane = 14
 		plane_master.color = list(0,1,0, 1,0,0, 0,0,1)
 		viewer.client.screen += plane_master
+
+/obj/particle_holder/proc/set_color(kind)
+	var/list/matrix = list(0,1,0,0, 0.5,0,0,0, 0,0,1,0, 0,0,0,0.5, 0.2,-0.4,-1,0)
+	particles.color = kind == "matrix" ? matrix : generator("color", matrix, matrix)

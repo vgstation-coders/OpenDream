@@ -124,8 +124,7 @@ public sealed class DreamObjectParticles : DreamObject {
         } else if (value.TryGetValueAsFloat(out var number)) {
             _particlesData.ColorNumber = new GeneratorNum(number);
         } else if (value.TryGetValueAsDreamList(out var list) && DreamProcNativeHelpers.TryParseColorMatrix(list, out var matrix)) {
-            // BYOND only takes the alpha from a color matrix
-            _particlesData.Color = new(Color.White.WithAlpha(matrix.c44));
+            _particlesData.Color = new(DreamObjectGenerator.GetParticleColor(matrix));
         }
     }
 
