@@ -9,8 +9,8 @@ uniform highp vec2 shadowOffset; // The filter's x and y
 uniform bool isInset; // It's on the picture instead of below it, where there would be no shadow
 
 void fragment() {
-    highp float cast = pictureAt(UV / TEXTURE_PIXEL_SIZE - shadowOffset).a;
-    highp float alpha = (isInset ? 1.0 - cast : cast) * color.a;
+    highp float cover = pictureAt(UV / TEXTURE_PIXEL_SIZE - shadowOffset).a;
+    highp float alpha = (isInset ? 1.0 - cover : cover) * color.a;
 
     // BYOND has a see-through shadow darker than its color
     COLOR = vec4(color.rgb * alpha * (isInset ? 1.0 : alpha), alpha);
