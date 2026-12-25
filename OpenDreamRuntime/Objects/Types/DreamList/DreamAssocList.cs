@@ -41,6 +41,10 @@ public sealed class DreamAssocList(DreamObjectDefinition aListDef, int size) : D
         }
     }
 
+    public override void OperatorOutput(DreamValue b) {
+        // Unlike a list, an alist isn't sent to, whether the players are its keys or its values
+    }
+
     [MustDisposeResource]
     public override DreamValue GetElement(DreamValue key) {
         if (!_pairs.TryGetValue(key, out var value))

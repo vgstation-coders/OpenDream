@@ -410,6 +410,13 @@ public sealed partial class DreamConnection {
             return;
         }
 
+        // client << image shows the image by adding it to client.images
+        if (value.TryGetValueAsDreamObject<DreamObjectImage>(out _)) {
+            if (Client is { Deleted: false }) // After del(client), it's still here until the player has disconnected
+                Client.Images.Add(value);
+            return;
+        }
+
         // client << 'sound.ogg' plays it as client << sound('sound.ogg') does
         if (value.TryGetValueAsDreamResource(out var resource) && resource.IsSound) {
             SendSound(new MsgSound { SoundData = new SoundData { Volume = 100 } }, resource);
