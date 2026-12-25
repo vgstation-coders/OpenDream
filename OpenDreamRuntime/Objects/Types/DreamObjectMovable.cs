@@ -91,6 +91,14 @@ public class DreamObjectMovable : DreamObjectAtom {
     }
 
     protected override void HandleDeletion() {
+        // What's in it is deleted first, as in BYOND. Each leaves right before its Del() runs, so that can still move the
+        // ones after it out.
+        while (_contents.First is { } movable) {
+            movable.IncRef(); // Its loc may be all that keeps it
+            movable.SetLoc(null);
+            movable.Delete();
+        }
+
         // It leaves every screen, as in BYOND
         foreach (var client in DreamManager.Clients) {
             if (ScreenCount == 0)
