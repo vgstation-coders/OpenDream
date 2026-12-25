@@ -24,6 +24,18 @@
 	holder.vis_contents += src
 	..()
 
+// Does something to what it's in, or deletes something
+/obj/vis_contents_lifetime/meddler
+	var/atom/movable/holder
+	var/to_delete
+
+/obj/vis_contents_lifetime/meddler/Del()
+	if(to_delete)
+		del(to_delete)
+	else
+		holder.vis_contents.Cut()
+	..()
+
 /datum/unit_test/vis_contents_lifetime
 	var/obj/vis_contents_lifetime/holder
 	var/obj/vis_contents_lifetime/other
@@ -52,7 +64,7 @@
 /datum/unit_test/vis_contents_lifetime/RunTest()
 	holder = make("holder")
 	other = make("other")
-	for(var/test in list("removal", "holders", "deletion", "loops", "odd_values", "turfs", "images", "vis_locs"))
+	for(var/test in list("removal", "holders", "deletion", "loops", "levels", "bad_ranges", "assignment", "odd_values", "turfs", "images", "vis_locs"))
 		call(src, test)()
 		holder.vis_contents = null
 		other.vis_contents = null
@@ -157,6 +169,80 @@
 	ASSERT(member.vis_contents.len == 2)
 	A.vis_contents.Cut()
 	B.vis_contents.Cut()
+
+// Many ways to the same thing don't make it take forever
+/datum/unit_test/vis_contents_lifetime/proc/levels()
+	var/list/shown = list(make("shown"), make("shown"))
+	for(var/i in 1 to 40)
+		var/list/level = list(make("level"), make("level"))
+		for(var/obj/thing in level)
+			thing.vis_contents += shown
+			ASSERT(thing.vis_contents.len == 2)
+		shown = level
+
+	var/list/top = list(make("top"), make("top"))
+	var/list/middle = list(make("middle"), make("middle"))
+	member = make("bottom")
+	for(var/obj/thing in top)
+		thing.vis_contents += middle
+	for(var/obj/thing in middle)
+		thing.vis_contents += member
+	member.vis_contents += top + middle
+	ASSERT(member.vis_contents.len == 0)
+
+/datum/unit_test/vis_contents_lifetime/proc/cut_fails(list/L, start, end)
+	try
+		L.Cut(start, end)
+	catch
+		return TRUE
+	return FALSE
+
+/datum/unit_test/vis_contents_lifetime/proc/bad_ranges()
+	member = make("member")
+	holder.vis_contents += member
+	other.vis_contents += list(member, make("last"))
+	for(var/list/range in list(list(-1, 0), list(4, 0), list(1, -1), list(1, 4), list(-1, 2), list(4, 4)))
+		ASSERT(cut_fails(other.vis_contents, range[1], range[2]))
+		ASSERT(cut_fails(member.vis_locs, range[1], range[2]))
+	for(var/list/range in list(list(3, 0), list(3, 1), list(1, 1), list(0, 1)))
+		ASSERT(!cut_fails(other.vis_contents, range[1], range[2]))
+		ASSERT(!cut_fails(member.vis_locs, range[1], range[2]))
+	check(other.vis_contents, "member,last")
+	ASSERT(member.vis_locs.len == 2)
+	check_deleted("")
+
+	holder.vis_contents.Cut()
+	other.vis_contents.Cut()
+	member = null
+	ASSERT(("member" in holder.deleted) && ("last" in holder.deleted))
+
+// The old contents go before the new ones come, whatever their Del() does
+/datum/unit_test/vis_contents_lifetime/proc/assignment()
+	var/obj/vis_contents_lifetime/meddler/meddler = new(null, "cuts")
+	meddler.holder = holder
+	holder.vis_contents += meddler
+	meddler = null
+	holder.vis_contents = list(make("a"), make("b"))
+	check(holder.vis_contents, "a,b")
+	check_deleted("cuts")
+
+	meddler = new(null, "deletes new")
+	member = make("c")
+	meddler.to_delete = member
+	holder.vis_contents = list(meddler)
+	meddler = null
+	holder.vis_contents = list(member, make("d"))
+	check(holder.vis_contents, "d")
+
+	meddler = new(null, "deletes holder")
+	member = make("holder to delete")
+	meddler.to_delete = member
+	member.vis_contents += meddler
+	meddler = null
+	holder.deleted.Cut()
+	member.vis_contents = list(make("e"))
+	ASSERT(isnull(member))
+	ASSERT("e" in holder.deleted)
 
 /datum/unit_test/vis_contents_lifetime/proc/odd_values()
 	member = make("deleted")

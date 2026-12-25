@@ -46,9 +46,8 @@ public sealed class VisLocsList(DreamObjectDefinition listDef, DreamObjectAtom o
     }
 
     public override void Cut(int start = 1, int end = 0) {
-        if (start == 0) start = 1;
-        if (end == 0 || end > GetLength() + 1) end = GetLength() + 1;
-        if (end <= start)
+        var count = VisContentsList.CheckCutRange(ref start, end, GetLength());
+        if (count == 0)
             return;
 
         var holder = owner.VisHolders!.First!;
@@ -56,29 +55,33 @@ public sealed class VisLocsList(DreamObjectDefinition listDef, DreamObjectAtom o
             holder = holder.Next!;
 
         owner.IncRef(); // These may be all that keeps it
-        for (int i = start; i < end; i++) {
-            var next = holder.Next!;
+        try {
+            for (int i = 0; i < count; i++) {
+                var next = holder.Next!;
 
-            holder.Value.Remove(new(owner));
-            holder = next;
+                holder.Value.Remove(new(owner));
+                holder = next;
+            }
+        } finally {
+            owner.DecRef();
         }
-
-        owner.DecRef();
     }
 
     /// <summary>
     /// Replaces everything in this list, as <c>vis_locs = list(...)</c> does. BYOND empties it for anything but a list.
     /// </summary>
     public void SetValues(DreamValue value) {
-        owner.IncRef();
         value.TryGetValueAsDreamList(out var valueList);
         var values = valueList?.ToArray() ?? []; // It may be this list
 
-        Cut();
-        foreach (var newValue in values)
-            Add(newValue);
-
-        owner.DecRef();
+        owner.IncRef();
+        try {
+            Cut();
+            foreach (var newValue in values)
+                Add(newValue);
+        } finally {
+            owner.DecRef();
+        }
     }
 
     public override int GetLength() {
