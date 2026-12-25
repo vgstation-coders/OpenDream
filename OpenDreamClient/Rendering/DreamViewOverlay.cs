@@ -399,9 +399,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
             if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetColor) != 0 || parentAppliesToGroup) { //RESET_COLOR
                 current.ColorToApply = icon.Appearance.Color;
                 current.ColorMatrixToApply = icon.Appearance.ColorMatrix;
-            } else {
+            } else if (parentIcon.ColorMatrixToApply.Equals(ColorMatrix.Identity) && icon.Appearance.ColorMatrix.Equals(ColorMatrix.Identity)) {
                 current.ColorToApply = parentIcon.ColorToApply * icon.Appearance.Color;
-                ColorMatrix.Multiply(in parentIcon.ColorMatrixToApply, in icon.Appearance.ColorMatrix, out current.ColorMatrixToApply);
+                current.ColorMatrixToApply = ColorMatrix.Identity;
+            } else {
+                // The icon's own color comes first, then the parent's. All of it goes into the matrix, as nothing is cut off
+                // at 0 or 255 in between.
+                var ownMatrix = ColorMatrix.WithColor(icon.Appearance.ColorMatrix, icon.Appearance.Color);
+                ColorMatrix.Multiply(in ownMatrix, in parentIcon.ColorMatrixToApply, out var combinedMatrix);
+
+                current.ColorToApply = Color.White;
+                current.ColorMatrixToApply = ColorMatrix.WithColor(combinedMatrix, parentIcon.ColorToApply);
             }
 
             if ((icon.Appearance.AppearanceFlags & AppearanceFlags.ResetAlpha) != 0 || parentAppliesToGroup) //RESET_ALPHA

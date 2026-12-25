@@ -229,7 +229,7 @@ public struct ColorMatrix(
     /// <summary>
     /// Multiplies two instances.
     /// </summary>
-    /// <param name="left">The left operand of the multiplication.</param>
+    /// <param name="left">The left operand of the multiplication. This is what's applied to a color first.</param>
     /// <param name="right">The right operand of the multiplication.</param>
     /// <param name="result">A new instance that is the result of the multiplication</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -250,6 +250,10 @@ public struct ColorMatrix(
             lM42 = left.c42,
             lM43 = left.c43,
             lM44 = left.c44,
+            lM51 = left.c51,
+            lM52 = left.c52,
+            lM53 = left.c53,
+            lM54 = left.c54,
             rM11 = right.c11,
             rM12 = right.c12,
             rM13 = right.c13,
@@ -283,7 +287,11 @@ public struct ColorMatrix(
             c41 = lM41 * rM11 + lM42 * rM21 + lM43 * rM31 + lM44 * rM41,
             c42 = lM41 * rM12 + lM42 * rM22 + lM43 * rM32 + lM44 * rM42,
             c43 = lM41 * rM13 + lM42 * rM23 + lM43 * rM33 + lM44 * rM43,
-            c44 = lM41 * rM14 + lM42 * rM24 + lM43 * rM34 + lM44 * rM44
+            c44 = lM41 * rM14 + lM42 * rM24 + lM43 * rM34 + lM44 * rM44,
+            c51 = lM51 * rM11 + lM52 * rM21 + lM53 * rM31 + lM54 * rM41 + right.c51, // The added color
+            c52 = lM51 * rM12 + lM52 * rM22 + lM53 * rM32 + lM54 * rM42 + right.c52,
+            c53 = lM51 * rM13 + lM52 * rM23 + lM53 * rM33 + lM54 * rM43 + right.c53,
+            c54 = lM51 * rM14 + lM52 * rM24 + lM53 * rM34 + lM54 * rM44 + right.c54
         };
     }
 
