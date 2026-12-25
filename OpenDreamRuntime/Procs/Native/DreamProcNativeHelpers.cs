@@ -1,5 +1,6 @@
 using OpenDreamRuntime.Objects;
 using OpenDreamShared.Dream;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using OpenDreamRuntime.Objects.Types;
 using System.Text;
@@ -19,6 +20,11 @@ internal static partial class DreamProcNativeHelpers {
         'o', 'p', 'q', 'r', 's', 't', 'u', 'v',
         'w', 'x', 'y', 'z'
     ];
+
+    // What C's isspace() is true for
+    private const string CWhitespace = " \t\n\v\f\r";
+
+    private static readonly double[] PowersOfTen = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15];
 
     private static readonly AtomDirection[] AtomDirs = [
         AtomDirection.North, AtomDirection.South, AtomDirection.East, AtomDirection.West, AtomDirection.Northeast,
@@ -706,147 +712,233 @@ internal static partial class DreamProcNativeHelpers {
     /// list(rr, rg, rb, ra, gr, gg, gb, ga, br, bg, bb, ba, ar, ag, ab, aa) <br/>
     /// list(rr, rg, rb, ra, gr, gg, gb, ga, br, bg, bb, ba, ar, ag, ab, aa, cr, cg, cb, ca) <br/>
     /// list(rgb() or null, rgb() or null, rgb() or null, rgb() or null, rgb() or null) <br/>
+    /// list(red, green, blue, alpha), as the numbers rgb() takes <br/>
+    /// list(rgb()) <br/>
+    /// The first four may be longer or end early, except with 13 to 15 values.
     /// </remarks>
-    /// <returns>True if the list was successfully parsed, false if not.</returns>
+    /// <returns>
+    /// True if the list was successfully parsed, false if not. BYOND then leaves the color of an atom as it was, without an error.
+    /// </returns>
     public static bool TryParseColorMatrix(DreamList list, out ColorMatrix matrix) {
         matrix = ColorMatrix.Identity;
-        var listArray = list.CopyKeys();
-        try {
-            switch (list.GetLength()) {
-                case 0:
-                    return true; // Just return the identity matrix. NOTE: Not sure if *exactly* parity.
-                case 1: // 0 to 5 is the rgb() string spam:
-                case 2: // list(rgb() or null, rgb() or null, rgb() or null, rgb() or null, rgb() or null)
-                case 3:
-                case 4:
-                case 5:
-                    for (var i = 0; i < listArray.Count && i < 5; ++i) {
-                        var listValue = listArray[i];
-                        if (listValue.TryGetValueAsString(out var RGBString)) {
-                            if (ColorHelpers.TryParseColor(RGBString, out var color)) {
-                                // Without an alpha of its own, a row leaves the alpha as it was: the alpha row keeps it, and
-                                // the others add nothing to it
-                                if (!ColorHelpers.IncludesTransparency(RGBString))
-                                    color.A = (i == 3) ? 1f : 0f;
+        var values = list.CopyKeys();
 
-                                matrix.SetRow(i, color);
-                            }
-                        }
-                    }
-                    return true;
-                case 9: // list(rr,rg,rb, gr,gg,gb, br,bg,bb)
-                    for (var row = 0; row < listArray.Count && row < 3; ++row) {
-                        var offset = row * 3;
-                        matrix.SetRow(row, listArray[offset].MustGetValueAsFloat(),
-                                           listArray[offset + 1].MustGetValueAsFloat(),
-                                           listArray[offset + 2].MustGetValueAsFloat(),
-                                           0f);
-                    }
-                    return true;
-                case 12: // list(rr,rg,rb, gr,gg,gb, br,bg,bb, cr,cg,cb)
-                    for (var row = 0; row < listArray.Count && row < 3; ++row) {
-                        var offset = row * 3;
-                        matrix.SetRow(row, listArray[offset].MustGetValueAsFloat(),
-                                           listArray[offset + 1].MustGetValueAsFloat(),
-                                           listArray[offset + 2].MustGetValueAsFloat(),
-                                           0f);
-                    }
-                    //We skip over the alpha row in this one. It's kinda wonky.
-                    matrix.SetRow(4, listArray[9].MustGetValueAsFloat(),
-                                     listArray[10].MustGetValueAsFloat(),
-                                     listArray[11].MustGetValueAsFloat(),
-                                     0f);
-                    return true;
+        switch (values.Count) {
+            case 0:
+                return true;
+            case 1: // The same as the color outside of a list
+                if (values[0].TryGetValueAsString(out var singleColor)) {
+                    if (ColorHelpers.TryParseColor(singleColor, out var color))
+                        matrix = new ColorMatrix(color);
 
-                case 16: // list(rr, rg, rb, ra, gr, gg, gb, ga, br, bg, bb, ba, ar, ag, ab, aa)
-                    for (var row = 0; row < listArray.Count && row < 4; ++row) {
-                        var offset = row * 4;
-                        matrix.SetRow(row, listArray[offset].MustGetValueAsFloat(),
-                                           listArray[offset + 1].MustGetValueAsFloat(),
-                                           listArray[offset + 2].MustGetValueAsFloat(),
-                                           listArray[offset + 3].MustGetValueAsFloat());
-                    }
                     return true;
-                case 20: // list(rr, rg, rb, ra, gr, gg, gb, ga, br, bg, bb, ba, ar, ag, ab, aa, cr, cg, cb, ca)
-                    for (var row = 0; row < listArray.Count && row < 5; ++row) {
-                        var offset = row * 4;
-                        matrix.SetRow(row, listArray[offset].MustGetValueAsFloat(),
-                                           listArray[offset + 1].MustGetValueAsFloat(),
-                                           listArray[offset + 2].MustGetValueAsFloat(),
-                                           listArray[offset + 3].MustGetValueAsFloat());
+                }
+
+                return values[0].IsNull;
+            case 3 or 4 or 5:
+                for (var row = 0; row < values.Count; ++row) {
+                    if (values[row].TryGetValueAsString(out var rgbString)) {
+                        if (!ColorHelpers.TryParseColor(rgbString, out var color))
+                            continue;
+
+                        // Without an alpha of its own, a row leaves the alpha as it was: the alpha row keeps it, and
+                        // the others add nothing to it
+                        if (!ColorHelpers.IncludesTransparency(rgbString))
+                            color.A = (row == 3) ? 1f : 0f;
+
+                        matrix.SetRow(row, color);
+                    } else if (row < 4 && values[row].TryGetValueAsFloat(out var scale)) { // Scales its own component, 0 to 255
+                        Vector4 scaled = new(0f) { [row] = scale / 255f };
+
+                        matrix.SetRow(row, scaled.X, scaled.Y, scaled.Z, scaled.W);
                     }
-                    return true;
-                default:
-                    return false;
-            }
-        } catch(InvalidCastException) { // Lets us use MustGet more liberally in here.
-            return false;
-        } catch(IndexOutOfRangeException) { // Trying to access stuff that should be there but isn't is also pretty catchable for us, here.
-            return false;
+                }
+
+                return true;
+            case >= 9 and <= 12: // Alpha omitted
+                for (var row = 0; row < 3; ++row)
+                    matrix.SetRow(row, GetNumber(row * 3), GetNumber(row * 3 + 1), GetNumber(row * 3 + 2), 0f);
+
+                matrix.SetRow(4, GetNumber(9), GetNumber(10), GetNumber(11), 0f);
+                return true;
+            case >= 16: // Alpha included
+                for (var row = 0; row < 5; ++row)
+                    matrix.SetRow(row, GetNumber(row * 4), GetNumber(row * 4 + 1), GetNumber(row * 4 + 2), GetNumber(row * 4 + 3));
+
+                return true;
+            default:
+                return false;
         }
+
+        // Anything that isn't a number counts as 0, and so do the values a list is too short for
+        float GetNumber(int index) => index < values.Count && values[index].TryGetValueAsFloat(out var number) ? number : 0f;
     }
 
+    /// <summary>
+    /// Reads the number that a text starts with. Gives null if there isn't one.
+    /// </summary>
     /// <remarks>
-    /// It's a very BYONDish converter. Probably, you don't want to reuse it somewhere aside from the text2num implementation
+    /// It's a very BYONDish converter. Probably, you don't want to reuse it somewhere aside from the text2num implementation.<br/>
+    /// BYOND reads base 10 with C's strtod(), and every other base with its strtoul() on 32 bits. This does what those do.
     /// </remarks>
-    public static double? StringToDouble(ReadOnlySpan<char> value, int radix) {
-        if (value == null || value.IsEmpty)
-            return null;
-
+    public static double? StringToDouble(ReadOnlySpan<char> text, int radix) {
         if (radix < 2 || radix > 36)
             throw new DMException($"Invalid radix: {radix}");
 
-        bool negative = value[0] == '-';
-        if (negative || value[0] == '+')
-            value = value.Slice(1);
-
-        if (value.StartsWith("0x")) {
-            if (radix == 10 || radix == 16) {
-                radix = 16;
-                value = value.Slice(2);
-            }
-        }
-
-        int letterDigitsVariety = Math.Max(radix - 10, 0);
-
-        double? result = null;
-        int fractionalGrade = 0;
-
-        foreach (char c in value) {
-            if (c == '.') {
-                if (fractionalGrade != 0)
-                    break;
-                fractionalGrade = 1;
-                continue;
-            }
-
-            int digit = c;
-            if (!char.IsAsciiDigit(c)) {
-                if (c >= 'A' && c < 'A' + letterDigitsVariety) {
-                    digit -= 'A' - 10;
-                } else if (c >= 'a' && c < 'a' + letterDigitsVariety) {
-                    digit -= 'a' - 10;
-                } else {
-                    break;
-                }
-            } else {
-                digit -= '0';
-            }
-
-            result ??= 0;
-            if (fractionalGrade == 0)
-                result = result * radix + digit;
-            else {
-                result += digit / Math.Pow(radix, fractionalGrade);
-                fractionalGrade++;
-            }
-        }
-
-        if (negative && result != null)
-            result *= -1;
-
-        return result;
+        return radix == 10 ? ReadInDecimal(text) : ReadInRadix(text, radix);
     }
+
+    private static double? ReadInDecimal(ReadOnlySpan<char> text) {
+        text = text.TrimStart(CWhitespace);
+
+        bool negative = text.StartsWith('-');
+        if (negative || text.StartsWith('+'))
+            text = text[1..];
+
+        double? result = text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
+            ? ReadHexadecimal(text[2..])
+            : ReadDecimal(text);
+
+        if (result is null || !float.IsFinite((float)result)) // Not a number, or too large for one
+            return null;
+
+        return negative ? -result : result;
+    }
+
+    private static double? ReadDecimal(ReadOnlySpan<char> text) {
+        long digits = 0; // As if there was no decimal point. Only right for the first 18 of them.
+        int end = 0;
+        for (; end < text.Length && char.IsAsciiDigit(text[end]); end++)
+            digits = digits * 10 + (text[end] - '0');
+
+        int digitCount = end;
+        int fractionDigitCount = 0;
+        if (end < text.Length && text[end] == '.') {
+            for (end++; end < text.Length && char.IsAsciiDigit(text[end]); end++) {
+                digits = digits * 10 + (text[end] - '0');
+                fractionDigitCount++;
+            }
+
+            digitCount += fractionDigitCount;
+        }
+
+        if (digitCount == 0)
+            return null;
+
+        int mantissaEnd = end;
+        if (end < text.Length && text[end] is 'e' or 'E') {
+            int exponentEnd = end + 1;
+            if (exponentEnd < text.Length && text[exponentEnd] is '+' or '-')
+                exponentEnd++;
+
+            // Without a number after it, the E isn't part of this one
+            while (exponentEnd < text.Length && char.IsAsciiDigit(text[exponentEnd]))
+                end = ++exponentEnd;
+        }
+
+        // Nearly all of them are short. These doubles are exact, so the quotient is as close as can be.
+        if (end == mantissaEnd && digitCount < PowersOfTen.Length)
+            return digits / PowersOfTen[fractionDigitCount];
+
+        return double.Parse(text[..end], NumberStyles.Float, CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Reads what comes after the 0x of a C hexadecimal number, such as 1F, 1.8 or 1.8p4 (1.5 * 2^4)
+    /// </summary>
+    private static double ReadHexadecimal(ReadOnlySpan<char> text) {
+        double result = 0;
+        int exponent = 0;
+        bool inFraction = false;
+
+        for (int i = 0; i < text.Length; i++) {
+            if (char.IsAsciiHexDigit(text[i])) {
+                result = result * 16 + GetDigit(text[i]);
+                if (inFraction)
+                    exponent -= 4;
+            } else if (text[i] == '.' && !inFraction) {
+                inFraction = true;
+            } else {
+                if (text[i] is 'p' or 'P')
+                    exponent += ReadExponent(text[(i + 1)..]);
+                break;
+            }
+        }
+
+        return Math.ScaleB(result, exponent);
+    }
+
+    private static double? ReadInRadix(ReadOnlySpan<char> text, int radix) {
+        bool negative = text.StartsWith('-');
+        if (negative)
+            text = text[1..];
+
+        int length = ReadUnsigned(text, radix, out uint whole);
+        if (length == 0)
+            return null;
+
+        double result = whole;
+        text = text[length..];
+        if (text.StartsWith('.')) {
+            text = text[1..];
+            length = ReadUnsigned(text, radix, out uint fraction);
+            result += fraction / Math.Pow(radix, length);
+            text = text[length..];
+        }
+
+        // Where E isn't a digit, a power of the radix can follow it
+        if (text.StartsWith('e') || text.StartsWith('E'))
+            result *= Math.Pow(radix, ReadExponent(text[1..].TrimStart(CWhitespace)));
+
+        return negative ? 0 - (float)result : result; // Unlike in base 10, there's no -0
+    }
+
+    /// <summary>
+    /// C's strtoul() on 32 bits. A number that doesn't fit becomes the highest one, and a negative one wraps around.
+    /// </summary>
+    /// <returns>How much of the text it read, 0 if that has no number</returns>
+    private static int ReadUnsigned(ReadOnlySpan<char> text, int radix, out uint value) {
+        int start = text.Length - text.TrimStart(CWhitespace).Length;
+        bool negative = text[start..].StartsWith('-');
+        if (negative || text[start..].StartsWith('+'))
+            start++;
+        if (radix == 16 && text[start..].StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            start += 2;
+
+        int end = start;
+        ulong result = 0;
+        while (end < text.Length && GetDigit(text[end]) < radix)
+            result = Math.Min(result * (uint)radix + (uint)GetDigit(text[end++]), uint.MaxValue + 1UL);
+
+        value = result > uint.MaxValue ? uint.MaxValue : (uint)result;
+        if (negative && result <= uint.MaxValue)
+            value = 0 - value;
+
+        return end > start ? end : 0;
+    }
+
+    private static int ReadExponent(ReadOnlySpan<char> text) {
+        bool negative = text.StartsWith('-');
+        if (negative || text.StartsWith('+'))
+            text = text[1..];
+
+        int exponent = 0;
+        foreach (char c in text) {
+            if (!char.IsAsciiDigit(c))
+                break;
+
+            exponent = Math.Min(exponent * 10 + (c - '0'), 99999); // Any number is 0 or infinite long before that
+        }
+
+        return negative ? -exponent : exponent;
+    }
+
+    private static int GetDigit(char c) => c switch {
+        >= '0' and <= '9' => c - '0',
+        >= 'a' and <= 'z' => c - 'a' + 10,
+        >= 'A' and <= 'Z' => c - 'A' + 10,
+        _ => int.MaxValue
+    };
 
     public static string ToBase(int value, int radix) {
         if(radix > 36) {

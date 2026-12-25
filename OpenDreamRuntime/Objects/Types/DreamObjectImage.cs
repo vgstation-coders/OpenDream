@@ -1,4 +1,5 @@
-﻿using OpenDreamRuntime.Procs;
+﻿using System.Linq;
+using OpenDreamRuntime.Procs;
 using OpenDreamRuntime.Rendering;
 using OpenDreamShared.Dream;
 using Robust.Shared.Map;
@@ -16,11 +17,20 @@ public sealed class DreamObjectImage : DreamObject {
     private DreamList? _verbs; // A /mutable_appearance's verbs var, a normal list. Only made once it's used.
     public readonly bool IsMutableAppearance;
 
+    /// <summary>How many clients have this in their images</summary>
+    public int ClientCount;
+
+    /// <summary>What the clients that have this in their images were told it's on: an entity, or a turf's coordinates</summary>
+    public (NetEntity Entity, Vector3 TurfCoords)? ClientTarget;
+
     /// <summary>
     /// A /mutable_appearance's own vars. Its overlays, underlays and verbs vars are lists apart from this,
     /// so use <see cref="UpdateMutableAppearance"/> where those matter too.
     /// </summary>
     public MutableAppearance? MutableAppearance;
+
+    /// <summary>The vis_contents of an image. A /mutable_appearance's is a normal list.</summary>
+    public VisContentsList? VisContents => _visContents as VisContentsList;
 
     private bool _convertingLists;
 
@@ -293,8 +303,8 @@ public sealed class DreamObjectImage : DreamObject {
                 TakeListsFromAppearance();
                 break;
             case "loc":
-                // An image holds no reference to its loc, as in BYOND, so there is none to release here
-                value.TryGetValueAsDreamObject(out _loc);
+                value.TryGetValueAsDreamObject(out var loc);
+                SetLoc(loc);
                 break;
             case "overlays" when IsMutableAppearance:
                 SetMutableAppearanceList(ref _overlays, value);
@@ -337,8 +347,8 @@ public sealed class DreamObjectImage : DreamObject {
             case "vis_contents": {
                 value.TryGetValueAsDreamList(out var valueList);
 
-                if (_visContents is VisContentsList visContents) { // One appearance update for all of them
-                    visContents.SetValues(valueList?.Enumerate() ?? (value.IsNull ? [] : [value]));
+                if (VisContents != null) { // One appearance update for all of them
+                    VisContents.SetValues(value);
                     break;
                 }
 
@@ -417,7 +427,33 @@ public sealed class DreamObjectImage : DreamObject {
         return _loc;
     }
 
+    private void SetLoc(DreamObject? loc) {
+        if (loc == _loc)
+            return;
+
+        // Clients keep an image with what it's on, so those that have this take it off the old loc and put it on the new one
+        var viewers = ClientCount == 0 ? [] : DreamManager.Clients.Cast<DreamObjectClient>()
+            .Where(client => client.Images.ContainsKey(new(this))).Take(ClientCount).ToArray();
+
+        foreach (var viewer in viewers)
+            EntityManager.System<ServerClientImagesSystem>().RemoveImageObject(viewer.Connection, this);
+
+        _loc = loc; // An image holds no reference to its loc, as in BYOND, so there is none to release here
+        ClientTarget = null;
+
+        foreach (var viewer in viewers)
+            EntityManager.System<ServerClientImagesSystem>().AddImageObject(viewer.Connection, this);
+    }
+
     protected override void HandleDeletion() {
+        // It leaves every client's images, as in BYOND
+        foreach (var client in DreamManager.Clients) {
+            if (ClientCount == 0)
+                break;
+
+            ((DreamObjectClient)client).Images.Remove(new(this));
+        }
+
         if (Entity != EntityUid.Invalid) {
             EntityManager.DeleteEntity(Entity);
         }
@@ -425,9 +461,11 @@ public sealed class DreamObjectImage : DreamObject {
         MutableAppearance?.Dispose();
         _overlays.DecRef();
         _underlays.DecRef();
-        _visContents.DecRef();
         _filters.DecRef();
         _verbs?.DecRef();
         base.HandleDeletion();
+
+        _visContents.DecRef();
+        VisContents?.Delete(); // Any list DM code still has becomes null, as with an atom's
     }
 }

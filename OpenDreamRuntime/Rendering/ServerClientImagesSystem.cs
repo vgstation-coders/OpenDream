@@ -20,21 +20,28 @@ public sealed partial class ServerClientImagesSystem : SharedClientImagesSystem 
             _pvsOverrideSystem.AddSessionOverride(imageObjectEntity, connection.Session);
         }
 
+        imageObject.ClientTarget = (ent, turfCoords);
+
         var ev = new AddClientImageEvent(ent, turfCoords, imageObjectNetEntity);
         _replayRecorder.RecordClientEvent(connection.Session, ev);
         RaiseNetworkEvent(ev, connection.Session.Channel);
     }
 
     public void RemoveImageObject(DreamConnection connection, DreamObjectImage imageObject) {
-        if (connection.Session == null || !TryGetImageTarget(imageObject, out var ent, out var turfCoords))
+        if (connection.Session == null)
             return;
 
         EntityUid imageObjectEntity = imageObject.Entity;
         if (imageObjectEntity != EntityUid.Invalid) {
             _pvsOverrideSystem.RemoveSessionOverride(imageObjectEntity, connection.Session);
         }
+
+        // What it's on may have been deleted since, but the client still has to forget the image
+        if (imageObject.ClientTarget is not { } target)
+            return;
+
         NetEntity imageObjectNetEntity = GetNetEntity(imageObject.Entity);
-        var ev = new RemoveClientImageEvent(ent, turfCoords, imageObjectNetEntity);
+        var ev = new RemoveClientImageEvent(target.Entity, target.TurfCoords, imageObjectNetEntity);
         _replayRecorder.RecordClientEvent(connection.Session, ev);
         RaiseNetworkEvent(ev, connection.Session.Channel);
     }
@@ -56,7 +63,7 @@ public sealed partial class ServerClientImagesSystem : SharedClientImagesSystem 
     private bool TryGetImageTarget(DreamObjectImage imageObject, out NetEntity ent, out Vector3 turfCoords) {
         ent = NetEntity.Invalid;
         turfCoords = Vector3.Zero;
-        if (imageObject.GetAttachedLoc() is not { } loc)
+        if (imageObject.GetAttachedLoc() is not { Deleted: false } loc)
             return false;
 
         EntityUid locEntity = EntityUid.Invalid;

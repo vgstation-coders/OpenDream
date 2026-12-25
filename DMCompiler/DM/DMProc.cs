@@ -1073,6 +1073,11 @@ internal sealed class DMProc {
         WriteOpcode(DreamProcOpcode.DeleteObject);
     }
 
+    public void DeleteReference(DMReference reference) {
+        WriteOpcode(DreamProcOpcode.DeleteReference);
+        WriteReference(reference);
+    }
+
     public void Not() {
         WriteOpcode(DreamProcOpcode.BooleanNot);
     }

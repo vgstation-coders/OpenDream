@@ -117,6 +117,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
 
         UpdatesAfter.Add(typeof(AtomGlideSystem)); // The followed eye has moved this frame
         UpdatesBefore.Add(typeof(EyeSystem)); // The camera has to move before the eye follows it
+        UpdatesBefore.Add(typeof(ClientImagesSystem)); // It finds what the images are on
 
         _playback.ReplayPlaybackStarted += OnPlaybackStarted;
         _playback.ReplayPlaybackStopped += OnPlaybackStopped;

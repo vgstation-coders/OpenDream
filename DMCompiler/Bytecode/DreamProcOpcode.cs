@@ -319,6 +319,8 @@ public enum DreamProcOpcode : byte {
     CreatePointer = 0xA0,
     [OpcodeMetadata(-1)]
     GetDist = 0xA1,
+    [OpcodeMetadata(0, OpcodeArgType.Reference)]
+    DeleteReference = 0xA2,
 }
 // ReSharper restore MissingBlankLines
 

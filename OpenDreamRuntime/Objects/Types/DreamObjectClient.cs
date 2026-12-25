@@ -202,6 +202,9 @@ public sealed class DreamObjectClient : DreamObject {
                 break;
             }
             case "screen": {
+                if (value.RefEqualsObject(Screen)) // screen = screen
+                    break;
+
                 Screen.Cut();
 
                 if (value.TryGetValueAsDreamList(out var valueList)) {
@@ -215,6 +218,9 @@ public sealed class DreamObjectClient : DreamObject {
                 break;
             }
             case "images": {
+                if (value.RefEqualsObject(Images))
+                    break;
+
                 Images.Cut();
 
                 if (value.TryGetValueAsDreamList(out var valueList)) {
