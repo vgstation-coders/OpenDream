@@ -36,6 +36,7 @@ public sealed partial class GameTests {
             var sprites = await Draw("none");
             Assert.That(sprites.Values.Select(sprite => sprite.ClientColor), Is.All.Null);
             Assert.That(sprites["sprite"].Color, Is.EqualTo(Color.White));
+            Assert.That(sprites["own matrix"].IsRendered, Is.True);
 
             var plain = Color.FromHex("#33FF33");
             sprites = await Draw("plain");
@@ -47,6 +48,7 @@ public sealed partial class GameTests {
                 AssertColor(sprites["no client color overlay"].Color, Color.White, "no client color overlay");
                 AssertColor(sprites["plane master"].Color, Color.FromHex("#ff8080") * plain, "plane master");
                 Assert.That(sprites.Where(sprite => sprite.Value.ClientColor != null).Select(sprite => sprite.Key), Is.EqualTo(new[] { "own matrix" }));
+                Assert.That(sprites["own matrix"].IsRendered, Is.False, "Its own matrix is applied together with client.color"); // And not before
             });
 
             sprites = await Draw("matrix");
@@ -67,7 +69,7 @@ public sealed partial class GameTests {
             await EndClientColorTest(test, client);
         }
 
-        async Task<Dictionary<string, (Color Color, ColorMatrix Matrix, ClientColorMatrix ClientColor)>> Draw(string kind) {
+        async Task<Dictionary<string, (Color Color, ColorMatrix Matrix, ClientColorMatrix ClientColor, bool IsRendered)>> Draw(string kind) {
             await _server.WaitPost(() => test.SpawnProc("set_color", null, new DreamValue(client), new DreamValue(kind)).Dispose());
             return await DrawClientColored();
         }
@@ -126,15 +128,15 @@ public sealed partial class GameTests {
     }
 
     /// <returns>What each of the test's sprites is drawn with, by its name</returns>
-    private async Task<Dictionary<string, (Color Color, ColorMatrix Matrix, ClientColorMatrix ClientColor)>> DrawClientColored() {
-        Dictionary<string, (Color, ColorMatrix, ClientColorMatrix)> sprites = null;
+    private async Task<Dictionary<string, (Color Color, ColorMatrix Matrix, ClientColorMatrix ClientColor, bool IsRendered)>> DrawClientColored() {
+        Dictionary<string, (Color, ColorMatrix, ClientColorMatrix, bool)> sprites = null;
         await RunTicksSync(_client, _server, 10);
         await _client.WaitPost(() => {
             DrawView();
             sprites = _client.ResolveDependency<IOverlayManager>().GetOverlay<DreamViewOverlay>().Sprites
                 .Where(sprite => ClientColored.Append("own matrix").Append("no client color").Append("no client color overlay").Append("plane master")
                     .Contains(sprite.MainIcon!.Appearance!.Name))
-                .ToDictionary(sprite => sprite.MainIcon!.Appearance!.Name, sprite => (sprite.ColorToApply, sprite.ColorMatrixToApply, sprite.ClientColor));
+                .ToDictionary(sprite => sprite.MainIcon!.Appearance!.Name, sprite => (sprite.ColorToApply, sprite.ColorMatrixToApply, sprite.ClientColor, sprite.MainIcon!.CachedTexture != null));
         });
 
         return sprites;
