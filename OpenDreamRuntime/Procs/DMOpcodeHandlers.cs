@@ -416,46 +416,68 @@ namespace OpenDreamRuntime.Procs {
             }
         }
 
-        private static void ToRoman(ref StringBuilder formattedString, ReadOnlySpan<DreamValue> interps, int nextInterpIndex, bool upperCase) {
-            char[] arr;
-            if(upperCase) {
-                arr = new[] { 'M', 'D', 'C', 'L', 'X', 'V', 'I' };
-            } else {
-                arr = new[] { 'm', 'd', 'c', 'l', 'x', 'v', 'i' };
-            }
+        private static readonly (int Value, string Lower, string Upper)[] RomanNumerals = [
+            (1000, "m", "M"), (900, "cm", "CM"), (500, "d", "D"), (400, "cd", "CD"),
+            (100, "c", "C"), (90, "xc", "XC"), (50, "l", "L"), (40, "xl", "XL"),
+            (10, "x", "X"), (9, "ix", "IX"), (5, "v", "V"), (4, "iv", "IV"), (1, "i", "I")
+        ];
 
-            int[] numArr = new[] { 1000, 500, 100, 50, 10, 5, 1 };
-
-            if(!interps[nextInterpIndex].TryGetValueAsFloat(out float value)) {
+        /// <summary>
+        /// \roman and \Roman. Nothing is written for what isn't a number.
+        /// </summary>
+        private static void AppendRoman(StringBuilder formattedString, DreamValue value, bool upperCase) {
+            if (!value.TryGetValueAsFloat(out var number))
                 return;
+
+            switch (number) {
+                case float.NaN:
+                    formattedString.Append('-'); //BYOND prints - for this
+                    return;
+                case float.PositiveInfinity:
+                    formattedString.Append("inf");
+                    return;
+                case float.NegativeInfinity:
+                    formattedString.Append("-inf");
+                    return;
+                case >= 10000 or <= -10000: // Too much for Roman numerals
+                    formattedString.Append(value.Stringify());
+                    return;
             }
 
-            if(float.IsNaN(value)) {
-                formattedString.Append('-'); //BYOND prints - for this
-                return;
-            }
-
-            if(value < 0) {
+            var remaining = (int)number;
+            if (remaining < 0) {
                 formattedString.Append('-');
-                value = MathF.Abs(value);
+                remaining = -remaining;
             }
 
-            if (float.IsInfinity(value)) {
-                formattedString.Append("inf");
-                return;
+            foreach (var (numeralValue, lower, upper) in RomanNumerals) {
+                for (; remaining >= numeralValue; remaining -= numeralValue)
+                    formattedString.Append(upperCase ? upper : lower);
             }
+        }
 
-            var intValue = (int)value;
-            var i = 0;
+        /// <returns>What \th makes of the value in front of it. What isn't a number counts as 0.</returns>
+        private static string GetOrdinal(DreamValue value) {
+            var number = value.TryGetValueAsFloat(out var floatValue) ? floatValue : 0f;
+            if (number > int.MaxValue)
+                return "umpteenth";
 
-            while (intValue != 0) {
-                if(intValue >= numArr[i]) {
-                    intValue -= numArr[i];
-                    formattedString.Append(arr[i]);
-                } else {
-                    i++;
-                }
-            }
+            // As a float, int.MaxValue is 2^31, which is one too many for an integer. BYOND makes int.MinValue of it, and of NaN.
+            var integer = number switch {
+                < -(float)int.MaxValue => -int.MaxValue,
+                < (float)int.MaxValue => (int)number,
+                _ => int.MinValue
+            };
+
+            var suffix = (integer % 100, integer % 10) switch {
+                (11 or 12 or 13, _) => "th",
+                (_, 1) => "st",
+                (_, 2) => "nd",
+                (_, 3) => "rd",
+                _ => "th" // Also for everything below 0
+            };
+
+            return integer + suffix;
         }
 
         public static ProcStatus FormatString(DMProcState state) {
@@ -469,6 +491,7 @@ namespace OpenDreamRuntime.Procs {
             var interps = state.PopCount(interpCount);
             int nextInterpIndex = 0; // If we find a prefix macro, this is what it points to
             int prevInterpIndex = -1; // If we find a suffix macro, this is what it points to (treating -1 as a 'null' state here)
+            int prevInterpStart = 0, prevInterpEnd = 0; // Where the text of that one is, for \th to replace
 
             foreach(char c in unformattedString) {
                 if (!StringFormatEncoder.Decode(c, out var formatType)) {
@@ -479,8 +502,9 @@ namespace OpenDreamRuntime.Procs {
                 switch (formatType) {
                     //Interp values
                     case FormatSuffix.StringifyWithArticle:{
-                        // TODO: use postPrefix for \th interpolation
+                        prevInterpStart = formattedString.Length;
                         formattedString.Append(interps[nextInterpIndex].Stringify(state));
+                        prevInterpEnd = formattedString.Length;
                         prevInterpIndex = nextInterpIndex;
                         nextInterpIndex++;
                         continue;
@@ -494,7 +518,11 @@ namespace OpenDreamRuntime.Procs {
                         continue;
                     }
                     case FormatSuffix.StringifyNoArticle: {
-                        if (interps[nextInterpIndex].TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
+                        prevInterpStart = formattedString.Length;
+                        if (postPrefix is FormatSuffix.LowerRoman or FormatSuffix.UpperRoman) {
+                            AppendRoman(formattedString, interps[nextInterpIndex], postPrefix == FormatSuffix.UpperRoman);
+                            postPrefix = null;
+                        } else if (interps[nextInterpIndex].TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
                             formattedString.Append(dreamObject.GetDisplayName(state: state));
                         } else if (interps[nextInterpIndex].TryGetValueAsString(out var interpStr)) {
                             formattedString.Append(StringFormatDecoder.RemoveFormatting(interpStr));
@@ -502,26 +530,14 @@ namespace OpenDreamRuntime.Procs {
                             formattedString.Append(type.Path);
                         }
 
-                        // NOTE probably should put this above the TryGetAsDreamObject function and continue if formatting has occured
-                        if(postPrefix != null) { // Cursed Hack
-                            switch (postPrefix) {
-                                case FormatSuffix.LowerRoman:
-                                    ToRoman(ref formattedString, interps, nextInterpIndex, false);
-                                    break;
-                                case FormatSuffix.UpperRoman:
-                                    ToRoman(ref formattedString, interps, nextInterpIndex, true);
-                                    break;
-                            }
-
-                            postPrefix = null;
-                        }
-
                         //Things that aren't objects or strings just print nothing in this case
+                        prevInterpEnd = formattedString.Length;
                         prevInterpIndex = nextInterpIndex;
                         nextInterpIndex++;
                         continue;
                     }
                     case FormatSuffix.NoStringify:
+                        prevInterpStart = prevInterpEnd = formattedString.Length;
                         prevInterpIndex = nextInterpIndex;
                         nextInterpIndex++;
                         break;
@@ -566,48 +582,8 @@ namespace OpenDreamRuntime.Procs {
                         formattedString.Append("s");
                         continue;
                     case FormatSuffix.OrdinalIndicator:
-                        var interp = interps[prevInterpIndex];
-                        if (interp.TryGetValueAsInteger(out var ordinalNumber)) {
-                            // For some mystical reason byond converts \th to integers
-                            // This is slightly hacky but the only reliable way I know how to replace the number
-                            // Need to call stringy to make sure its the right length to cut
-                            formattedString.Length -= interps[prevInterpIndex].Stringify().Length;
-                            formattedString.Append(ordinalNumber);
-                            switch (ordinalNumber) {
-                                case 1:
-                                    formattedString.Append("st");
-                                    break;
-                                case 2:
-                                    formattedString.Append("nd");
-                                    break;
-                                case 3:
-                                    formattedString.Append("rd");
-                                    break;
-                                default:
-                                    formattedString.Append("th");
-                                    break;
-                            }
-                        } else if (interp.IsNull) {
-                            formattedString.Append("0th");
-                        } else if(interp.TryGetValueAsString(out var interpString)) {
-                            var lastIdx = formattedString.ToString().LastIndexOf(interpString);
-                            if (lastIdx != -1) { // Can this even fail?
-                                formattedString.Remove(lastIdx, interpString.Length);
-                                formattedString.Append("0th");
-                            }
-                        } else if (interp.TryGetValueAsDreamObject(out var interpObj)) {
-                            var typeStr = interpObj.ObjectDefinition.Type;
-                            var lastIdx = formattedString.ToString().LastIndexOf(typeStr);
-                            if (lastIdx != -1) { // Can this even fail?
-                                formattedString.Remove(lastIdx, typeStr.Length);
-                                formattedString.Append("0th");
-                            }
-                        } else {
-                            // TODO: if the preceding expression value is not a float, it should be replaced with 0 (0th)
-                            // we support this behavior for some non-floats but not all, so just append 0th anyways for now
-                            formattedString.Append("0th");
-                        }
-
+                        formattedString.Remove(prevInterpStart, prevInterpEnd - prevInterpStart);
+                        formattedString.Insert(prevInterpStart, GetOrdinal(interps[prevInterpIndex]));
                         continue;
                     case FormatSuffix.LowerRoman:
                         postPrefix = formatType;
@@ -691,9 +667,7 @@ namespace OpenDreamRuntime.Procs {
                 return ProcStatus.Continue;
             }
 
-            if (!treeEntry.TryGetTypeVar(property, out DreamValue result)) {
-                result = DreamValue.Null;
-            }
+            using var result = treeEntry.TryGetTypeVar(property, out var typeVar) ? typeVar : DreamValue.Null;
 
             state.Push(result);
             return ProcStatus.Continue;
@@ -2779,12 +2753,30 @@ namespace OpenDreamRuntime.Procs {
         }
 
         public static ProcStatus DeleteObject(DMProcState state) {
-            using var dreamObjectStack = state.Pop();
+            using var value = state.Pop();
 
-            if (dreamObjectStack.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
+            return Delete(state, value);
+        }
+
+        /// <summary>
+        /// del() of a var or a list entry. BYOND sets that to null first, so the object's Del() doesn't see itself there, and
+        /// <c>del(loc)</c> takes src out of what it deletes.
+        /// </summary>
+        public static ProcStatus DeleteReference(DMProcState state) {
+            var reference = state.ReadReference();
+            using var value = state.GetReferenceValue(reference, peek: true);
+
+            state.AssignReference(reference, DreamValue.Null);
+            return Delete(state, value);
+        }
+
+        private static ProcStatus Delete(DMProcState state, DreamValue value) {
+            if (value.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
                 dreamObject.Delete();
 
-                if (dreamObject == state.Instance) // We just deleted our src, end the proc TODO: Is the entire thread cancelled?
+                // End the proc if that was our src, or if our src went with it. The procs that called this one go on, unless
+                // it was theirs too.
+                if (dreamObject == state.Instance || state.Instance is { Deleted: true })
                     return ProcStatus.Returned;
             }
 
@@ -2795,6 +2787,14 @@ namespace OpenDreamRuntime.Procs {
             using var controlStack = state.Pop();
             using var messageStack = state.Pop();
             using var receiverStack = state.Pop();
+
+            // An image is shown on the map as with receiver << image, whatever the control
+            if (messageStack.TryGetValueAsDreamObject<DreamObjectImage>(out _)) {
+                if (receiverStack.TryGetValueAsDreamObject<DreamObject>(out var imageReceiver))
+                    imageReceiver.OperatorOutput(messageStack);
+                return ProcStatus.Continue;
+            }
+
             string? control = controlStack.IsNull ? null : controlStack.GetValueAsString();
             // An HTML file is sent as its page, for a browser to show
             string message = messageStack.TryGetValueAsDreamResource(out var file) && file.IsHtml

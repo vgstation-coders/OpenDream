@@ -7,7 +7,8 @@ public enum JsonVariableType {
     List = 3,
     PositiveInfinity = 4,
     NegativeInfinity = 5,
-    AList = 6
+    AList = 6,
+    Matrix = 7
 }
 
 public sealed class DreamTypeJson {

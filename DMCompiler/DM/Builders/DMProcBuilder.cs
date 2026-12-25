@@ -283,8 +283,19 @@ internal sealed class DMProcBuilder(DMCompiler compiler, DMObject dmObject, DMPr
     }
 
     private void ProcessStatementDel(DMASTProcStatementDel statementDel) {
-        _exprBuilder.Emit(statementDel.Value);
-        proc.DeleteObject();
+        var expr = _exprBuilder.Create(statementDel.Value);
+
+        // BYOND sets what the object was in to null first. Nothing else can tell for a local var.
+        if (expr is LValue { ReadOnlyVarName: null } and (Field or GlobalField or Dereference { IsCall: false }) &&
+            !expr.TryAsConstant(compiler, out _)) {
+            string endLabel = proc.NewLabelName();
+
+            proc.DeleteReference(expr.EmitReference(ExprContext, endLabel, DMExpression.ShortCircuitMode.PopNull));
+            proc.AddLabel(endLabel);
+        } else {
+            expr.EmitPushValue(ExprContext);
+            proc.DeleteObject();
+        }
     }
 
     private void ProcessStatementSpawn(DMASTProcStatementSpawn statementSpawn) {
