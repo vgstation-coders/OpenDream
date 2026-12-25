@@ -420,7 +420,7 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
         }
     }
 
-    public string Stringify(ProcState? state = null) {
+    public string Stringify(ProcState? state = null, StringFormatEncoder.FormatSuffix article = StringFormatEncoder.FormatSuffix.StringifyWithArticle) {
         switch (Type) {
             case DreamValueType.String:
                 return MustGetValueAsString();
@@ -457,7 +457,7 @@ public struct DreamValue : IDisposable, IEquatable<DreamValue> {
             case DreamValueType.DreamObject: {
                 TryGetValueAsDreamObject(out var dreamObject);
 
-                return dreamObject?.GetDisplayName(StringFormatEncoder.FormatSuffix.StringifyWithArticle, state) ?? string.Empty;
+                return dreamObject?.GetDisplayName(article, state) ?? string.Empty;
             }
             case DreamValueType.Appearance:
                 return string.Empty;

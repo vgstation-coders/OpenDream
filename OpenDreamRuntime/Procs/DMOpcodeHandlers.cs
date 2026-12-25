@@ -478,9 +478,10 @@ namespace OpenDreamRuntime.Procs {
 
                 switch (formatType) {
                     //Interp values
-                    case FormatSuffix.StringifyWithArticle:{
+                    case FormatSuffix.StringifyWithArticle:
+                    case FormatSuffix.StringifyWithUpperArticle: {
                         // TODO: use postPrefix for \th interpolation
-                        formattedString.Append(interps[nextInterpIndex].Stringify(state));
+                        formattedString.Append(interps[nextInterpIndex].Stringify(state, formatType.Value));
                         prevInterpIndex = nextInterpIndex;
                         nextInterpIndex++;
                         continue;
