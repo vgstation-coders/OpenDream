@@ -61,6 +61,10 @@ public sealed partial class DummyDreamInterfaceManager : IDreamInterfaceManager 
         return string.Empty;
     }
 
+    public string ExpandEmbeddedWingets(string text, bool raw = false) {
+        return text;
+    }
+
     public string[] ExpandElementIds(string controlId) {
         return [];
     }
