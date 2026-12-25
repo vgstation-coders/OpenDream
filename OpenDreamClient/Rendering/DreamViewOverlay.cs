@@ -637,7 +637,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
                           ((appearance.VisFlags & VisFlags.InheritPlane) != 0 || IsOnPlaneOf(appearance, icon.Appearance));
             var into = inGroup ? current.KeepTogetherGroup ??= new() : result;
 
-            ProcessIconComponents(visIcon, current.Position, visContentEntity, false, true, ref visTieBreaker, into, seeVis, current, inGroup, attachedAs: order);
+            ProcessIconComponents(visIcon, current.Position, visContentEntity, isScreen, true, ref visTieBreaker, into, seeVis, current, inGroup, attachedAs: order);
         }
     }
 
