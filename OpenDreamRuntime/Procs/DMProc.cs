@@ -246,6 +246,7 @@ public sealed class DMProcState : ProcState {
         {DreamProcOpcode.CreateAssociativeList, DMOpcodeHandlers.CreateAssociativeList},
         {DreamProcOpcode.Remove, DMOpcodeHandlers.Remove},
         {DreamProcOpcode.DeleteObject, DMOpcodeHandlers.DeleteObject},
+        {DreamProcOpcode.DeleteReference, DMOpcodeHandlers.DeleteReference},
         {DreamProcOpcode.PushResource, DMOpcodeHandlers.PushResource},
         {DreamProcOpcode.CreateList, DMOpcodeHandlers.CreateList},
         {DreamProcOpcode.CallStatement, DMOpcodeHandlers.CallStatement},

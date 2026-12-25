@@ -2779,12 +2779,30 @@ namespace OpenDreamRuntime.Procs {
         }
 
         public static ProcStatus DeleteObject(DMProcState state) {
-            using var dreamObjectStack = state.Pop();
+            using var value = state.Pop();
 
-            if (dreamObjectStack.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
+            return Delete(state, value);
+        }
+
+        /// <summary>
+        /// del() of a var or a list entry. BYOND sets that to null first, so the object's Del() doesn't see itself there, and
+        /// <c>del(loc)</c> takes src out of what it deletes.
+        /// </summary>
+        public static ProcStatus DeleteReference(DMProcState state) {
+            var reference = state.ReadReference();
+            using var value = state.GetReferenceValue(reference, peek: true);
+
+            state.AssignReference(reference, DreamValue.Null);
+            return Delete(state, value);
+        }
+
+        private static ProcStatus Delete(DMProcState state, DreamValue value) {
+            if (value.TryGetValueAsDreamObject<DreamObject>(out var dreamObject)) {
                 dreamObject.Delete();
 
-                if (dreamObject == state.Instance) // We just deleted our src, end the proc TODO: Is the entire thread cancelled?
+                // End the proc if that was our src, or if our src went with it. The procs that called this one go on, unless
+                // it was theirs too.
+                if (dreamObject == state.Instance || state.Instance is { Deleted: true })
                     return ProcStatus.Returned;
             }
 

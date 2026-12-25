@@ -31,12 +31,73 @@ var/global/list/del_contents_steps
 	saved.loc = locate(1, 1, 1)
 	..()
 
+/obj/del_contents/owner
+	var/obj/del_contents/mover/part
+
+/obj/del_contents/mover
+	var/obj/owner
+	var/obj/into
+
+/obj/del_contents/mover/Del()
+	if(owner)
+		owner.loc = into
+	..()
+
+/obj/del_contents/proc/del_loc()
+	. = "before"
+	del(loc)
+	. = "after"
+
+/obj/del_contents/proc/del_box(obj/box)
+	. = "before"
+	del(box)
+	. = "after"
+
+/obj/del_contents/proc/del_box_deep(obj/box)
+	. = "before"
+	global.del_contents_steps += "the other gave [del_contents_del(box)]"
+	. = "after"
+
+/obj/del_contents/proc/del_box_no_wait(obj/box)
+	set waitfor = FALSE
+	. = "before"
+	spawn(0)
+		global.del_contents_steps += "spawned"
+	del(box)
+	. = "after"
+
+/proc/del_contents_del(obj/box)
+	. = "before"
+	del(box)
+	. = "after"
+
 /mob/del_contents/New(loc, new_name)
 	name = new_name
 
 /mob/del_contents/Del()
 	del_contents_step(src)
 	..()
+
+/mob/del_contents/player/Login()
+	..()
+	global.del_contents_steps += "[name] in"
+
+/mob/del_contents/player/Logout()
+	global.del_contents_steps += "[name] out"
+	..()
+
+// Puts the player in a new mob and deletes it, with a box around it or not. See GameTests.DelContents.cs.
+/proc/del_contents_player(client/player, name, in_box)
+	global.del_contents_steps = list()
+	var/obj/box = in_box ? new /obj(locate(1, 1, 1)) : null
+	var/mob/del_contents/player/new_mob = new(in_box ? box : locate(1, 1, 1), name)
+	player.mob = new_mob
+	if(in_box)
+		del(box)
+	else
+		del(new_mob)
+	ASSERT(isnull(new_mob))
+	return jointext(global.del_contents_steps, ", ")
 
 /datum/unit_test/test_del_contents/RunTest()
 	var/turf/T = locate(1, 1, 1)
@@ -96,4 +157,47 @@ var/global/list/del_contents_steps
 
 	del(first)
 	del_contents_check("first nowhere 0")
+
+	// Something that's being deleted can't be put in by what goes with it
+	box = new(T, "box")
+	var/obj/del_contents/owner/owner = new(T, "owner")
+	owner.part = new(null, "part")
+	owner.part.owner = owner
+	owner.part.into = box
+	del(owner)
+	ASSERT(length(box.contents) == 0)
+	new /obj/del_contents(box, "last")
+	del(box)
+	ASSERT(isnull(box))
+	del_contents_check("owner somewhere 0, part nowhere 0, box somewhere 1, last nowhere 0")
+
+	// del(loc) leaves src out, as loc is null before the box's Del() runs
+	box = new(T, "box")
+	first = new(box, "first")
+	new /obj/del_contents(box, "last")
+	ASSERT(first.del_loc() == "after")
+	ASSERT(isnull(box))
+	ASSERT(isnull(first.loc))
+	del_contents_check("box somewhere 1, last nowhere 0")
+
+	// Otherwise it goes too, and so its procs end at the del() or once the proc that they called returns
+	box = new(T, "box")
+	first.loc = box
+	ASSERT(first.del_box(box) == "before")
+	ASSERT(isnull(first))
+	del_contents_check("box somewhere 1, first nowhere 0")
+
+	box = new(T, "box")
+	first = new(box, "first")
+	ASSERT(first.del_box_deep(box) == "before")
+	ASSERT(isnull(first))
+	del_contents_check("box somewhere 1, first nowhere 0")
+
+	box = new(T, "box")
+	first = new(box, "first")
+	ASSERT(first.del_box_no_wait(box) == "before")
+	ASSERT(isnull(first))
+	sleep(1)
+	del_contents_check("box somewhere 1, first nowhere 0")
+
 	global.del_contents_steps = null

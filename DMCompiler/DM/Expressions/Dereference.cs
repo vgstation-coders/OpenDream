@@ -54,6 +54,8 @@ internal class Dereference : LValue {
     public override bool PathIsFuzzy => Path == null;
     public override DMComplexValueType ValType { get; }
 
+    public bool IsCall => _operations[^1] is CallOperation;
+
     private readonly DMExpression _expression;
     private readonly Operation[] _operations;
 
