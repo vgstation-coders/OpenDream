@@ -35,7 +35,8 @@ public sealed class StopSignalTests {
     [Test]
     public void SigTermFinishesTheReplay() {
         var dme = Path.Combine(_directory, "stop.dme");
-        File.Copy(Path.Combine(SetupCompileDm.TestFilesDirectory, "icons.dmi"), Path.Combine(_directory, "icons.dmi"));
+        foreach (var icon in new[] { "icons.dmi", "early.dmi", "late.dmi" })
+            File.Copy(Path.Combine(SetupCompileDm.TestFilesDirectory, "icons.dmi"), Path.Combine(_directory, icon));
         File.WriteAllText(dme, """
             /world
             	name = "Stop test"
@@ -44,6 +45,17 @@ public sealed class StopSignalTests {
             	maxz = 1
             /turf
             	icon = 'icons.dmi'
+            /particles/early
+            	icon = 'early.dmi'
+            /particles/late
+            	icon = 'late.dmi'
+            /world/New()
+            	..()
+            	var/obj/early = new(locate(1, 1, 1))
+            	early.particles = new /particles/early
+            	spawn(5)
+            		var/obj/late = new(locate(1, 1, 1))
+            		late.particles = new /particles/late
             """);
 
         DMCompiler.DMCompiler compiler = new();
@@ -86,6 +98,10 @@ public sealed class StopSignalTests {
             (ReplayConstants.ReplayZipFolder / OpenDreamReplay.ResourceIndexFile).ToString(),
             (ReplayConstants.ReplayZipFolder / OpenDreamReplay.ResourcePackFile(0)).ToString()
         }), Output);
+
+        // The turf's icon, and those that only particles use from before and after the recording started
+        using var index = new BinaryReader(zip.GetEntry((ReplayConstants.ReplayZipFolder / OpenDreamReplay.ResourceIndexFile).ToString())!.Open());
+        Assert.That(index.ReadInt32(), Is.EqualTo(3), Output);
     }
 
     private Process StartServer(string json, Action<string> onOutput) {

@@ -713,18 +713,30 @@ internal sealed partial class DreamViewOverlay : Overlay {
         if (IsDrawingCoverage && !CoversPlane(iconMetaData.BlendMode))
             return;
 
+        RendererMetaData.ClickableArea? withoutParticles = null;
+
         //KEEP_TOGETHER groups. An icon's filters are for it and its particles together, so then those are one too.
         if (iconMetaData.KeepTogetherGroup?.Count > 0 || (iconMetaData.Particles != null && !iconMetaData.WithoutFilters &&
             ((iconMetaData.AppearanceFlags & AppearanceFlags.KeepTogether) != 0 || icon.Appearance?.Filters.Length > 0))) {
             View3D.Flush(); // The group is drawn onto a render target of its own first
 
             iconMetaData.KeepTogetherGroup ??= new();
+            var isOnlyIcon = iconMetaData.KeepTogetherGroup.Count == 0;
+            var hasParticles = iconMetaData.Particles != null || iconMetaData.KeepTogetherGroup.Exists(sprite => sprite.Particles != null);
             var margin = GetKeepTogetherMargin(iconMetaData);
             iconMetaData.TextureOverride = ProcessKeepTogether(handle, iconMetaData, margin, out var layers);
             iconMetaData.OverrideLayers = layers;
             iconMetaData.IsFinishedGroup = true;
             iconMetaData.RenderPosOffset -= (Vector2)margin / IconSize; //correct for KT group texture offset
             iconMetaData.Particles = null; // They're in the group's texture
+
+            // They can't be clicked, which filters would make them. So then it's what was there before the filters: the icon,
+            // or the group as its layers have it.
+            if (hasParticles) {
+                withoutParticles = isOnlyIcon
+                    ? iconMetaData.Clickable with { Offset = margin }
+                    : new(iconMetaData.TextureOverride, layers, Vector2.Zero, null);
+            }
         }
 
         //Maptext
@@ -752,6 +764,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             DrawIconFrame(handle, renderTargetSize, iconMetaData, frame, pixelPosition + icon.TextureRenderOffset, colorToApply, project3D);
         if (iconMetaData.Particles != null)
             DrawParticles(handle, renderTargetSize, iconMetaData, iconMetaData.Particles, pixelPosition, colorToApply, project3D);
+        if (withoutParticles is { } clickable)
+            iconMetaData.Clickable = clickable;
     }
 
     private void DrawIconFrame(DrawingHandleWorld handle, Vector2i renderTargetSize, RendererMetaData iconMetaData, Texture frame,
@@ -765,14 +779,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
     }
 
     /// <summary>
-    /// Draws a sprite's particles over its icon, with the sprite's color, alpha, transform and blend_mode
+    /// Draws a sprite's particles over its icon, with the sprite's color, alpha, transform and blend_mode. They can't be
+    /// clicked, so <see cref="_drawnLayers"/> doesn't get them.
     /// </summary>
     private void DrawParticles(DrawingHandleWorld handle, Vector2i renderTargetSize, RendererMetaData sprite, ParticleSystem particles,
         Vector2 pixelPosition, Color color, bool project3D) {
         if (!particles.Update(_gameTiming.RealTime, out var cutOff))
             return;
 
-        _drawnLayers?.SetUnknown();
         View3D.Flush();
 
         var size = particles.RenderSize;
@@ -785,8 +799,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // BYOND draws them onto an image first and then that on the map. That only makes a difference if they're cut off at its
         // edges, or if where one is over another would show.
-        var isPlain = !cutOff && color.A >= 1 && sprite.BlendMode is BlendMode.Default or BlendMode.Overlay &&
-                      sprite.ColorMatrixToApply.Equals(ColorMatrix.Identity);
+        const int maxImageSize = 4096;
+        var isPlain = (!cutOff && color.A >= 1 && sprite.BlendMode is BlendMode.Default or BlendMode.Overlay &&
+                       sprite.ColorMatrixToApply.Equals(ColorMatrix.Identity)) ||
+                      size.X > maxImageSize || size.Y > maxImageSize; // Not every graphics card has room for that
         if (isPlain) {
             handle.UseShader(GetSpriteShader(sprite));
             particles.Draw(handle, matrix, color);

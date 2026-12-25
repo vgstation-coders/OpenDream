@@ -1,4 +1,6 @@
+using System.Linq;
 using OpenDreamRuntime.Procs.Native;
+using OpenDreamRuntime.Replays;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
 
@@ -49,6 +51,7 @@ public sealed class DreamObjectParticles : DreamObject {
         DreamParticlesComponent component = new() { Data = _particlesData };
         EntityManager.AddComponent(movable.Entity, component);
         _owners.Add(movable, component);
+        AddIconsToReplay();
     }
 
     public void RemoveOwner(DreamObjectMovable movable) {
@@ -168,6 +171,11 @@ public sealed class DreamObjectParticles : DreamObject {
     }
 
     private void UpdateIcons() {
+        if (_iconStates.Count == 0) { // The icon's default state
+            _particlesData.Icons = _icons.Select(icon => new DreamParticlesComponent.ParticleIcon(icon.Id, string.Empty, icon.Weight)).ToArray();
+            return;
+        }
+
         var icons = new List<DreamParticlesComponent.ParticleIcon>(_icons.Count * _iconStates.Count);
         foreach (var (icon, iconWeight) in _icons) {
             foreach (var (iconState, stateWeight) in _iconStates)
@@ -175,6 +183,14 @@ public sealed class DreamObjectParticles : DreamObject {
         }
 
         _particlesData.Icons = icons.ToArray();
+    }
+
+    /// <summary>
+    /// Particles have no appearances, which is how a replay gets the icons of other things
+    /// </summary>
+    private void AddIconsToReplay() {
+        if (_owners.Count > 0)
+            IoCManager.Resolve<DreamReplayRecorder>().AddParticleResources(_particlesData);
     }
 
     protected override void SetVar(string varName, DreamValue value) {
@@ -225,6 +241,7 @@ public sealed class DreamObjectParticles : DreamObject {
                 }
 
                 UpdateIcons();
+                AddIconsToReplay();
                 break;
             case "icon_state": //list or string
                 _iconStates.Clear();

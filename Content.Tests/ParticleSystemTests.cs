@@ -130,6 +130,13 @@ public sealed class ParticleSystemTests : ContentUnitTest {
         Assert.That(drawn, Has.Length.EqualTo(4));
     }
 
+    [Test]
+    public void CountCanBeInfinite() {
+        var drawn = Run(7, new() { Width = 32, Height = 32, Count = int.MaxValue, Spawning = 1 });
+
+        Assert.That(drawn, Has.Length.EqualTo(7));
+    }
+
     /// <summary>
     /// Runs particles at 60 frames per second until the newest is of BYOND's <see cref="Age"/>
     /// </summary>

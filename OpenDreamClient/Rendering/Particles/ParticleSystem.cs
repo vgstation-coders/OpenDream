@@ -101,7 +101,7 @@ public sealed class ParticleSystem(IDreamResourceManager resources, IRobustRando
         var before = _count;
 
         // Before the old ones go, so one that's due while there are as many as there can be is left out
-        _toSpawn = Math.Max(Math.Min(_toSpawn + _data.Spawning * ticks, _data.Count + 1), 0);
+        _toSpawn = Math.Max(Math.Min(_toSpawn + _data.Spawning * ticks, _data.Count + 1f), 0);
         while (_toSpawn > 1 - Tolerance) { // So those due at a step's end don't have to wait for the next
             _toSpawn = Math.Max(_toSpawn - 1, 0);
             if (_count < _data.Count)
