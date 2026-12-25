@@ -82,6 +82,64 @@ public static class DreamFilterHelpers {
     }
 
     /// <summary>
+    /// Like <see cref="SetVar"/>, for a var that's given to animate(). That's less strict: a value of the wrong type is a
+    /// 0 or nothing, or leaves a color as it was.
+    /// </summary>
+    /// <param name="filter">The filter, which isn't modified</param>
+    /// <param name="varName">The var to change</param>
+    /// <param name="value">Its new value</param>
+    /// <param name="isRelative">Add a number to the value there is, or multiply a color or transform with it (ANIMATION_RELATIVE)</param>
+    /// <exception cref="DMException">The filter type has no such var, or it can't be animated</exception>
+    public static DreamFilter SetAnimatedVar(DreamFilter filter, string varName, DreamValue value, bool isRelative) {
+        if (varName is "type" or "name" || !GetFields(filter.GetType()).TryGetValue(varName, out var fieldInfo))
+            throw new DMException($"bad arg name '{varName}'");
+
+        var field = fieldInfo.Field;
+        var oldValue = field.GetValue(filter)!;
+        object newValue;
+        if (oldValue is float or short) {
+            var number = value.UnsafeGetValueAsFloat();
+
+            newValue = oldValue switch {
+                short oldNumber => (short)(isRelative ? oldNumber + number : number),
+                _ => isRelative ? (float)oldValue + number : number
+            };
+        } else {
+            try {
+                newValue = Convert(value, field.FieldType, varName);
+            } catch (Exception) {
+                newValue = oldValue switch {
+                    int => 0, // No icon
+                    string => string.Empty,
+                    ColorMatrix => ColorMatrix.Identity,
+                    Matrix3x2 => Matrix3x2.Identity,
+                    _ => oldValue
+                };
+            }
+
+            if (isRelative) {
+                switch (newValue) {
+                    case Color color:
+                        newValue = (Color)oldValue * color;
+                        break;
+                    case ColorMatrix matrix:
+                        var oldMatrix = (ColorMatrix)oldValue;
+                        ColorMatrix.Multiply(ref oldMatrix, ref matrix, out var multiplied);
+                        newValue = multiplied;
+                        break;
+                    case Matrix3x2 transform:
+                        newValue = (Matrix3x2)oldValue * transform;
+                        break;
+                }
+            }
+        }
+
+        var newFilter = filter with { };
+        field.SetValue(newFilter, newValue);
+        return newFilter;
+    }
+
+    /// <summary>
     /// Reads a filter var. Returns false if the filter type has no such var.
     /// </summary>
     public static bool TryGetVar(DreamFilter filter, string varName, DreamObjectTree objectTree, out DreamValue value) {

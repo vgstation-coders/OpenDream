@@ -34,6 +34,9 @@ public sealed partial class DreamManager {
     public List<string> GlobalNames { get; private set; } = new();
     public HashSet<DreamObject> Clients { get; } = new();
 
+    /// <summary>The mob that has each key, which <see cref="DreamObjectMob.Key"/> keeps up to date</summary>
+    public Dictionary<string, DreamObjectMob> MobsByCkey { get; } = new();
+
     public Random Random { get; set; } = new();
     public DreamProc ImageConstructor, ImageFactoryProc;
     public int ListPoolThreshold, ListPoolSize;

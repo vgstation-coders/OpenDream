@@ -58,13 +58,13 @@
 	check("<b title='Hi. [O]'>", "<b title='Hi. The box'>")
 	check("a > [O]", "a > The box") // Every ">" ends a tag
 
-	// An escaped bracket is no tag. BYOND writes it as "&lt;" or "&gt;", so only the end is compared.
-	check(copytext("\<[O]", -7), "the box")
-	check(copytext("a.\>[O]", -7), "the box")
-	check(copytext("a.\<b\>[O]", -7), "the box")
-	check(copytext("a.\> Hi. [O]", -7), "The box")
-	check(copytext("<b \<>[O]", -7), "The box")
-	check(copytext("a.<b \>>[O]", -7), "The box")
+	// An escaped bracket is no tag
+	check("\<[O]", "&lt;the box")
+	check("a.\>[O]", "a.&gt;the box")
+	check("a.\<b\>[O]", "a.&lt;b&gt;the box")
+	check("a.\> Hi. [O]", "a.&gt; Hi. The box")
+	check("<b \<>[O]", "<b &lt;>The box")
+	check("a.<b \>>[O]", "a.<b &gt;>The box")
 
 	// Every text is on its own
 	check("a " + "[O]", "a The box")

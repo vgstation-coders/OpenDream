@@ -55,7 +55,7 @@ public sealed partial class DreamConnection {
     [ViewVariables] public DreamObjectMob? Mob {
         get => _mob;
         set {
-            if (_mob == value)
+            if (_mob == value || value is { ReleasedPlayer: true })
                 return;
 
             var oldMob = _mob;
@@ -175,6 +175,8 @@ public sealed partial class DreamConnection {
 
         Client = new DreamObjectClient(_objectTree.Client.ObjectDefinition, this, _screenOverlaySystem, _clientImagesSystem);
         Client.InitSpawn(new());
+        if (Client == null) // It was deleted in New() or Login()
+            return;
 
         _verbSystem?.UpdateClientVerbs(Client);
         SendClientInfoUpdate();
@@ -202,6 +204,31 @@ public sealed partial class DreamConnection {
         }
 
         Eye = null; // Wherever else the player was looking, they come back to their mob
+    }
+
+    /// <summary>
+    /// BYOND disconnects a player whose mob is deleted, unless its Del() gives them another one. The client's Del() sees no
+    /// mob then, and the mob gets no Logout().
+    /// </summary>
+    public void HandleMobDeletion() {
+        SetClientMob(null);
+        Client?.Delete();
+    }
+
+    /// <summary>
+    /// BYOND disconnects a player whose mob is given another key, or none. The client's Del() sees no mob then either.
+    /// </summary>
+    public void HandleMobKeyChange() {
+        if (_mob is not { } mob)
+            return;
+
+        mob.IncRef();
+        SetClientMob(null, true);
+        Client?.Delete();
+        if (!mob.Deleted)
+            mob.SpawnProc("Logout").Dispose();
+
+        mob.DecRef();
     }
 
     /// <summary>
@@ -250,7 +277,7 @@ public sealed partial class DreamConnection {
                 var statProc = Client.GetProc("Stat");
 
                 await state.Call(statProc, Client, Mob);
-                if (Session.Status == SessionStatus.InGame) {
+                if (Session?.Status == SessionStatus.InGame) { // Stat() can delete the client
                     var msg = new MsgUpdateStatPanels(_statPanels);
                     Session?.Channel.SendMessage(msg);
                 }

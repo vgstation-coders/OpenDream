@@ -126,13 +126,41 @@ public partial class DMParser {
             _position = text.Length;
             return _atStart;
         }
+    }
 
-        /// <summary>Adds an escaped "\<" or "\>", which isn't part of a tag but a character like any other</summary>
-        public void AppendEscapedBracket(StringBuilder text, string bracket) {
-            IsAtStart(text); // Read what's before it
-            text.Append(bracket);
+    /// <summary>
+    /// Finds out which space belongs to a color, bold or italic macro and is left out, as BYOND does.
+    /// One that starts a style takes the space after it. The same one again ends the style, and another color replaces it:
+    /// those take the space in front of them instead.
+    /// </summary>
+    private struct StyleMacroSpaces() {
+        private string? _color;
+        private bool _bold, _italic;
+        private int _position; // Where the last of these macros was. A space in front of that isn't in front of the next one.
+
+        /// <param name="macro">The macro, without its backslash</param>
+        /// <param name="text">The text before it, which may lose its last space</param>
+        /// <returns>Whether the space after it is left out</returns>
+        public bool Add(string macro, StringBuilder text) {
+            bool starts;
+            switch (macro) {
+                case "b" or "bold":
+                    starts = _bold = !_bold;
+                    break;
+                case "i" or "italic":
+                    starts = _italic = !_italic;
+                    break;
+                default:
+                    starts = _color == null;
+                    _color = _color == macro ? null : macro;
+                    break;
+            }
+
+            if (!starts && text.Length > _position && text[^1] == ' ')
+                text.Length--;
+
             _position = text.Length;
-            _atStart = false;
+            return starts;
         }
     }
 
@@ -149,6 +177,7 @@ public partial class DMParser {
         string? usedPrefixMacro = null; // A string holding the name of the last prefix macro (\the, \a etc.) used, for error presentation poipoises
         bool hasSeenNonRefInterpolation = false;
         SentenceStartFinder sentenceStart = new();
+        StyleMacroSpaces styleSpaces = new();
         var tokenLoc = Current().Location;
 
         while (true) {
@@ -340,6 +369,8 @@ public partial class DMParser {
                                         stringBuilder.Append(escapeSequence.Skip(1).ToArray());
                                     } else if (!DMLexer.ValidEscapeSequences.Contains(escapeSequence)) { // This only exists to allow unimplements to fallthrough w/o a direct error
                                         Emit(WarningCode.BadToken, $"Invalid escape sequence \"\\{escapeSequence}\"");
+                                    } else {
+                                        consumeSpaceCharacter = styleSpaces.Add(escapeSequence, stringBuilder); // Colors, bold and italic
                                     }
 
                                     break;
@@ -358,16 +389,23 @@ public partial class DMParser {
                         else {
                             escapeSequence += c;
                             switch (escapeSequence) {
+                                // These three are written for HTML, so that they're seen as they are and don't start a tag
                                 case "<":
+                                    stringBuilder.Append("&lt;");
+                                    break;
                                 case ">":
-                                    sentenceStart.AppendEscapedBracket(stringBuilder, escapeSequence);
+                                    stringBuilder.Append("&gt;");
+                                    break;
+                                case "&":
+                                    stringBuilder.Append("&amp;");
+                                    break;
+                                case " ": // Nothing at all
                                     break;
                                 case "[":
                                 case "]":
                                 case "\"":
                                 case "'":
                                 case "\\":
-                                case " ":
                                 case ".":
                                     stringBuilder.Append(escapeSequence);
                                     break;
