@@ -75,6 +75,17 @@ public static class SharedOperations {
         return (left & 0x00FFFFFF) >> (right) ;
     }
 
+    // round(A, B), which rounds halves up and is undefined when B is 0
+    public static bool TryRound(float a, float b, out float result) {
+        if (b == 0) {
+            result = float.NaN;
+            return false;
+        }
+
+        result = MathF.Floor(a / b + 0.5f) * b;
+        return true;
+    }
+
     public enum ColorSpace {
         RGB = 0,
         HSV = 1,
