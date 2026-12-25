@@ -1318,7 +1318,7 @@ internal static class DreamProcNativeRoot {
             // For parity with Byond where it gets around the JSON standard not supporting
             // the floating point specials INFINITY and NAN by writing it as an object
             if (float.IsFinite(floatValue))
-                writer.WriteNumberValue(floatValue);
+                writer.WriteNumberValue(floatValue + 0f); // Turns -0 into 0
             else {
                 writer.WriteStartObject();
                 writer.WriteString("__number__", floatValue.ToString(CultureInfo.InvariantCulture));
@@ -1368,7 +1368,7 @@ internal static class DreamProcNativeRoot {
                     writer.WriteStartArray();
 
                     foreach (var f in DreamObjectMatrix.EnumerateMatrix(matrix)) {
-                        writer.WriteNumberValue(f);
+                        writer.WriteNumberValue(f + 0f); // Turns -0 into 0
                     }
 
                     writer.WriteEndArray();
@@ -1862,6 +1862,9 @@ internal static class DreamProcNativeRoot {
         if (!number.TryGetValueAsFloat(out float floatNum)) {
             return new DreamValue("0");
         }
+
+        if (bundle.Arguments.Length < 3 && float.IsInfinity(floatNum))
+            return new DreamValue(floatNum > 0 ? "inf" : "-inf");
 
         if(bundle.Arguments.Length == 1) {
             return new DreamValue(floatNum.ToString("g6", CultureInfo.InvariantCulture));
