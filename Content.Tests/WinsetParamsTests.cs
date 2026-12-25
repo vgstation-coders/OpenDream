@@ -277,6 +277,25 @@ public sealed class WinsetParamsTests : ContentUnitTest {
         Assert.That(read, Is.EqualTo(new[] { "command: say a", "label.text: b", "command: say c", "label.text: d" }));
     }
 
+    /// <summary>
+    /// What BYOND 516.1689 makes of these in a command. The label's text is: x "[[map.size]]"
+    /// </summary>
+    [TestCase("say [[window.label.text]]", "say \"x \\\"[[map.size]]\\\"\"")]
+    [TestCase("say \"[[window.label.text]]\"", "say \"x \\\"[[map.size]]\\\"\"")]
+    [TestCase("zoom [[map.size]]", "zoom 10 20")]
+    [TestCase("say [[text]]", "say ")]
+    [TestCase("say [[window.label.text", "say [[window.label.text")]
+    public void EmbeddedWingets(string command, string expected) {
+        var expanded = ParamsHelpers.ExpandEmbeddedWingets(command, false, (elementId, query) => (elementId, query) switch {
+            ("window.label", "text as arg") => new DMFPropertyString("x \"[[map.size]]\"").AsArg(),
+            ("window.label", "text as escaped") => new DMFPropertyString("x \"[[map.size]]\"").AsEscaped(),
+            ("map", "size as arg") => new DMFPropertySize(10, 20).AsArg(),
+            _ => throw new AssertionException($"Asked for {query} of {elementId}")
+        });
+
+        Assert.That(expanded, Is.EqualTo(expected));
+    }
+
     [Test]
     public void ElementValuesLoseTheirQuotes() {
         // tgui tells the server its window closed with winset(client, id, "on-close=\"uiclose [id]\"")

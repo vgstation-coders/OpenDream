@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Web;
 using OpenDreamShared.Interface.DMF;
 
@@ -34,6 +35,8 @@ public readonly record struct WinsetParam(string Key, string Value) {
 }
 
 public static class ParamsHelpers {
+    private static readonly Regex EmbeddedWinget = new(@"\[\[(.+?)\]\]");
+
     /// <summary>
     /// Enumerates every parameter of a winset() string. These are list2params() strings, except that a value in
     /// quotes may contain a space or any separator, and is kept exactly as written (quotes included).
@@ -157,12 +160,38 @@ public static class ParamsHelpers {
     }
 
     /// <summary>
+    /// Puts the values of any [[element.param]] into a command's arguments or a page's link: text in quotes, and sizes
+    /// as two numbers. As in BYOND, that's not done in the value of a winset(), nor in what was put in.
+    /// </summary>
+    /// <param name="raw">Whether to put values in as they are, for a command that doesn't take quotes</param>
+    /// <param name="winget">Gives an element's parameter, from the element's id and "param" or "param as format"</param>
+    public static string ExpandEmbeddedWingets(string text, bool raw, Func<string, string, string> winget) {
+        return EmbeddedWinget.Replace(text, match => {
+            var query = match.Groups[1].Value;
+            var elementEnd = query.LastIndexOf('.');
+            if (elementEnd == -1)
+                return string.Empty;
+
+            var parameter = query.Substring(elementEnd + 1);
+            if (!raw && !parameter.Contains(" as ")) {
+                var end = match.Index + match.Length;
+                var isQuoted = match.Index > 0 && text[match.Index - 1] == '"' && end < text.Length && text[end] == '"';
+
+                parameter += isQuoted ? " as escaped" : " as arg";
+            }
+
+            return winget(query.Substring(0, elementEnd), parameter);
+        });
+    }
+
+    /// <summary>
     /// Makes winset params of url-encoded names and values, with every value in quotes so that all of it is used,
     /// whatever is in it. They stay in order, with those that are repeated.
     /// </summary>
     /// <param name="urlEncoded">The names and values, separated by '&amp;'</param>
     /// <param name="except">The name of a parameter to leave out</param>
-    public static string ToWinsetParams(string urlEncoded, string? except = null) {
+    /// <param name="expandValue">Fills in what's in a value. A command does that itself, when it runs.</param>
+    public static string ToWinsetParams(string urlEncoded, string? except = null, Func<string, string>? expandValue = null) {
         var result = new StringBuilder();
 
         foreach (var parameter in urlEncoded.Split('&')) {
@@ -178,6 +207,9 @@ public static class ParamsHelpers {
                 result.Append(';');
 
             var value = HttpUtility.UrlDecode(parameter.Substring(equalsPos + 1));
+            if (expandValue != null && name != "command")
+                value = expandValue(value);
+
             result.Append(name).Append('=').Append(new DMFPropertyString(value).AsArg());
         }
 

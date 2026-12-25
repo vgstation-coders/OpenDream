@@ -24,6 +24,14 @@ public sealed class BrowserWinsetValuesTests {
     }
 
     [Test]
+    public void CommandsFillInTheirOwnWingets() {
+        // byond://winset?command=say+[[a.b]]&label.text=[[a.b]]
+        var winset = ParamsHelpers.ToWinsetParams("command=say+%5B%5Ba.b%5D%5D&label.text=%5B%5Ba.b%5D%5D", expandValue: value => value.Replace("[[a.b]]", "c"));
+
+        Assert.That(winset, Is.EqualTo("command=\"say [[a.b]]\";label.text=\"c\""));
+    }
+
+    [Test]
     public void ElementOfALinkIsNotAParameter() {
         // byond://winset?element=label&text=a
         Assert.That(ParamsHelpers.ToWinsetParams("element=label&text=a", except: "element"), Is.EqualTo("text=\"a\""));

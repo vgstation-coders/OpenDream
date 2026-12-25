@@ -2,7 +2,6 @@
 using System.Text;
 using System.Threading.Tasks;
 using System.Globalization;
-using System.Text.RegularExpressions;
 using OpenDreamShared;
 using OpenDreamShared.Network.Messages;
 using OpenDreamClient.Input;
@@ -872,11 +871,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 if (winsetParams.StartsWith('"') && winsetParams.EndsWith('"'))
                     winsetParams = winsetParams.Substring(1, winsetParams.Length - 2); //clip quotes
 
-                WinSet(null, winsetParams);
+                WinSet(null, ExpandEmbeddedWingets(winsetParams));
                 break;
 
             case not null when fullCommand.StartsWith(".output"): {
-                string[] args = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                string[] args = ExpandEmbeddedWingets(fullCommand, raw: true).Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 if (args.Length != 3) {
                     _sawmill.Error($".output command was executed with {args.Length - 1} args instead of 2");
                     break;
@@ -901,7 +900,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
                 if (repeating && string.IsNullOrWhiteSpace(arguments)) {
                     verbSystem.StartRepeatingVerb(verbSrc, verbId);
-                } else if (CommandArguments.TryParse(ExpandCommandWingets(arguments), verbInfo.Arguments, typed, out var values, out var invalid)) {
+                } else if (CommandArguments.TryParse(ExpandEmbeddedWingets(arguments), verbInfo.Arguments, typed, out var values, out var invalid)) {
                     verbSystem.ExecuteVerb(command, values);
                 } else {
                     _sawmill.Info($"Ignoring command with an invalid argument \"{invalid}\": {fullCommand}");
@@ -939,47 +938,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         verbSystem.StopRepeatingVerb(verbSrc, verbId);
     }
 
-    /// <summary>
-    /// Puts the values of any [[element.param]] into a command's arguments: text in quotes, and sizes as two numbers
-    /// </summary>
-    private string ExpandCommandWingets(string arguments) {
-        return Regex.Replace(arguments, @"\[\[(.+?)\]\]", match => {
-            var query = match.Groups[1].Value;
-            if (query.Contains('.') && !query.Contains(" as ")) {
-                int end = match.Index + match.Length;
-                bool isQuoted = match.Index > 0 && arguments[match.Index - 1] == '"' && end < arguments.Length && arguments[end] == '"';
-
-                query += isQuoted ? " as escaped" : " as arg";
-            }
-
-            return HandleEmbeddedWinget(null, $"[[{query}]]", out _);
-        });
-    }
-
-    public string HandleEmbeddedWinget(string? controlId, string value, out bool hadWinget) {
-        hadWinget = false;
-
-        string result = value;
-        int startPos = result.IndexOf("[[", StringComparison.Ordinal);
-        while(startPos > -1){
-            int endPos = result.IndexOf("]]", startPos, StringComparison.Ordinal);
-            if(endPos == -1)
-                break;
-            string inner = result.Substring(startPos+2, endPos-startPos-2);
-            string[] elementSplit = inner.Split('.');
-            string innerControlId = controlId ?? "";
-            if(elementSplit.Length > 1){
-                innerControlId = (string.IsNullOrEmpty(innerControlId) ? "" : innerControlId+".")+string.Join(".", elementSplit[..^1]);
-                inner = elementSplit[^1];
-            }
-
-            string innerResult = WinGet(innerControlId, inner);
-            hadWinget = true;
-            result = result.Substring(0, startPos) + innerResult + result.Substring(endPos+2);
-            startPos = result.IndexOf("[[", StringComparison.Ordinal);
-        }
-
-        return result;
+    public string ExpandEmbeddedWingets(string text, bool raw = false) {
+        return ParamsHelpers.ExpandEmbeddedWingets(text, raw, (elementId, query) => WinGet(elementId, query));
     }
 
     public void WinSet(string? controlId, string winsetParams) {
@@ -998,9 +958,6 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             var lastWinsets = LastOfEach(winsets.Where(parsedWinsets.ContainsKey).Select(winset => (winset.Key, parsedWinsets[winset])));
 
             if (!winsets.Any(winset => winset.IsCondition) && DMFParser.TryGetParentedWinSet(lastWinsets, out var parentedId, out var parentedAttributes)) {
-                foreach (var key in parentedAttributes.Keys.ToList())
-                    parentedAttributes[key] = HandleEmbeddedWinget(parentedId, parentedAttributes[key], out _);
-
                 WinSetElement(parentedId, parentedAttributes, winsetParams);
                 return;
             }
@@ -1010,7 +967,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 if (winset.Key is "id" || parsedWinsets.GetValueOrDefault(winset) is not { } parsed) { // "id" is used to set the target, not an actual winset
                     continue;
                 } else if (winset.Key is "command" ) {
-                    RunCommand(HandleEmbeddedWinget(controlId, parsed.Value, out _));
+                    RunCommand(parsed.Value);
                     continue;
                 } else if (winset.Key is "browser-options" && elementOverride == null) {
                     // Client-wide browser options (devtools, find, refresh, byondstorage) don't apply to our browser
@@ -1026,7 +983,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     InterfaceElement? element = FindElementWithId(elementId);
 
                     if (element != null) {
-                        element.SetProperty(parsed.Attribute, HandleEmbeddedWinget(elementId, parsed.Value, out _), manualWinset: true);
+                        element.SetProperty(parsed.Attribute, parsed.Value, manualWinset: true);
                     } else {
                         _sawmill.Error($"Invalid element \"{elementId}\"");
                     }
@@ -1664,6 +1621,10 @@ public interface IDreamInterfaceManager {
     public void StopRepeatingCommand(string command);
     public void WinSet(string? controlId, string winsetParams);
     public string WinGet(string controlId, string queryValue, bool forceJson = false, bool forceSnowflake = false);
+
+    /// <inheritdoc cref="ParamsHelpers.ExpandEmbeddedWingets"/>
+    public string ExpandEmbeddedWingets(string text, bool raw = false);
+
     public string[] ExpandElementIds(string controlId);
 
     /// <summary>

@@ -613,7 +613,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         string? element = HttpUtility.ParseQueryString(query).Get("element");
 
         // We can finally call winset
-        InterfaceManager.WinSet(element, ParamsHelpers.ToWinsetParams(query, except: "element"));
+        InterfaceManager.WinSet(element, ParamsHelpers.ToWinsetParams(query, except: "element", value => InterfaceManager.ExpandEmbeddedWingets(value)));
     }
 
     /// <summary>
@@ -758,7 +758,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 case "winset": {
                     var parameters = HttpUtility.ParseQueryString(query);
 
-                    InterfaceManager.WinSet(parameters["id"], ParamsHelpers.ToWinsetParams(parameters["params"] ?? string.Empty));
+                    InterfaceManager.WinSet(parameters["id"], ParamsHelpers.ToWinsetParams(parameters["params"] ?? string.Empty, expandValue: value => InterfaceManager.ExpandEmbeddedWingets(value)));
                     break;
                 }
                 case "winget":
