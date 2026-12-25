@@ -77,7 +77,8 @@ public sealed class DreamIconTextureTests : ContentUnitTest {
         var appearanceSystem = new ClientAppearanceSystem();
         appearanceSystem.SetAllAppearances(appearances);
 
-        var icon = new DreamIcon(new RenderTargetPool(clyde), IoCManager.Resolve<IDreamInterfaceManager>(), IoCManager.Resolve<IGameTiming>(), clyde, appearanceSystem);
+        var pool = new RenderTargetPool(clyde);
+        var icon = new DreamIcon(pool, IoCManager.Resolve<IDreamInterfaceManager>(), IoCManager.Resolve<IGameTiming>(), clyde, appearanceSystem);
         var handle = new Mock<DrawingHandleWorld>(Texture.White).Object;
         var matrix = new ColorMatrix(0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0);
         var renderTargets = new HashSet<IRenderTexture>();
@@ -90,9 +91,14 @@ public sealed class DreamIconTextureTests : ContentUnitTest {
             }
 
             Assert.That(dmi.OnUpdateCallbacks, Has.Count.EqualTo(3), "The icon, its overlay and its underlay");
+
+            // Render targets are only given back once the frame is over
+            #pragma warning disable RA0002
+            pool.HandleEndOfFrame();
+            #pragma warning restore RA0002
         }
 
-        Assert.That(renderTargets, Has.Count.LessThanOrEqualTo(4), "Used again");
+        Assert.That(renderTargets, Has.Count.LessThanOrEqualTo(5), "Used again");
 
         icon.Dispose();
         Assert.That(dmi.OnUpdateCallbacks, Is.Empty);
