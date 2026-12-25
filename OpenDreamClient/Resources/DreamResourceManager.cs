@@ -348,14 +348,23 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     public ResPath GetCacheFilePath(string filename) {
         EnsureCacheDirectory();
 
-        return _cacheDirectory / new ResPath(filename).ToRelativePath();
+        return _cacheDirectory / new ResPath(GetSafeName(filename)).ToRelativePath();
+    }
+
+    /// <summary>
+    /// The name a file has in the cache. RT only lets the client write files that do nothing when opened from the
+    /// player's file browser, which leaves out web pages, scripts and style sheets.
+    /// It also refuses names that Windows can take for another file's: "a~1.png" and "a.png:b".
+    /// </summary>
+    internal static string GetSafeName(string filename) {
+        return filename.Replace("%", "%25").Replace("~", "%7E").Replace(":", "%3A") + ".dat";
     }
 
     public ResPath CreateCacheFile(string filename, string data) {
         EnsureCacheDirectory();
 
         // in BYOND when filename is a path everything except the filename at the end gets ignored - meaning all resource files end up directly in the cache folder
-        var path = _cacheDirectory / new ResPath(filename).Filename;
+        var path = GetCacheFilePath(new ResPath(filename).Filename);
         _resourceManager.UserData.WriteAllText(path, data);
         return new ResPath(filename);
     }
@@ -364,7 +373,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
         EnsureCacheDirectory();
 
         // in BYOND when filename is a path everything except the filename at the end gets ignored - meaning all resource files end up directly in the cache folder
-        var path = _cacheDirectory / new ResPath(filename).Filename;
+        var path = GetCacheFilePath(new ResPath(filename).Filename);
         _resourceManager.UserData.WriteAllBytes(path, data);
         return new ResPath(filename);
     }
@@ -377,12 +386,13 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
     /// <returns></returns>
     public bool EnsureCacheFile(string filename, int timeoutSeconds = 5) {
         var actualPath = GetCacheFilePath(filename);
+        var requestedName = new ResPath(filename).Filename;
         if (_resourceManager.UserData.Exists(actualPath)) {
             return true;
         } else {
             bool isRequested;
             lock (_activeBrowseRscRequests) {
-                isRequested = _activeBrowseRscRequests.Contains(actualPath.Filename);
+                isRequested = _activeBrowseRscRequests.Contains(requestedName);
             }
 
             if (isRequested) {
@@ -395,7 +405,7 @@ internal sealed partial class DreamResourceManager : IDreamResourceManager {
 
                     // The request is forgotten once the file has been completely written
                     lock (_activeBrowseRscRequests) {
-                        if (!_activeBrowseRscRequests.Contains(actualPath.Filename))
+                        if (!_activeBrowseRscRequests.Contains(requestedName))
                             break;
                         if (!onGameThread)
                             Monitor.Wait(_activeBrowseRscRequests, 5);
