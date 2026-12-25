@@ -175,6 +175,8 @@ public sealed partial class DreamConnection {
 
         Client = new DreamObjectClient(_objectTree.Client.ObjectDefinition, this, _screenOverlaySystem, _clientImagesSystem);
         Client.InitSpawn(new());
+        if (Client == null) // It was deleted in New() or Login()
+            return;
 
         _verbSystem?.UpdateClientVerbs(Client);
         SendClientInfoUpdate();
@@ -202,6 +204,15 @@ public sealed partial class DreamConnection {
         }
 
         Eye = null; // Wherever else the player was looking, they come back to their mob
+    }
+
+    /// <summary>
+    /// BYOND disconnects a player whose mob is deleted, unless its Del() gives them another one. The client's Del() sees no
+    /// mob then, and the mob gets no Logout().
+    /// </summary>
+    public void HandleMobDeletion() {
+        SetClientMob(null);
+        Client?.Delete();
     }
 
     /// <summary>
@@ -250,7 +261,7 @@ public sealed partial class DreamConnection {
                 var statProc = Client.GetProc("Stat");
 
                 await state.Call(statProc, Client, Mob);
-                if (Session.Status == SessionStatus.InGame) {
+                if (Session?.Status == SessionStatus.InGame) { // Stat() can delete the client
                     var msg = new MsgUpdateStatPanels(_statPanels);
                     Session?.Channel.SendMessage(msg);
                 }

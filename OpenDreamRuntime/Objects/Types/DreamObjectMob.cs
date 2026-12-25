@@ -51,6 +51,13 @@ public sealed class DreamObjectMob : DreamObjectMovable {
         _sightComponent.SeeInDark = AtomManager.GetLuminosityValue(seeInDark);
     }
 
+    protected override void HandleDeletion() {
+        DeleteContents(); // The Del() of these can give the player a new mob too
+        Connection?.HandleMobDeletion();
+
+        base.HandleDeletion();
+    }
+
     protected override bool TryGetVar(string varName, out DreamValue value) {
         switch (varName) {
             case "group": // A list of its own, made when first read: it can't be assigned, only added to
@@ -107,10 +114,11 @@ public sealed class DreamObjectMob : DreamObjectMovable {
 
                 // BYOND keeps the key as assigned and matches players by ckey.
                 // A matching player's own key replaces it when they connect (see DreamConnection.Mob).
+                // One who isn't here gets the mob, and its Login(), when they come back.
                 var ckey = DreamProcNativeHelpers.Ckey(Key);
 
                 foreach (var connection in DreamManager.Connections) {
-                    if (DreamProcNativeHelpers.Ckey(connection.Key) == ckey) {
+                    if (connection.Session != null && DreamProcNativeHelpers.Ckey(connection.Key) == ckey) {
                         connection.Mob = this;
                         break;
                     }

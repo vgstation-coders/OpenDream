@@ -91,17 +91,7 @@ public class DreamObjectMovable : DreamObjectAtom {
     }
 
     protected override void HandleDeletion() {
-        // What's in it is deleted first, as in BYOND. Each leaves right before its Del() runs, so that can still move the
-        // ones after it out.
-        while (_contents.First is { } movable) {
-            movable.IncRef(); // Its loc may be all that keeps it
-            try {
-                movable.SetLoc(null);
-                movable.Delete();
-            } catch (Exception e) { // The rest still goes, and so does this
-                DreamManager.HandleException(e, e.ToString());
-            }
-        }
+        DeleteContents();
 
         // It leaves every screen, as in BYOND
         foreach (var client in DreamManager.Clients) {
@@ -119,6 +109,22 @@ public class DreamObjectMovable : DreamObjectAtom {
         _contents.DecRef();
         _contents.Delete();
         base.HandleDeletion();
+    }
+
+    /// <summary>
+    /// What's in it is deleted first, as in BYOND. Each leaves right before its Del() runs, so that can still move the ones
+    /// after it out.
+    /// </summary>
+    protected void DeleteContents() {
+        while (_contents.First is { } movable) {
+            movable.IncRef(); // Its loc may be all that keeps it
+            try {
+                movable.SetLoc(null);
+                movable.Delete();
+            } catch (Exception e) { // The rest still goes, and so does this
+                DreamManager.HandleException(e, e.ToString());
+            }
+        }
     }
 
     protected override bool TryGetVar(string varName, out DreamValue value) {
