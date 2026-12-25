@@ -13,11 +13,15 @@ namespace Content.IntegrationTests;
 public sealed partial class GameTests {
     /// <summary>
     /// Clients still draw an object's vis_contents after its appearance is set, and none of what it was set to.
+    /// Nor do they draw those of what its overlays, or images on it, are made from.
     /// See Tests/appearance_vis_contents.dm.
     /// </summary>
     [Test]
     public async Task SettingAppearanceKeepsVisContents(
-        [Values("atom", "appearance", "mutable_appearance", "image", "type", "initial", "animate")] string kind) {
+        [Values("atom", "appearance", "mutable_appearance", "image", "type", "initial", "animate",
+            "overlay", "underlay", "overlays", "appearance overlay", "mutable_appearance overlay", "image overlay",
+            "overlay of what shows it", "client image")]
+        string kind) {
         DreamObjectMovable source = null, target = null;
         NetEntity sourceShown = default, targetShown = default;
         await _server.WaitAssertion(() => {
@@ -52,7 +56,7 @@ public sealed partial class GameTests {
                 DrawView();
                 Assert.Multiple(() => {
                     Assert.That(CountDrawn(targetShown), Is.EqualTo(1), "Its own");
-                    Assert.That(CountDrawn(sourceShown), Is.EqualTo(0), "Those of what it was set to");
+                    Assert.That(CountDrawn(sourceShown), Is.EqualTo(0), "Those of the other");
                 });
             });
         }
