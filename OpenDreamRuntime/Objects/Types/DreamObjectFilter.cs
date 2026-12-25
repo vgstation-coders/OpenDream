@@ -1,4 +1,5 @@
 using OpenDreamShared.Dream;
+using OpenDreamShared.Rendering;
 
 namespace OpenDreamRuntime.Objects.Types;
 
@@ -28,6 +29,29 @@ public sealed class DreamObjectFilter(DreamObjectDefinition objectDefinition) : 
 
         AttachedTo?.ReplaceFilter(Filter, newFilter, varName);
         Filter = newFilter;
+    }
+
+    /// <summary>
+    /// Changes this filter's vars with animate()
+    /// </summary>
+    /// <param name="call">How to animate them</param>
+    /// <param name="arguments">The named arguments of animate(), which are the vars and how to animate them</param>
+    /// <returns>The filter to animate next, if the next animate() doesn't say which</returns>
+    public DreamObjectFilter Animate(AnimateCall call, Dictionary<string, DreamValue> arguments) {
+        if (AttachedTo == null)
+            throw new DMException("Cannot animate abstract filter");
+
+        var isRelative = call.Flags.HasFlag(AnimationFlags.AnimationRelative);
+        var newFilter = Filter;
+        foreach (var (name, value) in arguments) {
+            // A filter has flags of its own, but these are the animation's
+            if (name is "Object" or "time" or "loop" or "easing" or "flags" or "delay")
+                continue;
+
+            newFilter = DreamFilterHelpers.SetAnimatedVar(newFilter, name, value, isRelative);
+        }
+
+        return AttachedTo.AnimateFilter(this, newFilter, call);
     }
 
     public static DreamObjectFilter? TryCreateFilter(DreamObjectTree objectTree, IEnumerable<(string Name, DreamValue Value)> properties) {

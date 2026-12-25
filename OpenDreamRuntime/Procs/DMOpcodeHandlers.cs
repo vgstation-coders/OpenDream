@@ -2255,10 +2255,6 @@ namespace OpenDreamRuntime.Procs {
                 }
 
                 state.Thread.LastAnimatedObject = new DreamValue(obj);
-                if (obj.IsSubtypeOf(state.Proc.ObjectTree.Filter)) { //TODO animate filters
-                    state.Push(DreamValue.Null);
-                    return ProcStatus.Continue;
-                }
 
                 arguments.TryGetValue("time", out var timeArg);
                 arguments.TryGetValue("loop", out var loopArg);
@@ -2278,6 +2274,8 @@ namespace OpenDreamRuntime.Procs {
                 var flags = (AnimationFlags)flagsInt;
                 if ((flags & (AnimationFlags.AnimationParallel | AnimationFlags.AnimationContinue)) != 0)
                     chainAnim = true;
+                if (callArguments.Count == 1 && !chainAnim) // animate(Object) ends what's playing
+                    flags |= AnimationFlags.AnimationEndNow;
                 if ((flags & AnimationFlags.AnimationEndNow) != 0)
                     chainAnim = false;
 
@@ -2290,6 +2288,12 @@ namespace OpenDreamRuntime.Procs {
                     Delay = TimeSpan.FromMilliseconds(delay * 100),
                     Chained = chainAnim
                 };
+
+                if (obj is DreamObjectFilter filter) {
+                    state.Thread.LastAnimatedObject = new DreamValue(filter.Animate(call, arguments));
+                    state.Push(DreamValue.Null);
+                    return ProcStatus.Continue;
+                }
 
                 atomManager.AnimateAppearance(obj, call, appearance => {
                     bool isRelative = flags.HasFlag(AnimationFlags.AnimationRelative);
