@@ -97,7 +97,7 @@ internal sealed partial class DreamViewOverlay {
 
     private static bool HasPlainLook(RendererMetaData sprite) {
         return sprite.BlendMode is BlendMode.Default or BlendMode.Overlay && sprite.ColorMatrixToApply.Equals(ColorMatrix.Identity) &&
-               sprite.MainIcon?.Appearance?.Filters.Length is 0 or null;
+               sprite.ClientColor == null && sprite.MainIcon?.Appearance?.Filters.Length is 0 or null;
     }
 
     /// <summary>
