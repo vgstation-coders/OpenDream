@@ -1,13 +1,14 @@
 light_mode unshaded;
 blend_mode none;
 
+#include "/Shaders/rendered_colors.swsl"
+
 uniform lowp mat4 colorMatrix;
 uniform lowp vec4 offsetVector; // The final row of the 4x5 matrix it kinda is
-uniform bool isPlaneMaster; // Or anything else that keeps its colors where it's see-through
 uniform sampler2D behind; // What's drawn so far, the size of the render target
 
 void fragment() {
-    highp vec4 oldColor = zToSrgb(zTexture(UV)); // TODO: It'd be easier and more precise if we avoided this color-space conversion.
+    highp vec4 oldColor = textureColor(UV);
     COLOR[0] =  oldColor[0] * colorMatrix[0][0] + 
                 oldColor[1] * colorMatrix[0][1] + 
                 oldColor[2] * colorMatrix[0][2] + 
@@ -27,13 +28,12 @@ void fragment() {
                 oldColor[1] * colorMatrix[3][1] + 
                 oldColor[2] * colorMatrix[3][2] + 
                 oldColor[3] * colorMatrix[3][3];
-    COLOR = zFromSrgb(COLOR + offsetVector);
-    COLOR.rgb *= isPlaneMaster ? 1.0 : COLOR.a;
+    COLOR += offsetVector;
 
     // Blended like blendoverlay.swsl, but only where there's something behind it. Nothing's left for the engine to blend
     // or color.
-    highp vec4 front = COLOR * MODULATE;
-    highp vec4 back = zTextureSpec(behind, FRAGCOORD.xy / vec2(textureSize(behind, 0)));
+    highp vec4 front = clamp(COLOR * zToSrgb(MODULATE), 0.0, 1.0);
+    highp vec4 back = texture2D(behind, FRAGCOORD.xy / vec2(textureSize(behind, 0)));
     MODULATE = vec4(1.0);
     COLOR = vec4(front.rgb * front.a * back.a + back.rgb * (1.0 - front.a), back.a);
 }

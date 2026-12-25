@@ -125,7 +125,7 @@ internal sealed partial class DreamViewOverlay {
         if (_shadowHiddenRenderTarget == null || _shadowHiddenRenderTarget.Size != viewportSize) {
             _shadowHiddenRenderTarget?.Dispose();
             _shadowMouseMaskRenderTarget?.Dispose();
-            _shadowHiddenRenderTarget = _clyde.CreateRenderTarget(viewportSize, new(RenderTargetColorFormat.Rgba8Srgb), name: "Shadow Hidden");
+            _shadowHiddenRenderTarget = _clyde.CreateRenderTarget(viewportSize, new(RenderTargetPool.ColorFormat), name: "Shadow Hidden");
             _shadowMouseMaskRenderTarget = _clyde.CreateRenderTarget(viewportSize, new(RenderTargetColorFormat.Rgba8), name: "Shadow Mouse Mask");
         }
 

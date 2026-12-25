@@ -93,6 +93,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     public Vector2 TextureRenderOffset = Vector2.Zero;
     public Texture? LastRenderedTexture;
 
+    /// <summary>
+    /// <see cref="LastRenderedTexture"/> has to be drawn with <see cref="DreamViewOverlay.RenderedToScreenInstance"/>
+    /// </summary>
+    public bool LastTextureIsRendered;
+
     private int _animationFrame;
     private TimeSpan _lastAppearanceChange = gameTiming.CurTime;
     private Box2? _cachedAABB;
@@ -114,6 +119,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         Texture? frame;
 
         iconMetaData.DrawnLayers = null;
+        iconMetaData.DrawnIsRendered = textureOverride != null && iconMetaData.OverrideIsRendered;
         if (textureOverride == null) {
             if (Appearance == null || DMI == null)
                 return null;
@@ -146,6 +152,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             if (!iconMetaData.WithoutFilters) { // The cached texture has them
                 if (CachedTexture != null && !_textureDirty && flick == null) {
                     iconMetaData.DrawnLayers = _cachedLayers;
+                    iconMetaData.DrawnIsRendered = true;
                     return CachedTexture.Texture;
                 }
 
@@ -170,11 +177,13 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 var texture = FullRenderTexture(viewOverlay, handle, iconMetaData, frame, out iconMetaData.DrawnLayers);
 
                 renderTargetPool.ReturnAtEndOfFrame(texture);
+                iconMetaData.DrawnIsRendered = true;
                 return texture.Texture;
             }
 
             CachedTexture = FullRenderTexture(viewOverlay, handle, iconMetaData, frame, out _cachedLayers);
             iconMetaData.DrawnLayers = _cachedLayers;
+            iconMetaData.DrawnIsRendered = true;
         }
 
         return CachedTexture?.Texture;
@@ -411,7 +420,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
                 : DreamViewOverlay.ColorInstance.Duplicate();
             colorShader.SetParameter("colorMatrix", colorMatrix.GetMatrix4());
             colorShader.SetParameter("offsetVector", colorMatrix.GetOffsetVector());
-            colorShader.SetParameter("isPlaneMaster",iconMetaData.IsPlaneMaster);
+            colorShader.SetParameter("isRendered", iconMetaData.TextureOverride != null && iconMetaData.OverrideIsRendered);
             handle.UseShader(colorShader);
 
             handle.SetTransform(DreamViewOverlay.CreateRenderTargetFlipMatrix(pong.Size, (pong.Size/2 - frame.Size/2)));

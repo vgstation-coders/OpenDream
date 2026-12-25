@@ -1,10 +1,13 @@
 light_mode unshaded;
 blend_mode none;
 
+#include "/Shaders/rendered_colors.swsl"
+
 uniform highp float size;
 uniform highp float x;
 uniform highp float y;
 uniform sampler2D displacement_map;
+uniform bool mapIsRendered; // displacement_map is a render_source, instead of an icon
 
 void fragment() {
     highp vec2 iResolution = vec2(textureSize(TEXTURE, 0))/2.0; //input texture is doubled in size, but we need the original size
@@ -15,7 +18,16 @@ void fragment() {
 
     highp vec2 subcoord = ((UV * vec2(textureSize(TEXTURE, 0))/dResolution) + (0.5 - (vec2(textureSize(TEXTURE, 0))/dResolution)/2.0)) + offset;
     //sample the displacement map
-    highp vec4 dis = texture(displacement_map, subcoord);
+    // Its color as it's stored in the icon, where 128 is the middle
+    highp vec4 dis;
+    if (!mapIsRendered) {
+        dis = iconColor(displacement_map, subcoord);
+    } else {
+        dis = texture(displacement_map, subcoord);
+        if (dis.a > 0.0)
+            dis.rgb /= dis.a;
+    }
+
     dis.r = (clamp(dis.r, 0.5-maxdistortion.x, 0.5+maxdistortion.x) - 0.5) * dis.a;//center them and apply alpha
     dis.g = (clamp(dis.g, 0.5-maxdistortion.y, 0.5+maxdistortion.y) - 0.5) * dis.a; 
 

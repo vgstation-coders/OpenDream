@@ -28,6 +28,7 @@ internal sealed partial class IconDebugWindow : OSWindow {
     private void Update() {
         // TODO: Include overlays and underlays? May be complicated to do
         Texture.Texture = _icon.LastRenderedTexture;
+        Texture.ShaderOverride = _icon.LastTextureIsRendered ? DreamViewOverlay.RenderedToScreenInstance : null;
 
         var appearance = _icon.Appearance;
         if (appearance == null) {

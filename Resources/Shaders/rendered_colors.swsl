@@ -1,0 +1,22 @@
+// BYOND blends colors as they're stored in icons, which is in sRGB. So everything is drawn onto render targets that hold sRGB
+// colors, times their alpha. To the engine they aren't sRGB render targets, or it'd blend in linear color.
+
+uniform bool isRendered; // TEXTURE is one of those render targets, instead of an icon
+
+// The color of an icon in sRGB, for icons that aren't TEXTURE: zTextureSpec() only knows what kind of texture that is
+highp vec4 iconColor(sampler2D icon, highp vec2 uv) {
+    highp vec4 color = texture2D(icon, uv);
+#ifdef HAS_SRGB
+    color = zToSrgb(color);
+#endif
+    return color;
+}
+
+// The color of the texture in sRGB, without its alpha
+highp vec4 textureColor(highp vec2 uv) {
+    highp vec4 color = zTexture(uv);
+    if (!isRendered)
+        return zToSrgb(color);
+
+    return color.a > 0.0 ? vec4(color.rgb / color.a, color.a) : vec4(0.0);
+}

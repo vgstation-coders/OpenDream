@@ -32,6 +32,7 @@ internal sealed partial class DreamViewOverlay : IView3DOverlay {
     ViewRange IView3DOverlay.View => _interfaceManager.View;
     Dictionary<int, DreamPlane> IView3DOverlay.Planes => Planes;
     ShaderInstance IView3DOverlay.BlockColorInstance => BlockColorInstance;
+    ShaderInstance IView3DOverlay.IconInstance => IconInstance;
     int IView3DOverlay.DrawScale => _drawScale;
     bool IView3DOverlay.IsFillingClickMap => _fillingClickMap;
 
@@ -120,7 +121,7 @@ internal sealed partial class DreamViewOverlay : IView3DOverlay {
     /// <param name="color">Multiplies the texture's colors</param>
     /// <param name="sprite">The sprite the quad draws</param>
     /// <param name="renderTargetSize">The render target's size, in icon pixels</param>
-    /// <param name="shader">Draws the quad, or null for the default</param>
+    /// <param name="shader">Draws the quad, or null to draw it like an icon</param>
     /// <param name="project3D">Drawn onto a plane, rather than a render_target or KEEP_TOGETHER group</param>
     public void DrawSpriteQuad(DrawingHandleWorld handle, Texture texture, Vector2 size, Matrix3x2 drawMatrix, Color color,
         RendererMetaData sprite, Vector2i renderTargetSize, ShaderInstance? shader, bool project3D) {
@@ -141,7 +142,7 @@ internal sealed partial class DreamViewOverlay : IView3DOverlay {
             return;
         }
 
-        handle.UseShader(shader);
+        handle.UseShader(shader ?? IconInstance);
         handle.SetTransform(drawMatrix);
         handle.DrawTextureRect(texture, Box2.FromDimensions(Vector2.Zero, size), color);
     }

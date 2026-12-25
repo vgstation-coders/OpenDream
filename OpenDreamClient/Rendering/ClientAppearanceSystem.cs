@@ -322,6 +322,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     //Since SWSL doesn't support 4x5 matrices, we need to get a bit silly.
                     instance.SetParameter("colorMatrix", color.Color.GetMatrix4());
                     instance.SetParameter("offsetVector", color.Color.GetOffsetVector());
+                    instance.SetParameter("isRendered", true); // By DreamIcon.FullRenderTexture()
                     //TODO: Support the alternative colour mappings.
                     break;
                 }
@@ -362,9 +363,11 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
         // Texture parameters need reset because different render targets can be used each frame
         switch (filter) {
             case DreamFilterAlpha alpha:
-                if (!string.IsNullOrEmpty(alpha.RenderSource) && renderSourceLookup.TryGetValue(alpha.RenderSource, out var renderSourceTexture))
+                var maskIsRendered = false;
+                if (!string.IsNullOrEmpty(alpha.RenderSource) && renderSourceLookup.TryGetValue(alpha.RenderSource, out var renderSourceTexture)) {
                     instance.SetParameter("mask_texture", renderSourceTexture.Texture);
-                else if (alpha.Icon != 0) {
+                    maskIsRendered = true;
+                } else if (alpha.Icon != 0) {
                     _dreamResourceManager.LoadResourceAsync<DMIResource>(alpha.Icon, rsc => {
                         instance.SetParameter("mask_texture", rsc.Texture);
                     });
@@ -372,10 +375,13 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     instance.SetParameter("mask_texture", Texture.Transparent);
                 }
 
+                instance.SetParameter("maskIsRendered", maskIsRendered);
                 break;
             case DreamFilterDisplace displace:
+                var mapIsRendered = false;
                 if (!string.IsNullOrEmpty(displace.RenderSource) && renderSourceLookup.TryGetValue(displace.RenderSource, out renderSourceTexture)) {
                     instance.SetParameter("displacement_map", renderSourceTexture.Texture);
+                    mapIsRendered = true;
                 } else if (displace.Icon != 0) {
                     _dreamResourceManager.LoadResourceAsync<DMIResource>(displace.Icon, rsc => {
                         instance.SetParameter("displacement_map", rsc.Texture);
@@ -384,6 +390,7 @@ internal sealed partial class ClientAppearanceSystem : SharedAppearanceSystem {
                     instance.SetParameter("displacement_map", Texture.Transparent);
                 }
 
+                instance.SetParameter("mapIsRendered", mapIsRendered);
                 break;
         }
 

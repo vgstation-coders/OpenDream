@@ -12,7 +12,9 @@ namespace OpenDreamClient.Rendering;
 /// then the maptext shader puts the two together. Every pixel within the outline's width of a pixel the outlined text covers at least
 /// <see cref="OutlineThreshold"/> becomes fully opaque outline, like BYOND's crisp outlines, and the text is drawn over it.
 /// </remarks>
-public sealed class MapTextTextures(MapTextRenderer renderer, RenderTargetPool renderTargetPool, IPrototypeManager prototypeManager) {
+/// <param name="glyphShader">Draws glyphs onto a render target, as it does icons</param>
+public sealed class MapTextTextures(MapTextRenderer renderer, RenderTargetPool renderTargetPool, IPrototypeManager prototypeManager,
+    ShaderInstance glyphShader) {
     /// <summary>The widest outline drawn. The shader has room for the pixels within 3px.</summary>
     public const int MaxOutlineWidth = 3;
 
@@ -21,9 +23,10 @@ public sealed class MapTextTextures(MapTextRenderer renderer, RenderTargetPool r
 
     /// <summary>
     /// The text's coverage is raised to this power, which makes thin anti-aliased strokes more solid: a stroke half covering
-    /// a pixel draws it 71% opaque. BYOND's small fonts aren't anti-aliased, so their 1px strokes are fully opaque.
+    /// a pixel draws it 66% opaque. BYOND's small fonts aren't anti-aliased, so their 1px strokes are fully opaque. With this
+    /// power, text in the sizes games use comes out about as bold as in BYOND 516.
     /// </summary>
-    public const float CoverageExponent = 0.5f;
+    public const float CoverageExponent = 0.6f;
 
     /// <summary>Maptext that hasn't been drawn for this many frames has its texture freed</summary>
     private const int UnusedFramesKept = 30;
@@ -123,12 +126,12 @@ public sealed class MapTextTextures(MapTextRenderer renderer, RenderTargetPool r
         var outlineWidth = Math.Min(renderer.Prepare(maptext, size, defaults), MaxOutlineWidth);
 
         var text = renderTargetPool.Rent(size);
-        renderer.DrawGlyphs(handle, text, outlineMask: false);
+        renderer.DrawGlyphs(handle, text, glyphShader, outlineMask: false);
 
         IRenderTexture? outlineMask = null;
         if (outlineWidth > 0) {
             outlineMask = renderTargetPool.Rent(size);
-            renderer.DrawGlyphs(handle, outlineMask, outlineMask: true);
+            renderer.DrawGlyphs(handle, outlineMask, glyphShader, outlineMask: true);
         }
 
         // The parameters are read when the batch is drawn, so every texture gets its own copy
