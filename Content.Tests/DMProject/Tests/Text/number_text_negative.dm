@@ -16,6 +16,9 @@
 	negative_zero *= -1
 	check(negative_zero, "0")
 	ASSERT(num2text(negative_zero) == "-0")
+	ASSERT(num2text(negative_zero, 6) == "-0")
+	ASSERT(json_encode(list(negative_zero, "a")) == "\[0,\"a\"]")
+	ASSERT(json_encode(matrix(1, negative_zero, 0, 0, 1, 0)) == "\[1,0,0,0,1,0]")
 
 /proc/check(number, text)
 	ASSERT("[number]" == text)
