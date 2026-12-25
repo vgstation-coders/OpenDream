@@ -220,9 +220,9 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     /// For a moment after that CEF still gives scripts to the page before it. So the page says it again until one
     /// reaches it, and then says that.
     /// <br/>
-    /// Following any link while the page loads ends its loading there, without DOMContentLoaded. A page that did so to call
-    /// Topic(), as tgui's does to say it's ready, stays open and takes output(). One on its way to another page leaves it
-    /// to that page. A link can also turn out to be a download: a page still open after 5 seconds wasn't on its way.
+    /// Following any link but a byond:// one while the page loads ends its loading there, without DOMContentLoaded. A page
+    /// that did so to call Topic(), by a link to itself, stays open and takes output(). One on its way to another page
+    /// leaves it to that page. A link can also turn out to be a download: a page still open after 5 seconds wasn't on its way.
     /// </summary>
     private const string PageLoadedScript = "<script>if (window === top) (function () {" +
         "var url = '" + PageLoadedRequestPath + "' + location.pathname.slice(1), tries = 0, loaded = false, leavingUntil = 0;" +
@@ -240,6 +240,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         // Which links leave the page is up to BrowserLinks.GetAction(), this has to agree with it
         "navigation.addEventListener('navigate', function (e) {" +
             "var to = new URL(e.destination.url);" +
+            "if (to.protocol === 'byond:') return;" + // Fetched instead, so the page still goes where it was going
             "var stays = e.destination.sameDocument || !/^https?:$/.test(to.protocol) ||" +
                 "(to.search && to.origin === location.origin && to.pathname === location.pathname);" +
             "leavingUntil = stays ? 0 : performance.now() + 5000;" +
@@ -276,23 +277,27 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             if (action != BrowserLinks.Action.Load)
                 context.DoCancel();
 
-            if (action == BrowserLinks.Action.CallGame) {
-                switch (newUri.Host) {
-                    case "winset":
-                        HandleEmbeddedWinset(newUri.Query);
-                        return;
-                    case "winget":
-                        HandleEmbeddedWinget(newUri.Query);
-                        return;
-                    default: {
-                        var msg = new MsgTopic { Query = newUri.Query };
-                        _netManager.ClientSendMessage(msg);
-                        break;
-                    }
-                }
-            }
+            if (action == BrowserLinks.Action.CallGame)
+                CallGame(newUri);
         } catch (Exception e) {
             _sawmill.Error($"Exception in BeforeBrowseHandler: {e}");
+        }
+    }
+
+    /// <summary>
+    /// Does what a page's link to the game asks for: an embedded winset or winget, or Topic()
+    /// </summary>
+    private void CallGame(Uri link) {
+        switch (link.Host) {
+            case "winset":
+                HandleEmbeddedWinset(link.Query);
+                break;
+            case "winget":
+                HandleEmbeddedWinget(link.Query);
+                break;
+            default:
+                _netManager.ClientSendMessage(new MsgTopic { Query = link.Query });
+                break;
         }
     }
 
@@ -712,12 +717,13 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     /// <summary>
     /// The BYOND object that BYOND's own browser gives to pages: winset(), winget(), command() and topic().
     /// Its calls are fetched rather than followed as byond:// links, as a second link in a row cancels the first.
+    /// The page's own byond:// links are fetched too: RT's browser refuses them since v299.2.4, before we hear of them.
     /// "{key}" stands for <see cref="_byondObjectKey"/>.
     /// </summary>
     private const string ByondObjectScript = "<script>(function () {" +
         "var waiting = {}, last = 0;" +
         "function hyphenate(name) { return name.replace(/([a-z])([A-Z])/g, function (_, a, b) { return a + '-' + b.toLowerCase(); }); }" +
-        "function call(name, params) { fetch('http://127.0.0.1" + ByondObjectPath + "{key}/' + name + '?' + params.toString()); }" +
+        "function call(name, params) { fetch('http://127.0.0.1" + ByondObjectPath + "{key}/' + name + '?' + params.toString()).catch(function () {}); }" +
         "function fields(params, rename) {" +
             "var result = new URLSearchParams();" +
             "for (var name in params) {" +
@@ -741,13 +747,30 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             "topic: function (params) { call('topic', fields(params)); }," +
             "opendreamAnswer: function (id, result) { var resolve = waiting[id]; delete waiting[id]; if (resolve) resolve(result); }" +
         "};" +
+        "function callByLink(e, url) { e.preventDefault(); call('link', new URLSearchParams({ url: url })); }" +
+        // Links, forms and location.href alike
+        "navigation.addEventListener('navigate', function (e) { if (/^byond:/.test(e.destination.url)) callByLink(e, e.destination.url); });" +
+        // A link clicked with Ctrl, Shift or the middle button, or with a target, goes to a new window, which this page's
+        // navigation doesn't hear of. So does a form sent with a key held, but not when it's sent again after the click.
+        "function onClick(e) {" +
+            "if (e.defaultPrevented || e.button > 1) return;" +
+            "var path = e.composedPath();" +
+            "var link = path.find(function (el) { return el instanceof HTMLAnchorElement || el instanceof HTMLAreaElement; });" +
+            "if (link && link.protocol === 'byond:' && !link.isContentEditable) callByLink(e, link.href);" +
+            "if (e.button !== 0 || !(e.ctrlKey || e.shiftKey || e.altKey || e.metaKey)) return;" +
+            "var button = path.find(function (el) {" +
+                "return (el instanceof HTMLButtonElement || el instanceof HTMLInputElement) && /^(submit|image)$/.test(el.type); });" +
+            "if (!button || !button.form || !/^\\s*byond:/i.test(button.getAttribute('formaction') || button.form.getAttribute('action'))) return;" +
+            "e.preventDefault(); setTimeout(function () { button.form.requestSubmit(button); }, 0);" +
+        "}" +
+        "window.addEventListener('click', onClick); window.addEventListener('auxclick', onClick);" +
         "document.addEventListener('DOMContentLoaded', function () {" +
             "document.dispatchEvent(new Event('byond-ready')); window.dispatchEvent(new Event('byond-ready'));" +
         "});" +
         "})();</script>";
 
     /// <summary>
-    /// Does what a page asked for through its BYOND object, see <see cref="ByondObjectScript"/>
+    /// Does what a page asked for through its BYOND object or a byond:// link, see <see cref="ByondObjectScript"/>
     /// </summary>
     private void HandleByondObjectCall(string call, string query) {
         if (_isShutDown)
@@ -766,6 +789,9 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                     break;
                 case "topic":
                     _netManager.ClientSendMessage(new MsgTopic { Query = query });
+                    break;
+                case "link":
+                    CallGame(new Uri(HttpUtility.ParseQueryString(query)["url"] ?? string.Empty));
                     break;
             }
         } catch (Exception e) {
