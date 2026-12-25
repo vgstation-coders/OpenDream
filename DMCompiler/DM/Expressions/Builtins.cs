@@ -1,5 +1,6 @@
 using DMCompiler.Bytecode;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Text.Json;
 using DMCompiler.Compiler;
 using DMCompiler.Json;
@@ -479,6 +480,9 @@ internal sealed class List : DMExpression {
 
     /// <summary>How many values the list has</summary>
     public int Count => _values.Length;
+
+    public bool IsConstant(DMCompiler compiler) =>
+        !_isAssociative && _values.All(value => value.Value.TryAsConstant(compiler, out _));
 
     public List(Location location, (DMExpression? Key, DMExpression Value)[] values) : base(location) {
         _values = values;
