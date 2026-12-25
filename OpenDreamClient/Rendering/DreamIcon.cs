@@ -98,6 +98,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     private Box2? _cachedAABB;
     private bool _textureDirty = true;
     private bool _animationComplete;
+    private bool _disposed;
 
     public DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfaceManager interfaceManager, IGameTiming gameTiming, IClyde clyde, ClientAppearanceSystem appearanceSystem, uint appearanceId,
         AtomDirection? parentDir = null, string? parentIconState = null) : this(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem) {
@@ -105,9 +106,26 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     }
 
     public void Dispose() {
-        CachedTexture = null;
+        _disposed = true;
+        _appearance = null; // An icon file that's still loading is of no use any more
+        EndAnimations();
         LastRenderedTexture = null;
+        DisposeParts(Overlays);
+        DisposeParts(Underlays);
         DMI = null; //triggers the removal of the onUpdateCallback
+    }
+
+    /// <summary>
+    /// Lets go of overlays or underlays. Their icon files know them, so just forgetting them would keep them and their
+    /// render targets around for good.
+    /// </summary>
+    private void DisposeParts(List<DreamIcon> parts) {
+        foreach (var part in parts) {
+            part.SizeChanged -= CheckSizeChange;
+            part.Dispose();
+        }
+
+        parts.Clear();
     }
 
     public Texture? GetTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture? textureOverride, ClientAppearanceSystem.Flick? flick) {
@@ -211,6 +229,9 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
         }
 
         appearanceSystem.LoadAppearance(appearanceId.Value, appearance => {
+            if (_disposed)
+                return;
+
             if (parentDir != null && appearance.InheritsDirection) {
                 _direction = parentDir.Value;
             } else {
@@ -365,7 +386,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             });
         }
 
-        Overlays.Clear();
+        DisposeParts(Overlays);
         foreach (var overlayAppearance in _appearance.Overlays) {
             DreamIcon overlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, overlayAppearance.MustGetId(), _direction, _iconState);
             overlay.SizeChanged += CheckSizeChange;
@@ -373,7 +394,7 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             Overlays.Add(overlay);
         }
 
-        Underlays.Clear();
+        DisposeParts(Underlays);
         foreach (var underlayAppearance in _appearance.Underlays) {
             DreamIcon underlay = new DreamIcon(renderTargetPool, interfaceManager, gameTiming, clyde, appearanceSystem, underlayAppearance.MustGetId(), _direction, _iconState);
             underlay.SizeChanged += CheckSizeChange;

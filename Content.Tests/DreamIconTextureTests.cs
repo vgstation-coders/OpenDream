@@ -1,9 +1,11 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using Moq;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Rendering;
+using OpenDreamClient.Resources;
 using OpenDreamClient.Resources.ResourceTypes;
 using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
@@ -56,7 +58,61 @@ public sealed class DreamIconTextureTests : ContentUnitTest {
         Assert.That(sprite.GetTexture(null!, handle), Is.SameAs(plain), "The next frame");
 
         void SetMember(string name, object value) => typeof(DreamIcon).GetProperty(name)!.SetValue(icon, value);
-        void SetField(string name, object value) =>
-            typeof(DreamIcon).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(icon, value);
+        void SetField(string name, object value) => DreamIconTextureTests.SetField(icon, name, value);
+    }
+
+    /// <summary>
+    /// An overlay or underlay that's gone since the last change gives its render target back, and its icon file forgets it
+    /// </summary>
+    [Test]
+    public void OldOverlaysAreLetGo() {
+        var clyde = IoCManager.Resolve<IClyde>();
+        var dmi = new DMIResource(1, File.ReadAllBytes(Path.Join(TestContext.CurrentContext.TestDirectory, "DMProject", "Tests", "Icon", "hanoi.dmi")));
+        SetField(IoCManager.Resolve<IDreamResourceManager>(), "_resourceCache", new Dictionary<int, DreamResource> { { 1, dmi } });
+
+        var overlay = CreateAppearance(1, []);
+        var appearances = new Dictionary<uint, ImmutableAppearance> { { 1, overlay } };
+        for (uint id = 2; id < 12; id++)
+            appearances.Add(id, CreateAppearance(id, [overlay]));
+        var appearanceSystem = new ClientAppearanceSystem();
+        appearanceSystem.SetAllAppearances(appearances);
+
+        var icon = new DreamIcon(new RenderTargetPool(clyde), IoCManager.Resolve<IDreamInterfaceManager>(), IoCManager.Resolve<IGameTiming>(), clyde, appearanceSystem);
+        var handle = new Mock<DrawingHandleWorld>(Texture.White).Object;
+        var matrix = new ColorMatrix(0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0);
+        var renderTargets = new HashSet<IRenderTexture>();
+        for (uint id = 2; id < 12; id++) {
+            icon.SetAppearance(id);
+
+            foreach (var part in new[] { icon.Overlays[0], icon.Underlays[0] }) {
+                new RendererMetaData { MainIcon = part, ColorMatrixToApply = matrix }.GetTexture(null!, handle);
+                renderTargets.Add(part.CachedTexture!);
+            }
+
+            Assert.That(dmi.OnUpdateCallbacks, Has.Count.EqualTo(3), "The icon, its overlay and its underlay");
+        }
+
+        Assert.That(renderTargets, Has.Count.LessThanOrEqualTo(4), "Used again");
+
+        icon.Dispose();
+        Assert.That(dmi.OnUpdateCallbacks, Is.Empty);
+
+        static ImmutableAppearance CreateAppearance(uint id, ImmutableAppearance[] overlays) {
+            var appearance = MutableAppearance.Get();
+            appearance.Name = id.ToString();
+            appearance.Icon = 1;
+            appearance.IconState = "gradient";
+            appearance.Overlays.AddRange(overlays);
+            appearance.Underlays.AddRange(overlays);
+
+            // Not by MarkRegistered(), as the server would want it back
+            var result = new ImmutableAppearance(appearance, null);
+            SetField(result, "_registeredId", id);
+            return result;
+        }
+    }
+
+    private static void SetField(object on, string name, object value) {
+        on.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(on, value);
     }
 }
