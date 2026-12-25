@@ -121,6 +121,23 @@ internal static partial class BuiltinVarValues {
         return classified.Kind == Kind.Unknown ? null : rule(classified);
     }
 
+    /// <summary>
+    /// Whether this is a constant transform or color matrix for an atom or image.<br/>
+    /// BYOND puts those in the type's appearance, unlike other lists and objects, which are made for each instance.
+    /// </summary>
+    public static bool IsConstantMatrix(DMCompiler compiler, DMObject type, string varName, DMExpression value) {
+        if (!type.IsSubtypeOf(DreamPath.Atom) && !type.IsSubtypeOf(DreamPath.Image))
+            return false;
+
+        return varName switch {
+            // Qualified like Expressions.String below
+            // ReSharper disable once RedundantNameQualifier
+            "color" => value is Expressions.List list && list.IsConstant(compiler),
+            "transform" => value is ProcCall call && call.TryAsConstantMatrix(compiler, out _),
+            _ => false
+        };
+    }
+
     private static Value Classify(DMCompiler compiler, DMObject type, DMExpression value) {
         if (value.TryAsConstant(compiler, out var constant))
             value = constant;

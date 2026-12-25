@@ -189,17 +189,12 @@ public static class DreamFilterHelpers {
         }
 
         if (fieldType == typeof(ColorMatrix)) {
-            if (value.IsNull)
-                return ColorMatrix.Identity;
-            if (value.TryGetValueAsString(out var maybeColorString)) {
-                if (ColorHelpers.TryParseColor(maybeColorString, out Color basicColor))
-                    return new ColorMatrix(basicColor);
-            } else if (value.TryGetValueAsDreamList(out var matrixList)) {
-                if (DreamProcNativeHelpers.TryParseColorMatrix(matrixList, out ColorMatrix matrix))
-                    return matrix;
-            }
+            if (value.TryGetValueAsString(out var maybeColorString) && ColorHelpers.TryParseColor(maybeColorString, out Color basicColor))
+                return new ColorMatrix(basicColor);
+            if (value.TryGetValueAsDreamList(out var matrixList) && DreamProcNativeHelpers.TryParseColorMatrix(matrixList, out ColorMatrix matrix))
+                return matrix;
 
-            throw new Exception($"Value {value} is not a color matrix");
+            return ColorMatrix.Identity; // BYOND doesn't take anything else for an error
         }
 
         if (fieldType == typeof(Matrix3x2)) {
