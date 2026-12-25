@@ -6,6 +6,12 @@ namespace OpenDreamClient.Rendering;
 
 internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable {
     public IRenderTexture RenderTarget => _temporaryRenderTarget ?? mainRenderTarget;
+
+    /// <summary>
+    /// The plane's sprites, without what the plane master does to them
+    /// </summary>
+    public Texture SpritesTexture => mainRenderTarget.Texture;
+
     public RendererMetaData? Master;
     public bool Enabled = true;
 
@@ -84,7 +90,6 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
                 Master.SetRenderedTexture(mainRenderTarget.Texture);
                 var texture = Master.GetTexture(overlay, handle);
                 Master.TextureOverride = null;
-                Master.PlaneCoverage = null; // It has the matrix now
                 if (texture == null)
                     return;
 
