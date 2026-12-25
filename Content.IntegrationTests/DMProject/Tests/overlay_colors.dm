@@ -39,6 +39,12 @@ var/list/test_colors = list(
 			shown.appearance = colored.appearance
 			vis_contents += shown
 
+/obj/overlay_colors/proc/set_parent_color()
+	color = "#ff8080"
+
+/obj/overlay_colors/proc/animate_parent_color()
+	animate(src, color = "#ff8080", time = 600)
+
 /obj/overlay_colors/proc/remove_shown(mob/viewer)
 	overlays.Cut()
 	underlays.Cut()

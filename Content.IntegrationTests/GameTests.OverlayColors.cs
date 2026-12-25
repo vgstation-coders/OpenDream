@@ -6,6 +6,7 @@ using OpenDreamClient.Rendering;
 using OpenDreamRuntime;
 using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Objects.Types;
+using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
 
 namespace Content.IntegrationTests;
@@ -45,6 +46,19 @@ public sealed partial class GameTests {
                 await AssertColor(kind, "inverted", null, "less green, more blue", [255, 20, 51], resetColor: true);
                 await AssertColor(kind, "inverted", null, "#80ff80", [128, 40, 0], resetColor: true);
             }
+
+            // These only change the color of what it's on. What it was drawn with before that color isn't used again.
+            foreach (var (kind, change) in new[] { ("vis_contents", "set_parent_color"), ("overlay", "animate_parent_color") }) {
+                await AssertColor(kind, "#80ff80", null, "red and green swapped", [20, 255, 0]);
+                var (matrix, texture) = await DrawnWith();
+                Assert.That(await DrawnWith(), Is.EqualTo((matrix, texture)), $"{kind}, when nothing changes");
+
+                await _server.WaitPost(() => parent.SpawnProc(change).Dispose());
+                await RunTicksSync(_client, _server, 10);
+                var (newMatrix, newTexture) = await DrawnWith();
+                Assert.That(newMatrix, Is.Not.EqualTo(matrix), $"{kind}, after {change}");
+                Assert.That(newTexture, Is.Not.SameAs(texture), $"{kind}, after {change}");
+            }
         } finally {
             await _server.WaitPost(() => {
                 parent.SpawnProc("remove_shown", null, new DreamValue(viewer)).Dispose();
@@ -57,13 +71,24 @@ public sealed partial class GameTests {
             await _server.WaitPost(() => parent.SpawnProc("set_colors", null, new DreamValue(kind), new DreamValue(parentColor),
                 new DreamValue(middleColor), new DreamValue(ownColor), new DreamValue(resetColor ? 1 : 0), new DreamValue(viewer)).Dispose());
             await RunTicksSync(_client, _server, 10);
-            await _client.WaitAssertion(() => {
-                DrawView();
+            await _client.WaitAssertion(() =>
+                Assert.That(DrawnColor(DrawSprite()), Is.EqualTo(expected).Within(1), $"{kind} with {ownColor} on {middleColor} on {parentColor}"));
+        }
 
-                var sprite = _client.ResolveDependency<IOverlayManager>().GetOverlay<DreamViewOverlay>().Planes.Values
-                    .SelectMany(plane => plane.Sprites).Single(sprite => sprite.MainIcon?.Appearance?.IconState == "still");
-                Assert.That(DrawnColor(sprite), Is.EqualTo(expected).Within(1), $"{kind} with {ownColor} on {middleColor} on {parentColor}");
+        async Task<(ColorMatrix, IRenderTexture)> DrawnWith() {
+            (ColorMatrix, IRenderTexture) result = default;
+            await _client.WaitAssertion(() => {
+                var sprite = DrawSprite();
+                result = (sprite.ColorMatrixToApply, sprite.MainIcon!.CachedTexture);
+                Assert.That(result.Item2, Is.Not.Null);
             });
+            return result;
+        }
+
+        RendererMetaData DrawSprite() {
+            DrawView();
+            return _client.ResolveDependency<IOverlayManager>().GetOverlay<DreamViewOverlay>().Planes.Values
+                .SelectMany(plane => plane.Sprites).Single(sprite => sprite.MainIcon?.Appearance?.IconState == "still");
         }
 
         // As the shaders do it: the matrix, and then the color
