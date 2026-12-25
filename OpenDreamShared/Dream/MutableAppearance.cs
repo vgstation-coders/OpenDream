@@ -277,8 +277,10 @@ public sealed class MutableAppearance : IEquatable<MutableAppearance>, IDisposab
         }
 
         if (sum - diagonalSum == 0) // PREEETTY sure I can trust the floating-point math here. Not 100% though
-            maybeColor = new Color(matrix.c11, matrix.c22, matrix.c33, matrix.c44);
+            maybeColor = new Color(ToByte(matrix.c11), ToByte(matrix.c22), ToByte(matrix.c33), ToByte(matrix.c44));
         return maybeColor is not null;
+
+        static byte ToByte(float value) => (byte)MathF.Round(value * 255f, MidpointRounding.AwayFromZero);
     }
 
     //it is *ESSENTIAL* that this matches the hashcode of the equivelant ImmutableAppearance. There's a debug assert and everything.
