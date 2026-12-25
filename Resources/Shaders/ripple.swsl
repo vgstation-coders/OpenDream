@@ -1,0 +1,28 @@
+light_mode unshaded;
+blend_mode none;
+
+#include "/Shaders/filter_picture.swsl"
+#include "/Shaders/filter_swing.swsl"
+
+// Ripples in the picture, like those in water, all at once. TEXTURE and the result are sRGB colors times their alpha.
+uniform highp vec2[10] middles; // The filters' x and y
+uniform highp vec2[10] rings; // The radius of the outermost ring, and how far it is to the next
+uniform highp vec2[10] strengths; // How far they move pixels, and how much less they do further in
+
+void fragment() {
+    highp vec2 position = getPosition(UV / TEXTURE_PIXEL_SIZE);
+    highp vec2 away = vec2(0.0);
+
+    for (int i = 0; i < 10; i++) {
+        if (i >= count)
+            break;
+
+        highp vec2 fromMiddle = position - middles[i];
+        highp float far = length(fromMiddle);
+        highp float ring = (rings[i].x - far) / rings[i].y;
+        if (ring > 0.0 && far > 0.0)
+            away += fromMiddle / far * strengths[i].x * sin(6.28318531 * ring) / (2.5 * strengths[i].y * ring * ring + 1.0);
+    }
+
+    COLOR = swungPicture(UV / TEXTURE_PIXEL_SIZE, away);
+}

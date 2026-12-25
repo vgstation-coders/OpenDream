@@ -124,12 +124,12 @@
 - type: shader
   id: bloom
   kind: source
-  path: "/Shaders/empty.swsl"
-  params:
-    threshold: 0
-    size: 1    
-    offset: 0
-    alpha: 0
+  path: "/Shaders/bloom.swsl"
+
+- type: shader
+  id: bloom_composite
+  kind: source
+  path: "/Shaders/bloom_composite.swsl"
 
 - type: shader
   id: displace
@@ -154,16 +154,7 @@
 - type: shader
   id: layer
   kind: source
-  path: "/Shaders/empty.swsl"
-  params:
-    x: 0
-    y: 0   
-    icon: 0
-    render_source: 0
-    flags: 0
-    color: 0
-    transform: 0
-    blend_mode: 0
+  path: "/Shaders/layer.swsl"
 
 - type: shader
   id: motion_blur
@@ -200,23 +191,9 @@
 - type: shader
   id: ripple
   kind: source
-  path: "/Shaders/empty.swsl"
-  params:
-    x: 0
-    y: 0   
-    size: 0
-    repeat: 0
-    radius: 0
-    falloff: 0
-    flags: 0 
+  path: "/Shaders/ripple.swsl"
 
 - type: shader
   id: wave
   kind: source
-  path: "/Shaders/empty.swsl"
-  params:
-    x: 0
-    y: 0   
-    size: 0
-    offset: 0
-    flags: 0 
+  path: "/Shaders/wave.swsl"

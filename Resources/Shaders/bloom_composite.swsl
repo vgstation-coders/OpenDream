@@ -1,0 +1,17 @@
+light_mode unshaded;
+blend_mode none;
+
+#include "/Shaders/filter_bright.swsl"
+
+// Adds a finished glow, TEXTURE, to the picture it's from. What glows gets brighter only by what's around it.
+// All in sRGB colors times their alpha.
+uniform sampler2D picture;
+uniform highp float alpha;
+
+void fragment() {
+    highp vec4 glow = zTexture(UV);
+    highp vec4 shown = texture2D(picture, UV);
+    highp vec3 added = max(glow.rgb - brightPart(shown).rgb, 0.0) * alpha;
+
+    COLOR = clamp(vec4(shown.rgb + added, shown.a + glow.a * alpha * (1.0 - shown.a)), 0.0, 1.0);
+}

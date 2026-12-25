@@ -1,0 +1,9 @@
+light_mode unshaded;
+blend_mode none;
+
+#include "/Shaders/filter_bright.swsl"
+
+// The part of a picture that a bloom filter makes glow. TEXTURE and the result are sRGB colors times their alpha.
+void fragment() {
+    COLOR = brightPart(zTexture(UV));
+}

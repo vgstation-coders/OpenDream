@@ -1,0 +1,20 @@
+// For the filters that move pixels about, wave and ripple. Needs filter_picture.swsl.
+
+uniform highp int count; // How many there are
+uniform highp vec4 space; // The room for the picture they're given: its left, bottom, right and top from the icon's middle
+uniform bool isBounded; // WAVE_BOUNDED: shows the nearest edge instead of what's outside of that room
+
+// Positions are given in pixels from the bottom left of the texture. The filters count from the middle of the room.
+highp vec2 getPosition(highp vec2 position) {
+    return position - 0.5 / TEXTURE_PIXEL_SIZE - (space.xy + space.zw) / 2.0;
+}
+
+highp vec4 swungPicture(highp vec2 position, highp vec2 away) {
+    highp vec2 middle = 0.5 / TEXTURE_PIXEL_SIZE;
+
+    position += away;
+    if (isBounded)
+        position = clamp(position, middle + space.xy + 0.5, middle + space.zw - 0.5);
+
+    return pictureAt(position);
+}

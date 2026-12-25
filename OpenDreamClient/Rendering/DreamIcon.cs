@@ -8,6 +8,7 @@ using Robust.Client.Graphics;
 using Robust.Shared.Timing;
 using System.Linq;
 using OpenDreamClient.Interface;
+using OpenDreamClient.Rendering.Filters;
 using OpenDreamClient.Rendering.View3D;
 
 namespace OpenDreamClient.Rendering;
@@ -399,19 +400,10 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
     /// <returns>The final texture</returns>
     [SuppressMessage("ReSharper", "AccessToModifiedClosure")] // RenderInRenderTarget executes immediately, shouldn't be an issue
     private IRenderTexture FullRenderTexture(DreamViewOverlay viewOverlay, DrawingHandleWorld handle, RendererMetaData iconMetaData, Texture frame, out TextureLayers layers) {
-        var filters = iconMetaData.MainIcon!.Appearance!.Filters;
-        var spaces = new Box2i[filters.Length]; // What each filter can draw on, from the bottom left of the frame
-        var space = new Box2i(Vector2i.Zero, frame.Size);
-        Vector2 requiredRenderSpace = frame.Size;
-        for (var i = 0; i < filters.Length; i++) {
-            var passes = appearanceSystem.GetFilterPasses(filters[i], viewOverlay.RenderSourceLookup);
-            var requiredSpace = passes.GetRenderSpace(space, frame.Size);
+        var steps = FilterStep.Plan(iconMetaData.MainIcon!.Appearance!.Filters, frame.Size,
+            filter => appearanceSystem.GetFilterPasses(filter, viewOverlay.RenderSourceLookup), out var requiredRenderSpace);
 
-            spaces[i] = space = passes.GetSpace(space, frame.Size);
-            requiredRenderSpace = Vector2.Max(requiredRenderSpace, requiredSpace);
-        }
-
-        var ping = renderTargetPool.Rent((Vector2i)requiredRenderSpace);
+        var ping = renderTargetPool.Rent(requiredRenderSpace);
         var pong = renderTargetPool.Rent(ping.Size);
 
         handle.RenderInRenderTarget(pong, () => {
@@ -431,11 +423,11 @@ internal sealed class DreamIcon(RenderTargetPool renderTargetPool, IDreamInterfa
             handle.DrawTextureRect(frame, new Box2(Vector2.Zero, frame.Size));
         }, Color.Black.WithAlpha(0));
 
-        for (var i = 0; i < filters.Length; i++) {
-            var passes = appearanceSystem.GetFilterPasses(filters[i], viewOverlay.RenderSourceLookup);
-            var drawn = spaces[i].Translated(pong.Size / 2 - frame.Size / 2);
+        foreach (var (passes, space, drawnSpace) in steps) {
+            var drawn = drawnSpace.Translated(pong.Size / 2 - frame.Size / 2);
             var picture = pong; // As it is before this filter
 
+            passes.Prepare(space, frame.Size);
             for (var j = 0; j < passes.Passes.Count; j++) {
                 var (shader, needsPicture) = passes.Passes[j];
                 var isLast = j == passes.Passes.Count - 1;

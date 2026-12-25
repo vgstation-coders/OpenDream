@@ -1,0 +1,10 @@
+// For the bloom filter
+
+uniform highp vec4 threshold; // In sRGB
+
+// The color, if any part of it is brighter than the threshold. Both are sRGB colors times their alpha.
+highp vec4 brightPart(highp vec4 color) {
+    highp vec3 over = color.rgb - (threshold.rgb + 0.001) * color.a;
+
+    return max(over.r, max(over.g, over.b)) > 0.0 ? color : vec4(0.0);
+}
