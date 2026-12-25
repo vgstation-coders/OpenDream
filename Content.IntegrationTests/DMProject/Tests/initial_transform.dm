@@ -26,6 +26,11 @@
 /obj/initial_transform_null_rows
 	color = list(null, null, null, null, "#ff0000")
 
+// Not every color that BYOND takes can be read. One that can't be mustn't stop the server from starting (it's on map.dmm too).
+/obj/initial_transform_odd_color
+	color = list(1,0,0, 0,1,0, 0,0,1, 0)
+	var/on_map = FALSE
+
 /turf/initial_transform
 	transform = matrix(2, 0.5, 3, 0, 4, 5)
 
@@ -59,6 +64,10 @@ var/global/matrix/initial_transform_global = /obj/initial_transform::transform
 	ASSERT(color[1] == 1 && color[2] == 0 && color[16] == 1 && color[17] == 0.5)
 
 /datum/unit_test/initial_transform/RunTest()
+	// Those of the types themselves can't be found, and so not changed
+	for (var/matrix/M)
+		ASSERT(M == initial_transform_global || M.a != 2 || M.b != 0.5)
+
 	var/obj/path = /obj/initial_transform
 	var/obj/instance = new path(locate(1, 1, 1))
 	ASSERT(instance.transform.a == 9)
@@ -105,6 +114,13 @@ var/global/matrix/initial_transform_global = /obj/initial_transform::transform
 	path = /obj/initial_transform_null_rows
 	var/list/null_rows = initial(path.color)
 	ASSERT(null_rows.len == 20 && null_rows[1] == 1 && null_rows[16] == 1 && null_rows[17] == 1)
+	path = /obj/initial_transform_odd_color
+	var/list/odd_color = initial(path.color)
+	ASSERT(isnull(odd_color) || odd_color.len == 20)
+	var/obj/initial_transform_odd_color/odd = new path(locate(1, 1, 1))
+	ASSERT(!odd.on_map)
+	odd = locate(path) in locate(5, 5, 3)
+	ASSERT(odd.on_map)
 	path = /obj/initial_transform_expression
 	check(initial(path.transform), 2, 0, -3, 0, 2, 0)
 	for (var/obj/type_path as anything in list(/obj/initial_transform_default, /obj, /mob, /turf, /area, /image, /mutable_appearance))

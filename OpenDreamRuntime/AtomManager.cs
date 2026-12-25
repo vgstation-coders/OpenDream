@@ -738,7 +738,12 @@ public sealed partial class AtomManager {
         SetAppearanceVar(appearance, "desc", descVar);
         SetAppearanceVar(appearance, "icon", iconVar);
         SetAppearanceVar(appearance, "icon_state", stateVar);
-        SetAppearanceVar(appearance, "color", colorVar);
+        if (!colorVar.TryGetValueAsDreamList(out var colorList) || DreamProcNativeHelpers.TryParseColorMatrix(colorList, out _)) {
+            SetAppearanceVar(appearance, "color", colorVar);
+        } else { // An exception here would stop the server from starting
+            Logger.GetSawmill("opendream").Warning($"The color of {def.Type} isn't one that can be read, so it has none instead: {colorVar}");
+        }
+
         SetAppearanceVar(appearance, "alpha", alphaVar);
         SetAppearanceVar(appearance, "glide_size", glideSizeVar);
         SetAppearanceVar(appearance, "dir", dirVar);

@@ -467,6 +467,15 @@ public sealed partial class DreamObjectTree {
         }
     }
 
+    /// <summary>
+    /// Keeps the transform of a type, or of a map edit of one, out of for(var/matrix/M) and locate(). DM only gets copies of it,
+    /// as changing it would change the type.
+    /// </summary>
+    public void HideTypeMatrix(DreamValue value) {
+        if (value.TryGetValueAsDreamObject<DreamObjectMatrix>(out var matrix))
+            _refManager.DeleteRef(matrix.RefId);
+    }
+
     private void LoadVariablesFromJson(DreamObjectDefinition objectDefinition, DreamTypeJson jsonObject) {
         if (jsonObject.Variables != null) {
             foreach (var jsonVariable in jsonObject.Variables) {
@@ -474,6 +483,7 @@ public sealed partial class DreamObjectTree {
 
                 objectDefinition.SetVariableDefinition(jsonVariable.Key, value);
                 value.IncRef();
+                HideTypeMatrix(value);
             }
         }
 
