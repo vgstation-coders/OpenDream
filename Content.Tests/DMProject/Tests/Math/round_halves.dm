@@ -18,8 +18,11 @@
 	check(2.5, -1, 2)
 	check(-2.5, -1, -3)
 
-	// 0.1 isn't exact, so BYOND on Linux, which uses 64-bit numbers for this, doesn't see most of its halves as such
+	// 0.1 isn't exact, so most of its halves aren't really halves. BYOND sees that on Linux, but not on Windows,
+	// where the last two are 0.3 and 293.2
 	check(0.15, 0.1, 0.2)
+	check(0.25, 0.1, 0.2)
+	check(293.15, 0.1, 293.1)
 	check(0.26, 0.1, 0.3)
 	check(-0.26, 0.1, -0.3)
 
