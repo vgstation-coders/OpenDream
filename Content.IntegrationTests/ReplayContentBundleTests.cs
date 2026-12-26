@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using NUnit.Framework;
 using OpenDreamRuntime.Replays;
+using Robust.Packaging;
 using Robust.Shared.Replays;
 using Robust.Shared.Utility;
 
@@ -15,26 +18,61 @@ namespace Content.IntegrationTests;
 /// </summary>
 [TestFixture]
 public sealed class ReplayContentBundleTests {
+    // A server built from source, like this one, has the repository two folders up
+    private static readonly string ResourcesDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "Resources"));
+
     [Test]
     public void HasTheWholeClient() {
         var writer = new Writer();
-        ReplayContentBundle.Write(writer, "1.2.3", true);
+        ReplayContentBundle.Write(writer, AppContext.BaseDirectory, "1.2.3", true);
 
+        var ignored = RobustClientPackaging.ClientIgnoredResources.Union(RobustSharedPackaging.SharedIgnoredResources).ToHashSet();
+        var resources = Directory.EnumerateFiles(ResourcesDir, "*", SearchOption.AllDirectories)
+            .Select(file => Path.GetRelativePath(ResourcesDir, file).Replace('\\', '/'))
+            .Where(path => !ignored.Contains(path.Split('/')[0]))
+            .ToArray();
+
+        Assert.That(resources, Has.Length.GreaterThan(50));
+        Assert.That(writer.Files.Keys, Is.SupersetOf(resources));
         Assert.That(writer.Files.Keys, Is.SupersetOf(new[] {
             "Assemblies/OpenDreamClient.dll",
             "Assemblies/OpenDreamShared.dll",
-            "manifest.yml", // Tells the launcher to add the browser
-            "keybinds.yml",
-            "Shaders/light.swsl",
-            "OpenDream/ReplayInterface.dmf"
+            "manifest.yml" // Tells the launcher to add the browser
         }));
         Assert.That(writer.Files.Keys.Where(path => path.StartsWith("Rsc/")), Is.Empty, "The replay has its own icons and sounds");
+    }
+
+    /// <summary>
+    /// A packaged server has the client as a zip, and no repository
+    /// </summary>
+    [Test]
+    public void HasAPackagedServersClient() {
+        var serverDir = Directory.CreateTempSubdirectory("opendream-replay-test-");
+        try {
+            using (var zip = ZipFile.Open(Path.Combine(serverDir.FullName, "Content.Client.zip"), ZipArchiveMode.Create)) {
+                zip.CreateEntry("Assemblies/"); // A directory, which some tools add
+                foreach (var name in new[] {"Assemblies/OpenDreamClient.dll", "manifest.yml"}) {
+                    using var entry = zip.CreateEntry(name).Open();
+                    entry.Write(Encoding.UTF8.GetBytes(name));
+                }
+            }
+
+            var writer = new Writer();
+            ReplayContentBundle.Write(writer, serverDir.FullName, "1.2.3", true);
+
+            Assert.That(writer.Files.Keys, Is.EquivalentTo(new[] {
+                "Assemblies/OpenDreamClient.dll", "manifest.yml", ReplayContentBundle.MetadataFile
+            }));
+            Assert.That(Encoding.UTF8.GetString(writer.Files["manifest.yml"]), Is.EqualTo("manifest.yml"));
+        } finally {
+            serverDir.Delete(true);
+        }
     }
 
     [Test]
     public void MetadataHasNoClientToDownload() {
         var writer = new Writer();
-        ReplayContentBundle.Write(writer, "1.2.3", true);
+        ReplayContentBundle.Write(writer, AppContext.BaseDirectory, "1.2.3", true);
 
         using var metadata = JsonDocument.Parse(writer.Files["rt_content_bundle.json"]);
         Assert.That(metadata.RootElement.GetProperty("engine_version").GetString(), Is.EqualTo("1.2.3"));

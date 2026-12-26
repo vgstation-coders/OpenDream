@@ -26,11 +26,12 @@ public static class ReplayContentBundle {
     public const string MetadataFile = "rt_content_bundle.json";
 
     /// <param name="writer">Where to write</param>
+    /// <param name="serverDir">Where the server's executable is</param>
     /// <param name="engineVersion">The RobustToolbox version the launcher should run the client with</param>
     /// <param name="serverGC">Whether the replay is big enough for the client to need .NET's server garbage collector</param>
     /// <exception cref="IOException">The client's files aren't there. Nothing was written then.</exception>
-    public static void Write(IReplayFileWriter writer, string engineVersion, bool serverGC) {
-        var client = ReadClient();
+    public static void Write(IReplayFileWriter writer, string serverDir, string engineVersion, bool serverGC) {
+        var client = ReadClient(serverDir);
         foreach (var (path, data) in client.Files)
             writer.WriteBytes(new ResPath(path), data);
 
@@ -43,11 +44,11 @@ public static class ReplayContentBundle {
     /// <summary>
     /// Reads the client that this server gives to players, from the same places as RobustToolbox's status host
     /// </summary>
-    private static CollectFilesPass ReadClient() {
+    private static CollectFilesPass ReadClient(string serverDir) {
         var pass = new CollectFilesPass();
 
         // A packaged server has it as a zip
-        var zipPath = Path.Combine(AppContext.BaseDirectory, "Content.Client.zip");
+        var zipPath = Path.Combine(serverDir, "Content.Client.zip");
         if (File.Exists(zipPath)) {
             using var zip = ZipFile.OpenRead(zipPath);
             foreach (var entry in zip.Entries) {

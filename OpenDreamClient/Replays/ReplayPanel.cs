@@ -16,6 +16,7 @@ internal sealed class ReplayPanel : PanelContainer {
     private static readonly TimeSpan SkipTime = TimeSpan.FromSeconds(10);
 
     private const int FreeCameraId = -1;
+    private const int FollowedEntityId = -2;
 
     private readonly DreamReplaySystem _replaySystem;
     private readonly IReplayPlaybackManager _playback;
@@ -27,6 +28,7 @@ internal sealed class ReplayPanel : PanelContainer {
     // The players in the perspective list, by item ID, and when it was last refilled
     private readonly List<NetUserId> _perspectiveUsers = new();
     private readonly List<string> _perspectiveNames = new();
+    private string? _followedEntityName;
     private bool _perspectivesFilled;
     private float _refillTimer;
 
@@ -83,6 +85,9 @@ internal sealed class ReplayPanel : PanelContainer {
         _perspective = new OptionButton { MinWidth = 180 };
         _perspective.OnItemSelected += args => {
             _perspective.SelectId(args.Id);
+            if (args.Id == FollowedEntityId) // Only there while it's followed
+                return;
+
             if (args.Id == FreeCameraId || args.Id >= _perspectiveUsers.Count)
                 _replaySystem.SetFreeCamera();
             else
@@ -136,7 +141,7 @@ internal sealed class ReplayPanel : PanelContainer {
         _timeLabel.Text = $"{FormatTime(shown)} / {FormatTime(end)}";
 
         _refillTimer += frameTime;
-        if (_refillTimer >= 1f) {
+        if (_refillTimer >= 1f || _replaySystem.FollowedEntityName != _followedEntityName) {
             _refillTimer = 0;
             RefillPerspectives();
         }
@@ -149,7 +154,7 @@ internal sealed class ReplayPanel : PanelContainer {
     /// </summary>
     private PanelContainer ViewTooltip() {
         var text = "View\n" +
-                   "The free camera, or what one player saw and heard.\n" +
+                   "The free camera, what it follows, or what one player saw and heard.\n" +
                    "Click someone on the map to follow them, or the floor for the free camera.\n\n" +
                    "WASD or arrows: move, faster with Shift\n" +
                    "Page Up, Page Down: change z-level\n" +
@@ -173,7 +178,7 @@ internal sealed class ReplayPanel : PanelContainer {
     }
 
     /// <summary>
-    /// Lists the players there are now, keeping the followed one
+    /// Lists the players there are now, keeping the followed one, and what the free camera follows
     /// </summary>
     private void RefillPerspectives() {
         var users = _replaySystem.RecordedSessions().Select(session => session.UserId).ToList();
@@ -182,10 +187,13 @@ internal sealed class ReplayPanel : PanelContainer {
 
         users.Sort((a, b) => string.Compare(_replaySystem.PlayerName(a), _replaySystem.PlayerName(b), StringComparison.OrdinalIgnoreCase));
         var names = users.Select(_replaySystem.PlayerName).ToList();
-        if (_perspectivesFilled && users.SequenceEqual(_perspectiveUsers) && names.SequenceEqual(_perspectiveNames))
+        var followedEntityName = _replaySystem.FollowedEntityName;
+        if (_perspectivesFilled && users.SequenceEqual(_perspectiveUsers) && names.SequenceEqual(_perspectiveNames) &&
+            followedEntityName == _followedEntityName)
             return;
 
         _perspectivesFilled = true;
+        _followedEntityName = followedEntityName;
         _perspectiveUsers.Clear();
         _perspectiveUsers.AddRange(users);
         _perspectiveNames.Clear();
@@ -193,6 +201,8 @@ internal sealed class ReplayPanel : PanelContainer {
 
         _perspective.Clear();
         _perspective.AddItem("Free camera", FreeCameraId);
+        if (followedEntityName != null)
+            _perspective.AddItem(followedEntityName, FollowedEntityId);
         for (int i = 0; i < users.Count; i++)
             _perspective.AddItem(names[i], i);
 
@@ -200,7 +210,7 @@ internal sealed class ReplayPanel : PanelContainer {
     }
 
     private void SelectCurrentPerspective() {
-        var id = FreeCameraId;
+        var id = _followedEntityName != null ? FollowedEntityId : FreeCameraId;
         if (_replaySystem.FollowedPlayer is { } followed) {
             var index = _perspectiveUsers.IndexOf(followed);
             if (index != -1)

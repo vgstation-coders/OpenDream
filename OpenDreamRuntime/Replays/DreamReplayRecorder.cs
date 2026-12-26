@@ -415,17 +415,7 @@ public sealed partial class DreamReplayRecorder {
         var serverGCSize = _cfg.GetCVar(CVars.ReplayServerGCSizeThreshold); // In kB, negative for never
         var serverGC = serverGCSize >= 0 && _replay.GetReplayStats().Size / 1024 >= serverGCSize;
 
-        // So many files fill the write queue. Waiting for it is fine now that the recording is over, but RobustToolbox
-        // would log a warning for each file it waited for.
-        var engineSawmill = Logger.GetSawmill("replay");
-        var level = engineSawmill.Level;
-        engineSawmill.Level = LogLevel.Error;
-        try {
-            ReplayContentBundle.Write(writer, _cfg.GetCVar(CVars.BuildEngineVersion), serverGC);
-        } finally {
-            engineSawmill.Level = level;
-        }
-
+        ReplayContentBundle.Write(writer, AppContext.BaseDirectory, _cfg.GetCVar(CVars.BuildEngineVersion), serverGC);
         _sawmill.Info("Put the client into the replay, so the SS14 launcher's \"Run content bundle/replay\" button opens it");
     }
 
