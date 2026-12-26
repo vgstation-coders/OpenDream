@@ -250,10 +250,12 @@ internal sealed partial class VerbPanel : InfoPanel {
         _inMenu = inMenu;
 
         if (inMenu) {
-            // Two columns, filled one after the other, so the verbs read in order down each
+            // Two columns, filled one after the other, so the verbs read in order down each. Nothing between them, as
+            // GridContainer puts the gap between columns between the rows instead, but doesn't make room for it there:
+            // the last verbs of a long panel would be below where the menu stops scrolling.
             _grid = new GridContainer {
                 Rows = 1,
-                HSeparationOverride = 2,
+                HSeparationOverride = 0,
                 VSeparationOverride = 0,
                 HorizontalExpand = true
             };

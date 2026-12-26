@@ -33,6 +33,11 @@ public sealed class VerbPanelTests : ContentUnitTest {
         IoCManager.Register<IDreamInterfaceManager, DummyDreamInterfaceManager>(overwrite: true);
     }
 
+    [OneTimeSetUp]
+    public void Setup() {
+        IoCManager.Resolve<IUserInterfaceManager>().InitializeTesting(); // Gives lists and a menu's verbs a font
+    }
+
     private static (int Id, ClientObjectReference Src, VerbSystem.VerbInfo VerbInfo) Verb(int id, ClientObjectReference src,
         string name, VerbSystem.VerbAccessibility accessibility, string category = "Object") {
         return (id, src, new VerbSystem.VerbInfo {Name = name, Category = category, Accessibility = accessibility, Arguments = []});
@@ -100,6 +105,22 @@ public sealed class VerbPanelTests : ContentUnitTest {
             Enumerable.Range(0, 8).Select(i => new Vector2(i % columns * 149, i / columns * 19))));
     }
 
+    /// <summary>Otherwise the last ones are below where the menu stops scrolling, out of the user's reach</summary>
+    [TestCase(1)]
+    [TestCase(27)]
+    [TestCase(64)]
+    public void EveryVerbInAMenuFitsInItsPanel(int count) {
+        var panel = new VerbPanel("Admin", inMenu: true);
+        panel.RefreshVerbs(Enumerable.Range(0, count).Select(i => Verb(i, 10, $"Verb {i}", "Admin")).ToArray());
+        panel.Measure(new Vector2(340, float.PositiveInfinity));
+        panel.Arrange(UIBox2.FromDimensions(Vector2.Zero, new Vector2(340, panel.DesiredSize.Y)));
+
+        var rows = panel.Children.Single().Children.ToArray();
+        Assert.That(rows, Has.Length.EqualTo(count));
+        Assert.That(rows.Max(row => row.Position.Y + row.Size.Y), Is.LessThanOrEqualTo(panel.DesiredSize.Y));
+        Assert.That(rows.Max(row => row.Position.X + row.Size.X), Is.LessThanOrEqualTo(340));
+    }
+
     /// <param name="distances">How far objects 10 to 13 are from the player</param>
     private static int[] GetChoices(int[] distances, params (int, ClientObjectReference, VerbSystem.VerbInfo)[] verbs) {
         string[] names = ["solar panel", "solar panel", "Solar Panel", "chair"];
@@ -164,8 +185,6 @@ public sealed class VerbPanelTests : ContentUnitTest {
     /// <summary>Otherwise OK does nothing</summary>
     [Test]
     public void ListAlwaysHasOneSelected() {
-        IoCManager.Resolve<IUserInterfaceManager>().InitializeTesting(); // Gives lists a font
-
         var prompt = new ListPrompt("", "", "", true, ["solar panel", "chair"], null);
         var list = FindList(prompt)!;
 
