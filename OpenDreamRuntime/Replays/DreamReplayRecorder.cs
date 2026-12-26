@@ -25,7 +25,8 @@ namespace OpenDreamRuntime.Replays;
 /// Adds to RobustToolbox's server replay recordings what OpenDream sends to one player's connection, which
 /// RobustToolbox doesn't record: chat, sounds, screen objects, images and client info, each with who received it.
 /// Also records every appearance that exists when a recording starts, and puts the icons and sounds the recording
-/// used into the replay when it stops, so it plays without the server.
+/// used into the replay when it stops, so it plays without the server. The client goes in too, so the SS14 launcher can
+/// open the replay, see <see cref="ReplayContentBundle"/>.
 /// </summary>
 /// <remarks>Not BYOND behaviour. See <see cref="OpenDreamCVars.ReplayRecordRounds"/>.</remarks>
 public sealed partial class DreamReplayRecorder {
@@ -392,6 +393,30 @@ public sealed partial class DreamReplayRecorder {
         } catch (Exception e) {
             _sawmill.Error($"Couldn't write all of the replay's resources: {e}");
         }
+
+        try {
+            WriteContentBundle(args.Writer);
+        } catch (Exception e) {
+            _sawmill.Warning($"Couldn't put the client into the replay, so the launcher won't open it: {e.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Puts the client into the replay, unless RobustToolbox has the launcher download it. It does that when
+    /// replay.make_content_bundle is on and the server's build info says where from.
+    /// </summary>
+    private void WriteContentBundle(IReplayFileWriter writer) {
+        bool IsSet(CVarDef<string> cvar) => _cfg.GetCVar(cvar) != string.Empty;
+        var hasZip = IsSet(CVars.BuildDownloadUrl) && IsSet(CVars.BuildHash);
+        var hasManifest = IsSet(CVars.BuildManifestUrl) && IsSet(CVars.BuildManifestDownloadUrl) && IsSet(CVars.BuildManifestHash);
+        if (_cfg.GetCVar(CVars.ReplayMakeContentBundle) && (hasZip || hasManifest))
+            return;
+
+        var serverGCSize = _cfg.GetCVar(CVars.ReplayServerGCSizeThreshold); // In kB, negative for never
+        var serverGC = serverGCSize >= 0 && _replay.GetReplayStats().Size / 1024 >= serverGCSize;
+
+        ReplayContentBundle.Write(writer, AppContext.BaseDirectory, _cfg.GetCVar(CVars.BuildEngineVersion), serverGC);
+        _sawmill.Info("Put the client into the replay, so the SS14 launcher's \"Run content bundle/replay\" button opens it");
     }
 
     /// <summary>

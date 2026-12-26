@@ -140,9 +140,21 @@ public sealed partial class DreamReplayManager {
     }
 
     /// <summary>
-    /// Plays the replay named by opendream.replay_file, from the replay folder of the user data
+    /// Plays the replay the launcher opened, or the one named by opendream.replay_file from the replay folder of the
+    /// user data
     /// </summary>
     private void AutoLoad() {
+        if (_cfg.GetCVar(CVars.LaunchContentBundle)) {
+            // The launcher adds the files of what it opened to the client's own
+            var bundle = new ReplayFileReaderResources(_resourceManager, ReplayConstants.ReplayZipFolder.ToRootedPath());
+            if (bundle.Exists(ReplayConstants.FileMeta)) {
+                StartLoading(bundle);
+                return;
+            }
+
+            _sawmill.Error("The launcher opened a file that has no replay in it");
+        }
+
         var file = _cfg.GetCVar(OpenDreamCVars.ReplayFile);
         if (string.IsNullOrEmpty(file))
             return;

@@ -383,7 +383,18 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
     /// </summary>
     public bool FollowedPlayerPresent { get; private set; }
 
-    public EntityUid? FollowedEntity => _followedEntity;
+    /// <summary>
+    /// The name of what the free camera follows, or null if it moves freely
+    /// </summary>
+    public string? FollowedEntityName {
+        get {
+            if (_followedEntity is not { } entity)
+                return null;
+
+            var name = CompOrNull<DMISpriteComponent>(entity)?.Icon.Appearance?.Name;
+            return string.IsNullOrWhiteSpace(name) ? "Following" : name;
+        }
+    }
 
     /// <summary>
     /// Shows what a player saw and heard
