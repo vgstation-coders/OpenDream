@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -18,6 +17,8 @@ using Robust.Shared.Player;
 using Robust.Shared.Replays;
 using Robust.Shared.Serialization.Markdown.Mapping;
 using Robust.Shared.Serialization.Markdown.Value;
+using Robust.Shared.Timing;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace OpenDreamRuntime.Replays;
 
@@ -34,6 +35,8 @@ public sealed partial class DreamReplayRecorder {
     [Dependency] private IConfigurationManager _cfg = default!;
     [Dependency] private IResourceManager _resourceManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
+    [Dependency] private IGameTiming _timing = default!;
+    [Dependency] private ISharedPlayerManager _playerManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     [Dependency] private DreamManager _dreamManager = default!;
     [Dependency] private DreamResourceManager _dreamResourceManager = default!;
@@ -63,7 +66,11 @@ public sealed partial class DreamReplayRecorder {
     private readonly Dictionary<(string Value, string? Control), int> _pendingOutputs = new();
     private readonly Dictionary<SoundKey, int> _pendingSounds = new();
 
-    private bool _roundRecordingStarted;
+    // Whether the recording is one that Update() started, and whether to leave the round alone until everyone has left
+    private bool _recordingRound;
+    private bool _waitUntilEmpty;
+    private TimeSpan _lastOccupied;
+
     private ReplayRecordingFinished? _lastFinished;
 
     /// <summary>
@@ -79,20 +86,53 @@ public sealed partial class DreamReplayRecorder {
     }
 
     /// <summary>
-    /// Called every tick after DM code runs: starts recording the round if it should, and records what was sent
+    /// Called every tick after DM code runs: starts or stops recording the round if it should, and records what was sent
     /// </summary>
     public void Update() {
-        if (!_roundRecordingStarted && _dreamManager.Initialized && _cfg.GetCVar(OpenDreamCVars.ReplayRecordRounds)) {
-            _roundRecordingStarted = true;
-
-            if (_replay.IsRecording) {
-                _sawmill.Info("Already recording a replay, so the round isn't recorded separately");
-            } else if (!_replay.TryStartRecording(_resourceManager.UserData)) {
-                _sawmill.Error("Couldn't start recording the round. Is replay.server_recording_enabled off?");
-            }
-        }
+        if (_dreamManager.Initialized)
+            UpdateRoundRecording();
 
         Flush();
+    }
+
+    /// <summary>
+    /// Records the round while someone is connected, and for a while after, as they may come back
+    /// </summary>
+    private void UpdateRoundRecording() {
+        var emptyTimeout = _cfg.GetCVar(OpenDreamCVars.ReplayEmptyTimeout);
+
+        if (_recordingRound && !_replay.IsRecording) {
+            // It got too big, the disk is full, or an admin stopped it. Starting again at once would undo that.
+            _recordingRound = false;
+            _waitUntilEmpty = true;
+        }
+
+        // A player counts from when they start connecting, which is before DM code hears of them
+        if (_playerManager.PlayerCount == 0 && emptyTimeout >= 0) {
+            _waitUntilEmpty = false;
+
+            if (_recordingRound && (_timing.CurTime - _lastOccupied).TotalSeconds >= emptyTimeout) {
+                _sawmill.Info("Nobody is connected, so the recording stops until someone is");
+                _recordingRound = false;
+                Shutdown();
+            }
+
+            return;
+        }
+
+        _lastOccupied = _timing.CurTime;
+        if (_recordingRound || _waitUntilEmpty || !_cfg.GetCVar(OpenDreamCVars.ReplayRecordRounds))
+            return;
+
+        if (_replay.IsRecording) {
+            _sawmill.Info("Already recording a replay, so the round isn't recorded separately");
+            _waitUntilEmpty = true;
+        } else if (_replay.TryStartRecording(_resourceManager.UserData)) {
+            _recordingRound = true;
+        } else {
+            _sawmill.Error("Couldn't start recording the round. Is replay.server_recording_enabled off?");
+            _waitUntilEmpty = true;
+        }
     }
 
     /// <summary>

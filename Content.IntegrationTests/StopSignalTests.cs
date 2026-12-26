@@ -116,6 +116,7 @@ public sealed class StopSignalTests {
         var cvars = new Dictionary<string, string> {
             ["opendream.json_path"] = json,
             ["opendream.replay_record_rounds"] = "true",
+            ["opendream.replay_empty_timeout"] = "-1", // Nobody connects
             ["opendream.topic_port"] = "0", // Any free one
             ["net.port"] = FreePort().ToString(),
             ["status.enabled"] = "false",

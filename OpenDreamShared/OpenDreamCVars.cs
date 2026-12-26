@@ -164,7 +164,7 @@ public abstract class OpenDreamCVars {
     */
 
     /// <summary>
-    /// Not BYOND behaviour: record every round as a replay, from when the world starts until the server shuts down.
+    /// Not BYOND behaviour: record every round while someone is connected, see <see cref="ReplayEmptyTimeout"/>.
     /// Replays go to the replays folder (replay.directory) in the server's data folder. RobustToolbox's
     /// replay_recording_start, replay_recording_stop and replay_recording_stats commands record by hand, and
     /// replay.max_compressed_size (in kB) stops a recording that grows past it.
@@ -172,6 +172,13 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<bool> ReplayRecordRounds =
         CVarDef.Create("opendream.replay_record_rounds", false, CVar.SERVERONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// How many seconds after the last player leaves the recording of a round stops. The next player to connect starts
+    /// another one, so a round can have several replays. Negative records all of the round in one, players or not.
+    /// </summary>
+    public static readonly CVarDef<float> ReplayEmptyTimeout =
+        CVarDef.Create("opendream.replay_empty_timeout", 120f, CVar.SERVERONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// A replay for the client to play when it starts, from the replays folder (replay.directory) in its user data.
