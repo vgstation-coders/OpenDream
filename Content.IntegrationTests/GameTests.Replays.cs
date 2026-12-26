@@ -7,12 +7,14 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using NUnit.Framework;
+using OpenDreamClient.Replays;
 using OpenDreamRuntime.Replays;
 using OpenDreamShared;
 using Robust.Shared;
 using Robust.Shared.Analyzers;
 using Robust.Shared.Configuration;
 using Robust.Shared.ContentPack;
+using Robust.Shared.GameObjects;
 using Robust.Shared.Log;
 using Robust.Shared.Player;
 using Robust.Shared.Replays;
@@ -215,6 +217,28 @@ public sealed partial class GameTests {
 
         await _server.WaitPost(() => userData.Delete(path));
         await Task.Run(recorder.WaitForFile).WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>
+    /// At 2x a replay plays twice as fast. It played at half the speed, and not at all at 8x.
+    /// </summary>
+    [Test]
+    public async Task PlaysReplaysAtTheChosenSpeed() {
+        await _client.WaitAssertion(() => {
+            var timing = _client.ResolveDependency<IGameTiming>();
+            var replays = _client.ResolveDependency<IEntitySystemManager>().GetEntitySystem<DreamReplaySystem>();
+            var normalTick = timing.CalcAdjustedTickPeriod();
+
+            try {
+                foreach (var speed in DreamReplaySystem.SpeedOptions) {
+                    replays.SetSpeed(speed);
+                    Assert.That((timing.CalcAdjustedTickPeriod() * speed).TotalMilliseconds,
+                        Is.EqualTo(normalTick.TotalMilliseconds).Within(0.01), $"Length of a tick at {speed}x, times {speed}");
+                }
+            } finally {
+                replays.SetSpeed(1);
+            }
+        });
     }
 
     /// <summary>

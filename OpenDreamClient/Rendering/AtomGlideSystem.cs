@@ -78,6 +78,9 @@ public sealed partial class AtomGlideSystem : EntitySystem {
 
         _ignoreMoveEvent = false;
 
+        // Glides go by the server's ticks, which aren't in real time when a replay plays faster or slower
+        frameTime /= MathF.Max(_gameTiming.TimeScale, 0.01f);
+
         for (int i = 0; i < _currentGlides.Count; i++) {
             var glide = _currentGlides[i];
             var appearance = glide.Sprite.Icon.Appearance;

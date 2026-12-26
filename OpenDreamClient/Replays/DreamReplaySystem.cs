@@ -481,8 +481,11 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
         _playback.Playing = !_playback.Playing;
     }
 
+    /// <summary>
+    /// Plays the replay this many times as fast
+    /// </summary>
     public void SetSpeed(float speed) {
-        _timing.TimeScale = speed;
+        _timing.TimeScale = 1 / speed; // RobustToolbox's is how many times as slow
     }
 
     public static IReadOnlyList<float> SpeedOptions => Speeds;
@@ -934,8 +937,8 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
         if (move != Vector2.Zero) {
             var speed = CameraSpeed * (_inputManager.IsKeyDown(Keyboard.Key.Shift) ? CameraFastMultiplier : 1f);
 
-            // Real time, so the camera's speed doesn't change with the replay's
-            position += move.Normalized() * speed * frameTime / Math.Max(_timing.TimeScale, 0.01f);
+            // Frames are in real time, so the camera's speed doesn't change with the replay's
+            position += move.Normalized() * speed * frameTime;
         }
 
         // Stay over the map, or the overlay has no grid to draw
