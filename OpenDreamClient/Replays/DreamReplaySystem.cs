@@ -383,8 +383,6 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
     /// </summary>
     public bool FollowedPlayerPresent { get; private set; }
 
-    public EntityUid? FollowedEntity => _followedEntity;
-
     /// <summary>
     /// Shows what a player saw and heard
     /// </summary>
