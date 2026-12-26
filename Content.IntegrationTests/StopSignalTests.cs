@@ -10,6 +10,7 @@ using System.Text;
 using System.Threading;
 using NUnit.Framework;
 using OpenDreamRuntime;
+using OpenDreamRuntime.Replays;
 using OpenDreamShared.Replays;
 using Robust.Shared.Replays;
 
@@ -96,7 +97,9 @@ public sealed class StopSignalTests {
         Assert.That(zip.Entries.Select(entry => entry.FullName), Is.SupersetOf(new[] {
             (ReplayConstants.ReplayZipFolder / ReplayConstants.FileMetaFinal).ToString(),
             (ReplayConstants.ReplayZipFolder / OpenDreamReplay.ResourceIndexFile).ToString(),
-            (ReplayConstants.ReplayZipFolder / OpenDreamReplay.ResourcePackFile(0)).ToString()
+            (ReplayConstants.ReplayZipFolder / OpenDreamReplay.ResourcePackFile(0)).ToString(),
+            ReplayContentBundle.MetadataFile, // For the launcher
+            "Assemblies/OpenDreamClient.dll"
         }), Output);
 
         // The turf's icon, and those that only particles use from before and after the recording started

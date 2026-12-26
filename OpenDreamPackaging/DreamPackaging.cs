@@ -20,6 +20,17 @@ public static class DreamPackaging {
 
         var inputPass = graph.Input;
 
+        await WriteClient(contentDir, inputPass, cancel);
+
+        WriteRscResources(dreamRootDir, resources, null, inputPass);
+
+        inputPass.InjectFinished();
+    }
+
+    /// <summary>
+    /// Writes the client's assemblies and resources, without the game's icons and sounds
+    /// </summary>
+    public static async Task WriteClient(string contentDir, AssetPass inputPass, CancellationToken cancel) {
         await RobustSharedPackaging.WriteContentAssemblies(
             inputPass,
             contentDir,
@@ -28,10 +39,6 @@ public static class DreamPackaging {
             cancel: cancel);
 
         await RobustClientPackaging.WriteClientResources(contentDir, inputPass, cancel);
-
-        WriteRscResources(dreamRootDir, resources, null, inputPass);
-
-        inputPass.InjectFinished();
     }
 
     public static void WriteRscResources(string dreamRootDir, string[] resources,

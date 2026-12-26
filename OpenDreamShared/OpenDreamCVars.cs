@@ -168,6 +168,7 @@ public abstract class OpenDreamCVars {
     /// Replays go to the replays folder (replay.directory) in the server's data folder. RobustToolbox's
     /// replay_recording_start, replay_recording_stop and replay_recording_stats commands record by hand, and
     /// replay.max_compressed_size (in kB) stops a recording that grows past it.
+    /// The client is in each replay, so players can open one with the SS14 launcher's "Run content bundle/replay" button.
     /// </summary>
     public static readonly CVarDef<bool> ReplayRecordRounds =
         CVarDef.Create("opendream.replay_record_rounds", false, CVar.SERVERONLY | CVar.ARCHIVE);
