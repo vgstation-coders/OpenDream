@@ -492,13 +492,14 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
     private void UpdateTimeline(int index) {
         if (_perspectiveDirty || index < _appliedIndex) {
             Rebuild(index);
+            RebuildChat(index);
         } else if (index > _appliedIndex) {
             ApplyEvents(index);
             ShowOutputs(index);
         }
 
         if (UpdateReferencePlayer(index))
-            Rebuild(index);
+            Rebuild(index); // Not the chat, which is the same whoever the free camera's plane masters are from
 
         _appliedIndex = index;
         _perspectiveDirty = false;
@@ -572,7 +573,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
     }
 
     /// <summary>
-    /// Works out the shown player's screen, images and client info, and the chat, at this index from the timelines
+    /// Works out the shown player's screen, images and client info at this index from the timelines
     /// </summary>
     private void Rebuild(int index) {
         _screen.Clear();
@@ -630,7 +631,6 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
         }
 
         ApplyClientInfo(_followedPlayer != null ? clientInfo : null);
-        RebuildChat(index);
         _dirtyTileVisibility = true;
     }
 
