@@ -52,7 +52,7 @@ public sealed class SandboxTests : ContentIntegrationTest {
         Assert.That(errors.Messages, Is.Empty, $"{assembly.GetName().Name} passed the sandbox's type check but logged errors");
     }
 
-    private sealed class ErrorCollector : ILogHandler {
+    internal sealed class ErrorCollector : ILogHandler {
         public readonly ConcurrentQueue<string> Messages = new();
 
         public void Log(string sawmillName, LogEvent message) {

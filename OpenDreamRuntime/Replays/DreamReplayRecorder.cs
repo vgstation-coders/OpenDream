@@ -127,12 +127,20 @@ public sealed partial class DreamReplayRecorder {
         if (_replay.IsRecording) {
             _sawmill.Info("Already recording a replay, so the round isn't recorded separately");
             _waitUntilEmpty = true;
-        } else if (_replay.TryStartRecording(_resourceManager.UserData)) {
-            _recordingRound = true;
-        } else {
-            _sawmill.Error("Couldn't start recording the round. Is replay.server_recording_enabled off?");
-            _waitUntilEmpty = true;
+            return;
         }
+
+        try {
+            _recordingRound = _replay.TryStartRecording(_resourceManager.UserData);
+            if (!_recordingRound)
+                _sawmill.Error("Couldn't start recording the round. Is replay.server_recording_enabled off?");
+        } catch (Exception e) {
+            // The server can't write to the replay folder, for one. RobustToolbox shuts the server down after 10 ticks
+            // in a row with an exception, so this can't be left to fail again every tick.
+            _sawmill.Error($"Couldn't start recording the round: {e}");
+        }
+
+        _waitUntilEmpty = !_recordingRound;
     }
 
     /// <summary>
@@ -160,6 +168,12 @@ public sealed partial class DreamReplayRecorder {
         var waited = Stopwatch.StartNew();
         long size;
         while (!IsComplete(replay, out size)) {
+            // A replay can be finished long before the server stops
+            if (!replay.Directory.Exists(replay.Path)) {
+                _sawmill.Info($"{replay.Path.Filename} was moved or deleted, so there's nothing to wait for");
+                return;
+            }
+
             if (waited.Elapsed > FileTimeout) {
                 _sawmill.Error($"{replay.Path.Filename} still isn't completely written after {FileTimeout.TotalSeconds} seconds");
                 return;
