@@ -286,6 +286,42 @@ public sealed class ControlWindowLayoutTests : ContentUnitTest {
     }
 
     /// <summary>
+    /// A pane that keeps its size in a CHILD's panes gets the one it's winset, as when the player collapses vgstation13's
+    /// quick settings. The panes that share the rest get what it leaves, and its controls stay where they are in it.
+    /// </summary>
+    [Test]
+    public void StackedPaneGetsTheSizeItsGiven() {
+        var pane = CreatePane();
+        var bar = pane.ChildControls.Single();
+        bar.SetProperty("anchor2", "100,0");
+        bar.SetProperty("pos", "0,10");
+        bar.SetProperty("size", "640x26");
+        var sharing = new ControlWindow(new WindowDescriptor("sharing") {
+            IsPane = new DMFPropertyBool(true),
+            StackWeight = new DMFPropertyNum(100)
+        });
+        var stack = new PaneStack();
+        stack.SetPanes([pane, sharing]);
+
+        foreach (var (given, height) in new[] { ("640x480", 480), ("640x46", 46), ("640x480", 480) }) {
+            pane.SetProperty("size", given, manualWinset: true);
+            Assert.That(stack.IsMeasureValid, Is.False, $"Not laid out again at {given}");
+
+            for (var i = 0; i < 2; i++) {
+                InvalidateLayout(stack);
+                stack.Measure(new Vector2(400, 900));
+                stack.Arrange(UIBox2.FromDimensions(Vector2.Zero, new Vector2(400, 900)));
+            }
+
+            Assert.That(pane.UIElement.Size, Is.EqualTo(new Vector2(400, height)));
+            Assert.That(sharing.UIElement.Position, Is.EqualTo(new Vector2(0, height)));
+            Assert.That(sharing.UIElement.Size, Is.EqualTo(new Vector2(400, 900 - height)));
+            Assert.That(bar.UIElement.Position, Is.EqualTo(new Vector2(0, 10)));
+            Assert.That(bar.UIElement.Size, Is.EqualTo(new Vector2(400, 26)));
+        }
+    }
+
+    /// <summary>
     /// A page runs in a hidden window, so that gets its OS window, like the one it would have had when it was shown.
     /// One that was closed doesn't.
     /// </summary>

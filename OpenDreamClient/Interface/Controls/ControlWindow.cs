@@ -34,7 +34,7 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
 
     /// <summary>
     /// The size to open the window at, without its status bar: the skin's, what it was given while it had no OS window,
-    /// or what it had when it was last closed
+    /// or what it had when it was last closed. A pane without a stack-weight has this size in a CHILD's panes.
     /// </summary>
     private Vector2i _sizeToOpenAt;
 
@@ -110,19 +110,23 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
 
     // As a pane in a CHILD's panes
     Control PaneStack.IPane.Control => UIElement;
-    Vector2 PaneStack.IPane.FixedSize => WindowDescriptor.Size.Vector;
+    Vector2 PaneStack.IPane.FixedSize => _sizeToOpenAt; // Not the skin's, which its controls stay anchored by
 
     float PaneStack.IPane.Weight {
         get => WindowDescriptor.StackWeight.Value;
         set => WindowDescriptor.StackWeight = new DMFPropertyNum(value);
     }
 
+    /// <summary>Has the stack it's in, if any, lay it out again by its stack-weight and size</summary>
+    private void InvalidateStack() {
+        if (UIElement?.Parent is PaneStack stack) // No UIElement yet while the constructor gives it the skin's size
+            stack.InvalidateMeasure();
+    }
+
     protected override void UpdateElementDescriptor() {
         // Don't call base.UpdateElementDescriptor();
 
-        // A stack it's in lays it out by its stack-weight
-        if (UIElement.Parent is PaneStack stack)
-            stack.InvalidateMeasure();
+        InvalidateStack();
 
         _menuContainer.RemoveAllChildren();
         if (InterfaceManager.Menus.TryGetValue(WindowDescriptor.Menu.Value, out var menu)) {
@@ -827,6 +831,7 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
                         EnsureLaidOut(); // A CHILD's locked pane keeps the size it had before
 
                     _sizeToOpenAt = new DMFPropertySize(value).Vector;
+                    InvalidateStack();
                 }
 
                 return;
