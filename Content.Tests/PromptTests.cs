@@ -8,6 +8,7 @@ using System.Threading;
 using Moq;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
+using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamClient.Interface.Prompts;
 using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
@@ -46,6 +47,24 @@ public sealed class PromptTests : ContentUnitTest {
     public void InitializeUserInterface() {
         var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
         uiManager.GetType().GetMethod("InitializeTesting")!.Invoke(uiManager, null);
+    }
+
+    /// <summary>Loads what draws the color prompt's sliders</summary>
+    [OneTimeSetUp]
+    public void InitializeColorPrompts() {
+        ClientResources.Mount();
+
+        IoCManager.Resolve<ISerializationManager>().Initialize();
+        var prototypes = IoCManager.Resolve<IPrototypeManager>();
+        prototypes.Initialize();
+        prototypes.LoadString("""
+                              - type: shader
+                                id: ColorPicker
+                                kind: canvas
+                              """);
+        prototypes.ResolveResults();
+
+        DreamStylesheet.Make();
     }
 
     [SetUp]
@@ -157,26 +176,15 @@ public sealed class PromptTests : ContentUnitTest {
         Assert.That(_answers, Is.EqualTo(new[] { (expected, (object?)null) }));
     }
 
+    private ColorPrompt CreateColorPrompt(string defaultValue) =>
+        new("Title", "Message", defaultValue, true, (type, value) => _answers.Add((type, value)));
+
     /// <summary>
     /// The color prompt had white text on the window's light background, and a box darker than the color in it
     /// </summary>
     [Test]
     public void ColorPromptIsReadableAndShowsItsColor() {
-        ClientResources.Mount();
-
-        // What draws the sliders
-        IoCManager.Resolve<ISerializationManager>().Initialize();
-        var prototypes = IoCManager.Resolve<IPrototypeManager>();
-        prototypes.Initialize();
-        prototypes.LoadString("""
-                              - type: shader
-                                id: ColorPicker
-                                kind: canvas
-                              """);
-        prototypes.ResolveResults();
-
-        DreamStylesheet.Make();
-        var prompt = new ColorPrompt("Title", "Message", "#7a7173", true, null);
+        var prompt = CreateColorPrompt("#7a7173");
         prompt.ForceRunStyleUpdate();
 
         var sliders = Descendants(prompt).OfType<ColorSelectorSliders>().Single();
@@ -193,6 +201,83 @@ public sealed class PromptTests : ContentUnitTest {
         hex.ForceSubmitText();
         Assert.That(sliders.Color, Is.EqualTo(Color.FromHex("#00ff00")));
         Assert.That(preview.BackgroundColor, Is.EqualTo(Color.FromHex("#00ff00")));
+        Assert.That(Descendants(prompt).OfType<ColorWheel>().Single().Color, Is.EqualTo(Color.FromHex("#00ff00")));
+    }
+
+    /// <summary>The sliders have a hex code of their own, which had an alpha channel the answer doesn't</summary>
+    [Test]
+    public void ColorPromptShowsOneHexCode() {
+        var prompt = CreateColorPrompt("#7a7173");
+
+        Assert.That(VisibleDescendants(prompt).OfType<LineEdit>().Select(lineEdit => lineEdit.Text).Where(text => text.StartsWith('#')),
+            Is.EqualTo(new[] { "#7A7173" }));
+
+        static IEnumerable<Control> VisibleDescendants(Control control) =>
+            control.Children.Where(child => child.Visible).SelectMany(child => VisibleDescendants(child).Prepend(child));
+    }
+
+    /// <summary>
+    /// The wheel's middle is at (95, 95), and its radius is 88. The brightness bar is right of it, as high as the wheel.
+    /// </summary>
+    [TestCase("#ffffff", new[] { 183f, 95f }, "#FF0000")] // The right of the wheel is red
+    [TestCase("#ffffff", new[] { 139f, 95f }, "#FF8080")] // Half as much saturation
+    [TestCase("#ffffff", new[] { 7f, 95f }, "#00FFFF")] // The other side is the opposite color
+    [TestCase("#ffffff", new[] { 95f, -400f }, "#80FF00")] // The mouse can leave the wheel
+    [TestCase("#804040", new[] { 7f, 95f }, "#008080")] // The brightness stays the same
+    [TestCase("#804040", new[] { 95f, 95f }, "#808080")] // The middle is grey
+    [TestCase("#000000", new[] { 183f, 95f }, "#FF0000")] // With no brightness the wheel would do nothing
+    [TestCase("#804040", new[] { 210f, 7f }, "#FF8080")] // Full brightness
+    [TestCase("#804040", new[] { 210f, 95f, 210f, 900f }, "#000000")]
+    [TestCase("#ff0000", new[] { 210f, 183f, 210f, 95f }, "#800000")] // Black doesn't lose the hue
+    [TestCase("#ff0000", new[] { 183f, 95f, 210f, 95f }, "#FF0000")] // The bar isn't part of the wheel
+    public void ColorWheelPicksColors(string defaultValue, float[] path, string expected) {
+        var prompt = CreateColorPrompt(defaultValue);
+        var wheel = Descendants(prompt).OfType<ColorWheel>().Single();
+
+        MouseButton(BoundKeyState.Down);
+        for (var i = 2; i < path.Length; i += 2) {
+            var position = new Vector2(path[i], path[i + 1]);
+            Call(wheel, "MouseMove", new GUIMouseMoveEventArgs(default, wheel, position, default, position, position));
+        }
+
+        MouseButton(BoundKeyState.Up);
+        Call(wheel, "MouseMove", new GUIMouseMoveEventArgs(default, wheel, default, default, default, default)); // It was let go
+
+        Assert.That(wheel.Color.ToHexNoAlpha(), Is.EqualTo(expected));
+        Assert.That(Descendants(prompt).OfType<ColorSelectorSliders>().Single().Color, Is.EqualTo(wheel.Color));
+        Assert.That(Descendants(prompt).OfType<LineEdit>().Last().Text, Is.EqualTo(expected));
+
+        Call(prompt, "ButtonClicked", "Ok");
+        Assert.That(_answers, Is.EqualTo(new[] { (DreamValueType.Color, (object)Color.FromHex(expected)) }));
+
+        void MouseButton(BoundKeyState state) {
+            var position = new Vector2(path[0], path[1]);
+            Call(wheel, state == BoundKeyState.Down ? "KeyBindDown" : "KeyBindUp",
+                new GUIBoundKeyEventArgs(EngineKeyFunctions.UIClick, state, default, true, position, position));
+        }
+    }
+
+    /// <summary>Nothing in the prompt's window covers the wheel</summary>
+    [Test]
+    public void ColorWheelIsUnderTheMouse() {
+        var prompt = CreateColorPrompt("#ffffff");
+        Descendants(prompt).OfType<ColorSelectorSliders>().Single().Stylesheet = null; // Its fonts can't be measured here
+
+        var wheel = Descendants(LayOut(prompt)).OfType<ColorWheel>().Single();
+        var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
+        var pointer = new ScreenCoordinates(wheel.GlobalPosition + new Vector2(182, 95), uiManager.RootControl.Window.Id);
+
+        uiManager.GetType().GetMethod("KeyBindDown")!
+            .Invoke(uiManager, [new BoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Down, pointer, false)]);
+        Assert.That(wheel.Color.ToHexNoAlpha(), Is.EqualTo("#FF0303"));
+    }
+
+    [TestCase("Ok", DreamValueType.Color, "#7a7173")]
+    [TestCase("Cancel", DreamValueType.Null, null)]
+    public void ColorPromptAnswers(string button, DreamValueType type, string? color) {
+        Call(CreateColorPrompt("#7a7173"), "ButtonClicked", button);
+
+        Assert.That(_answers, Is.EqualTo(new[] { (type, color == null ? null : (object?)Color.FromHex(color)) }));
     }
 
     private const string LongEntry = "/obj/item/weapon/storage/backpack/satchel_norm/with/a/very/long/typename";

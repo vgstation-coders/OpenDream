@@ -1,4 +1,5 @@
 using System.Linq;
+using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
 using Robust.Client.ResourceManagement;
@@ -9,6 +10,7 @@ namespace OpenDreamClient.Interface.Prompts;
 
 internal sealed class ColorPrompt : InputWindow {
     private readonly BoxContainer _baseControl;
+    private readonly ColorWheel _colorWheel;
     private readonly ColorSelectorSliders _colorSelector;
     private readonly LineEdit _hexColor;
     private readonly StyleBoxFlat _preview;
@@ -17,6 +19,9 @@ internal sealed class ColorPrompt : InputWindow {
     public ColorPrompt(string title, string message, string defaultValue, bool canCancel,
         Action<DreamValueType, object?>? onClose, bool alpha = false) : base(title, message, canCancel, onClose) {
         _originalColor = Color.FromHex(defaultValue, Color.White);
+        _colorWheel = new ColorWheel { Color = _originalColor };
+        _colorWheel.OnColorChanged += ColorWheel_OnColorChanged;
+
         _colorSelector = new() {
             Color = _originalColor,
             VerticalAlignment = VAlignment.Top,
@@ -24,6 +29,9 @@ internal sealed class ColorPrompt : InputWindow {
             IsAlphaVisible = alpha,
             OnColorChanged = ColorSelectorSliders_OnColorChanged
         };
+
+        // Its last row is a hex code too, but always one with an alpha channel
+        _colorSelector.GetChild(0).GetChild(1).Children.Last().Visible = false;
 
         var defaultHex = _colorSelector.IsAlphaVisible ? _originalColor.ToHex() : _originalColor.ToHexNoAlpha();
         _hexColor = new LineEdit {
@@ -45,16 +53,27 @@ internal sealed class ColorPrompt : InputWindow {
         };
 
         _baseControl = new BoxContainer {
-            Orientation = BoxContainer.LayoutOrientation.Vertical,
+            Orientation = BoxContainer.LayoutOrientation.Horizontal,
+            SeparationOverride = 12,
             Children = {
-                _colorSelector,
+                _colorWheel,
                 new BoxContainer {
-                    Orientation = BoxContainer.LayoutOrientation.Horizontal,
+                    Orientation = BoxContainer.LayoutOrientation.Vertical,
+                    VerticalAlignment = VAlignment.Center,
                     HorizontalExpand = true,
+                    MinWidth = 290,
                     SeparationOverride = 8,
                     Children = {
-                        new PanelContainer { SetSize = new Vector2(32, 32), PanelOverride = _preview },
-                        _hexColor
+                        _colorSelector,
+                        new BoxContainer {
+                            Orientation = BoxContainer.LayoutOrientation.Horizontal,
+                            HorizontalExpand = true,
+                            SeparationOverride = 8,
+                            Children = {
+                                new PanelContainer { SetSize = new Vector2(32, 32), PanelOverride = _preview },
+                                _hexColor
+                            }
+                        }
                     }
                 }
             }
@@ -63,7 +82,17 @@ internal sealed class ColorPrompt : InputWindow {
         SetPromptControl(_baseControl, grabKeyboard: false);
     }
 
+    private void ColorWheel_OnColorChanged(Color color) {
+        _colorSelector.Color = color;
+        ShowColor(color);
+    }
+
     private void ColorSelectorSliders_OnColorChanged(Color color) {
+        _colorWheel.Color = color;
+        ShowColor(color);
+    }
+
+    private void ShowColor(Color color) {
         _hexColor.Text = _colorSelector.IsAlphaVisible ? color.ToHex() : color.ToHexNoAlpha();
         _preview.BackgroundColor = color;
     }
@@ -73,6 +102,7 @@ internal sealed class ColorPrompt : InputWindow {
         if (!text.StartsWith('#')) text = '#' + text;
         if (Color.TryFromHex(text, out var newColor)) {
             _colorSelector.Color = newColor;
+            _colorWheel.Color = newColor;
             _preview.BackgroundColor = newColor;
         }
     }
