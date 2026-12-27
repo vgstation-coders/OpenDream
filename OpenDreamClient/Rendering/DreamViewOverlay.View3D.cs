@@ -147,7 +147,7 @@ internal sealed partial class DreamViewOverlay : IView3DOverlay {
 
         handle.UseShader(shader ?? IconInstance);
         if (isTransformed) {
-            var source = SourceTexture.Find(texture, out var uv);
+            var source = SourceTexture.Find(texture, out var uv, inset: 0);
             if (TransformedQuad.TryGetVertices(size, drawMatrix, uv, color, _transformedVertices)) {
                 handle.SetTransform(Matrix3x2.Identity);
                 handle.DrawPrimitives(DrawPrimitiveTopology.TriangleFan, source, _transformedVertices);

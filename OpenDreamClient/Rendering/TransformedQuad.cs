@@ -10,6 +10,17 @@ namespace OpenDreamClient.Rendering;
 /// </summary>
 internal static class TransformedQuad {
     /// <summary>
+    /// How far the sprite's edges are cut off, in its pixels, so rounding never shows the icon next to it in its atlas
+    /// </summary>
+    private const float Trim = 0.005f;
+
+    /// <summary>
+    /// How much further out than it is each corner looks in the texture, in its pixels. What's right between two pixels of the
+    /// sprite then shows the outer one. Otherwise one that's resized to 0.7 or 0.9 loses its outermost pixels.
+    /// </summary>
+    private const float Nudge = 0.001f;
+
+    /// <summary>
     /// Whether moving the corners to whole pixels does more than move the sprite
     /// </summary>
     /// <param name="size">The sprite's size without the transform</param>
@@ -23,7 +34,7 @@ internal static class TransformedQuad {
 
     /// <param name="size">The sprite's size without the transform</param>
     /// <param name="drawMatrix">Places it on the pixels drawn onto</param>
-    /// <param name="uv">What it shows of its texture</param>
+    /// <param name="uv">What it shows of its texture, right up to its edges</param>
     /// <param name="color">Multiplies the texture's colors</param>
     /// <param name="vertices">Gets the four corners of the box, in order around it</param>
     /// <returns>False if the transform leaves nothing to draw</returns>
@@ -47,9 +58,11 @@ internal static class TransformedQuad {
         return true;
 
         DrawVertexUV2DColor GetVertex(Vector2 position, in Matrix3x2 toSprite) {
-            var inSprite = Vector2.Transform(position, toSprite) / size;
+            var fromMiddle = Vector2.Transform(position, toSprite) - size / 2;
+            var inTexture = fromMiddle / size * (size + new Vector2(2 * Nudge)) / size;
+            var inSprite = fromMiddle / size * (size + new Vector2(2 * Trim)) / size;
 
-            return new(position, uv.BottomLeft + inSprite * uv.Size, color) { UV2 = inSprite };
+            return new(position, uv.Center + inTexture * uv.Size, color) { UV2 = inSprite + new Vector2(0.5f) };
         }
     }
 }

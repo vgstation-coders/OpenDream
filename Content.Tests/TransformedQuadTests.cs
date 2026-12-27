@@ -58,6 +58,30 @@ public sealed class TransformedQuadTests {
         static void AssertNear(Vector2 actual, Vector2 expected) => Assert.That((actual - expected).Length(), Is.LessThan(0.001f));
     }
 
+    /// <summary>
+    /// Resized to these, some pixels are right between two of the sprite's. In BYOND the outermost ones still show.
+    /// </summary>
+    [Test]
+    public void ShowsTheOutermostPixels([Values(0.7f, 0.9f)] float scale) {
+        var vertices = new DrawVertexUV2DColor[4];
+        TransformedQuad.TryGetVertices(new Vector2(Size), Place(0, scale), new Box2(0, 0, 1, 1), Color.White, vertices);
+
+        float left = vertices[0].Position.X, width = vertices[1].Position.X - left;
+        float first = Size, last = 0;
+        for (var x = 0.5f; x < width; x++) {
+            var inSprite = MathHelper.Lerp(vertices[0].UV2.X, vertices[1].UV2.X, x / width);
+            if (inSprite is < 0 or > 1) // sprite_edge.swsl
+                continue;
+
+            var pixel = MathHelper.Lerp(vertices[0].UV.X, vertices[1].UV.X, x / width) * Size;
+            Assert.That(pixel, Is.InRange(0.001f, Size - 0.001f)); // Not the next icon's
+            first = MathF.Min(first, MathF.Floor(pixel));
+            last = MathF.Max(last, MathF.Floor(pixel));
+        }
+
+        Assert.That((first, last), Is.EqualTo((0f, Size - 1f)));
+    }
+
     [Test]
     public void NothingIsLeftAtNoSize() {
         Assert.That(TransformedQuad.TryGetVertices(new Vector2(Size), Place(45, 0), new Box2(0, 0, 1, 1), Color.White,

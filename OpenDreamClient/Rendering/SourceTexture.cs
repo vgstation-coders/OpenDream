@@ -9,14 +9,17 @@ internal static class SourceTexture {
     /// <summary>
     /// The texture DrawPrimitives() can draw, and the texture coordinates of this texture within it
     /// </summary>
-    public static Texture Find(Texture texture, out Box2 uv) {
+    /// <param name="texture">The texture</param>
+    /// <param name="uv">Where it is in the one that's returned</param>
+    /// <param name="inset">How much of its edges to leave out, in pixels. Without that, rounding would show a pixel of the icon
+    /// next to it here and there.</param>
+    public static Texture Find(Texture texture, out Box2 uv, float inset = 0.02f) {
         if (texture is AtlasTexture atlas) {
             var sourceSize = atlas.SourceTexture.Size;
             float width = sourceSize.X, height = sourceSize.Y;
             var region = atlas.SubRegion;
 
-            // Just inside its edges, or rounding would show a pixel of the icon next to it here and there
-            region = new UIBox2(region.Left + 0.02f, region.Top + 0.02f, region.Right - 0.02f, region.Bottom - 0.02f);
+            region = new UIBox2(region.Left + inset, region.Top + inset, region.Right - inset, region.Bottom - inset);
             uv = new Box2(region.Left / width, (height - region.Bottom) / height, region.Right / width,
                 (height - region.Top) / height);
             return atlas.SourceTexture;
