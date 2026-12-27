@@ -66,11 +66,15 @@ public sealed class InterfaceMacroSet : InterfaceElement {
     public static void SetActive(IInputManager inputManager, InterfaceMacroSet? macroSet) {
         if (macroSet is not null) {
             macroSet._sawmill.Verbose($"Activating macroset {macroSet.Id}");
-            inputManager.Contexts.SetActiveContext($"{InputContextPrefix}{macroSet.Id}");
-        } else {
-            // RT's default input context, ensure things like buttons still work
-            inputManager.Contexts.SetActiveContext("common");
         }
+
+        inputManager.Contexts.SetActiveContext(GetContextName(macroSet));
+    }
+
+    /// <summary>The input context to have active for a macro set to work</summary>
+    public static string GetContextName(InterfaceMacroSet? macroSet) {
+        // Without one it's RT's default input context, to ensure things like buttons still work
+        return macroSet is null ? "common" : $"{InputContextPrefix}{macroSet.Id}";
     }
 }
 
