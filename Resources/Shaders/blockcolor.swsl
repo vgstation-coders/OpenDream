@@ -1,9 +1,15 @@
 ﻿//blend_mode none;
 light_mode unshaded;
+
+#include "/Shaders/sprite_edge.swsl"
+
 uniform sampler2D shadowMask; // Line of sight, the size of the render target (opendream.pixel_shadows)
 uniform bool useShadowMask;
 
 void fragment() {
+    if (isOutsideSprite())
+        discard;
+
     highp vec4 color = zTexture(UV);
 
     // Nothing in shadow can be clicked

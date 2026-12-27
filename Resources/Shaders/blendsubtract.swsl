@@ -2,11 +2,15 @@ light_mode unshaded;
 blend_mode subtract;
 
 #include "/Shaders/rendered_colors.swsl"
+#include "/Shaders/sprite_edge.swsl"
 
 uniform lowp mat4 colorMatrix;
 uniform lowp vec4 offsetVector; // The final row of the 4x5 matrix it kinda is
 
 void fragment() {
+    if (isOutsideSprite())
+        discard;
+
     highp vec4 oldColor = textureColor(UV);
     COLOR[0] =  oldColor[0] * colorMatrix[0][0] + 
                 oldColor[1] * colorMatrix[0][1] + 

@@ -13,6 +13,8 @@ internal sealed partial class DreamViewOverlay : IView3DOverlay {
     /// </summary>
     public DreamView3D View3D { get; }
 
+    private readonly DrawVertexUV2DColor[] _transformedVertices = new DrawVertexUV2DColor[4];
+
     /// <summary>
     /// How many render target pixels each icon pixel of the planes is drawn as: opendream.view3d_full_resolution has them drawn
     /// at the map's on-screen resolution
@@ -137,12 +139,23 @@ internal sealed partial class DreamViewOverlay : IView3DOverlay {
         if (_drawScale != 1)
             drawMatrix *= Matrix3x2.CreateScale(_drawScale);
 
+        var isTransformed = !sprite.TransformToApply.IsIdentity && TransformedQuad.IsNeeded(size, drawMatrix);
         if (_fillingClickMap) {
-            AddClickable(texture, size, drawMatrix, color, shader);
+            AddClickable(texture, size, drawMatrix, color, shader, isTransformed);
             return;
         }
 
         handle.UseShader(shader ?? IconInstance);
+        if (isTransformed) {
+            var source = SourceTexture.Find(texture, out var uv);
+            if (TransformedQuad.TryGetVertices(size, drawMatrix, uv, color, _transformedVertices)) {
+                handle.SetTransform(Matrix3x2.Identity);
+                handle.DrawPrimitives(DrawPrimitiveTopology.TriangleFan, source, _transformedVertices);
+            }
+
+            return;
+        }
+
         handle.SetTransform(drawMatrix);
         handle.DrawTextureRect(texture, Box2.FromDimensions(Vector2.Zero, size), color);
     }

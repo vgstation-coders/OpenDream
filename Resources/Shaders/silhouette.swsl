@@ -1,7 +1,12 @@
 light_mode unshaded;
 
+#include "/Shaders/sprite_edge.swsl"
+
 // The shape of a texture, filled with the color it's drawn in
 void fragment() {
+    if (isOutsideSprite())
+        discard;
+
     COLOR = vec4(1.0, 1.0, 1.0, zTexture(UV).a);
     MODULATE = zToSrgb(MODULATE);
 }

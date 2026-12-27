@@ -1,0 +1,5 @@
+// A turned or resized sprite is drawn as the box of whole pixels around it (TransformedQuad.cs). What isn't in the sprite is to
+// be discarded. UV2 goes from 0 to 1 across the sprite, and every other quad is all sprite.
+bool isOutsideSprite() {
+    return UV2 != clamp(UV2, 0.0, 1.0);
+}
