@@ -1,5 +1,7 @@
 ﻿// ReSharper disable AutoPropertyCanBeMadeGetOnly.Global
 
+using System.Text.Json;
+
 namespace DMCompiler.Json;
 
 public sealed class DreamMapJson {
@@ -34,14 +36,42 @@ public sealed class MapObjectJson(int type) {
         return !contained;
     }
 
+    /// <summary>
+    /// Whether both are the same type with the same edits, whatever order the edits are in.
+    /// BYOND gives all of a map's tiles with an equal area one instance of it.
+    /// </summary>
     public override bool Equals(object? obj) {
-        return obj is MapObjectJson json &&
-               Type == json.Type &&
-               EqualityComparer<Dictionary<string, object?>>.Default.Equals(VarOverrides, json.VarOverrides);
+        if (obj is not MapObjectJson json || Type != json.Type)
+            return false;
+        if ((VarOverrides?.Count ?? 0) != (json.VarOverrides?.Count ?? 0))
+            return false;
+        if (VarOverrides == null || json.VarOverrides == null)
+            return true;
+
+        foreach (var (varName, value) in VarOverrides) {
+            if (!json.VarOverrides.TryGetValue(varName, out var otherValue) || !ValuesEqual(value, otherValue))
+                return false;
+        }
+
+        return true;
     }
 
     public override int GetHashCode() {
-        return HashCode.Combine(Type, VarOverrides);
+        int varNames = 0;
+        if (VarOverrides != null) {
+            foreach (var varName in VarOverrides.Keys)
+                varNames ^= varName.GetHashCode(); // The same in any order
+        }
+
+        return HashCode.Combine(Type, varNames);
+    }
+
+    private static bool ValuesEqual(object? a, object? b) {
+        // The values of a compiled map. Their own Equals() compares references.
+        if (a is JsonElement jsonA && b is JsonElement jsonB)
+            return JsonElement.DeepEquals(jsonA, jsonB);
+
+        return Equals(a, b);
     }
 }
 

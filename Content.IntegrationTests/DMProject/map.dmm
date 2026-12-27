@@ -44,6 +44,27 @@
 /area/map_var_edits{
 	access = null
 	})
+"s" = (
+/turf/border,
+/area/map_shared{
+	access = list("map","edit"=2);
+	name = "shared"
+	})
+"t" = (
+/turf/border,
+/area/map_shared{
+	name = "shared";
+	access = list("map","edit"=2)
+	})
+"u" = (
+/turf/border,
+/area/map_shared{
+	access = list("map","edit"=3);
+	name = "shared"
+	})
+"v" = (
+/turf/border,
+/area/map_shared)
 
 (1,1,1) = {"
 P
@@ -147,8 +168,8 @@ P
 "}
 (5,1,3) = {"
 m
-P
-P
-P
-P
+s
+t
+u
+v
 "}
