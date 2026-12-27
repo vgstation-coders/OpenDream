@@ -63,8 +63,8 @@ namespace OpenDreamRuntime {
             _configManager.OverrideDefault(CVars.ReplayWriteChannelSize, 256);
             // A state too big to arrive unreliably, such as after every turf on the map changed, only reaches a client once it
             // goes this many ticks without an ack and is sent one reliably. RobustToolbox remembers the last 20 states it sent
-            // a client. With more unacked than that, it takes the reliable one for lost, and sends everything again every tick,
-            // forever.
+            // a client (PvsSystem.DirtyBufferSize, which this has to stay below). With more unacked than that, it takes the
+            // reliable one for lost, and sends everything again every tick, forever.
             _configManager.OverrideDefault(CVars.NetForceAckThreshold, 19);
             if(string.IsNullOrEmpty(_configManager.GetCVar(OpenDreamCVars.JsonPath))) //if you haven't set the jsonpath cvar, set it to the first valid file path passed as an arg
                 foreach (string arg in Environment.GetCommandLineArgs().Skip(1)) //skip the first element, because it's just the server's exe path
