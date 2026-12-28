@@ -147,7 +147,7 @@ public sealed class DreamObjectClient : DreamObject {
     /// The part of the map the client sees, in pixels from (1, 1), or null when its eye isn't on the map
     /// </summary>
     private DreamValue GetBoundsVar(string varName) {
-        if (Connection.Eye is not { } eye)
+        if (Connection.Eye is not { Deleted: false } eye)
             return DreamValue.Null;
 
         var position = AtomManager.GetAtomPosition(eye);
@@ -188,11 +188,11 @@ public sealed class DreamObjectClient : DreamObject {
                 break;
             case "eye": {
                 value.TryGetValueAsDreamObject<DreamObjectAtom>(out var newEye);
-                if (newEye is not (DreamObjectMovable or null)) {
-                    throw new DMException($"Cannot set eye to non-movable {value}"); // TODO: You can set it to a turf
+                if (newEye is not (DreamObjectMovable or DreamObjectTurf or null)) {
+                    throw new DMException($"Cannot set eye to {value}"); // TODO: BYOND allows an area, and shows nothing
                 }
 
-                Connection.Eye = newEye as DreamObjectMovable; // The connection holds the reference
+                Connection.Eye = value.IsNull ? null : newEye; // The connection holds the reference
                 break;
             }
             case "view": {

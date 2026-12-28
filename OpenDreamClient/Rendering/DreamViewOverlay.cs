@@ -1,7 +1,6 @@
 ﻿using System.Linq;
 using OpenDreamClient.Interface;
 using Robust.Client.Graphics;
-using Robust.Client.Player;
 using Robust.Shared.Map;
 using OpenDreamShared.Dream;
 using Robust.Shared.Console;
@@ -55,7 +54,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private const LookupFlags MapLookupFlags = LookupFlags.Approximate | LookupFlags.Uncontained;
 
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
-    [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private ParticlesManager _particlesManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
@@ -223,7 +221,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         _screenTexts.Clear();
 
-        EntityUid? eye = _playerManager.LocalSession?.AttachedEntity;
+        var eye = _clientMobSystem.Eye;
         if (eye == null)
             return;
 
@@ -306,7 +304,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         UpdateLightmap(worldHandle, eyeCoords.Position, tiles, (sight & SightFlags.SeeTurfs) != 0);
 
-        CollectVisibleSprites(tiles, gridUid, grid, eye, eyeTile, mob, seeVis, sight, worldAABB, lookupAABB);
+        CollectVisibleSprites(tiles, gridUid, grid, eyeTile, mob, seeVis, sight, worldAABB, lookupAABB);
         ApplyClientColor();
         ClearPlanes();
         ProcessSprites(worldHandle, targetSize, worldAABB);
@@ -1031,10 +1029,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// Collects the sprites of what's in view. Map atoms are drawn from <paramref name="lookupAABB"/>: the view, or
     /// further in 3D.
     /// </summary>
-    private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, EntityUid eye, TileRef eyeTile, EntityUid? mob, sbyte seeVis, SightFlags sight, Box2 worldAABB, Box2 lookupAABB) {
+    private void CollectVisibleSprites(ViewAlgorithm.Tile?[,] tiles, EntityUid gridUid, MapGridComponent grid, TileRef eyeTile, EntityUid? mob, sbyte seeVis, SightFlags sight, Box2 worldAABB, Box2 lookupAABB) {
         Sprites.Clear();
         if (View3D.IsActive)
-            View3D.BeginCollecting((gridUid, grid), tiles, FindLightingPlane(eye));
+            View3D.BeginCollecting((gridUid, grid), tiles, FindLightingPlane(mob));
 
         // This exists purely because the tiebreaker var needs to exist somewhere
         // It's set to 0 again before every unique call to ProcessIconComponents

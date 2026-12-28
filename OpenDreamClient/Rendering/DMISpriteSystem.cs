@@ -4,7 +4,6 @@ using OpenDreamShared.Dream;
 using OpenDreamShared.Rendering;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
-using Robust.Client.Player;
 using Robust.Shared.GameStates;
 using Robust.Shared.Timing;
 
@@ -17,7 +16,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     [Dependency] private ClientAppearanceSystem _appearanceSystem = default!;
     [Dependency] private IOverlayManager _overlayManager = default!;
     [Dependency] private IClyde _clyde = default!;
-    [Dependency] private IPlayerManager _playerManager = default!;
+    [Dependency] private ClientMobSystem _clientMobSystem = default!;
     [Dependency] private EntityLookupSystem _lookupSystem = default!;
     [Dependency] private TransformSystem _transformSystem = default!;
     [Dependency] private IEyeManager _eyeManager = default!;
@@ -201,7 +200,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
             return;
 
         var appearance = sprite.Icon.Appearance;
-        if (appearance?.Opacity is true || appearance?.Luminosity > 0 || uid == _playerManager.LocalSession?.AttachedEntity)
+        if (appearance?.Opacity is true || appearance?.Luminosity > 0 || uid == _clientMobSystem.Eye)
             _mapOverlay.DirtyTileVisibility(appearance?.Opacity is true); // A movable with opacity=TRUE or luminosity, or our eye, has moved
     }
 

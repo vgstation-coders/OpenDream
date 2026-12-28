@@ -27,13 +27,13 @@ public sealed partial class DreamConnection {
     [Dependency] private DreamResourceManager _resourceManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
-    [Dependency] private ISharedPlayerManager _playerManager = default!;
     [Dependency] private DreamReplayRecorder _replayRecorder = default!;
 
     private readonly ServerScreenOverlaySystem? _screenOverlaySystem;
     private readonly ServerClientImagesSystem? _clientImagesSystem;
     private readonly ServerVerbSystem? _verbSystem;
     private readonly ServerClientMobSystem? _clientMobSystem;
+    private readonly ServerClientEyeSystem? _clientEyeSystem;
 
     [ViewVariables] private readonly Dictionary<string, List<(string, string, string?, uint)>> _statPanels = new();
     [ViewVariables] private bool _currentlyUpdatingStat;
@@ -80,16 +80,16 @@ public sealed partial class DreamConnection {
     }
 
     /// <summary>
-    /// client.eye. This holds the eye's one reference, whether DM code or a change of mob sets it.
+    /// client.eye, a movable or a turf. This holds the eye's one reference, whether DM code or a change of mob sets it.
     /// </summary>
-    [ViewVariables] public DreamObjectMovable? Eye {
+    [ViewVariables] public DreamObjectAtom? Eye {
         get;
         set {
             var oldEye = field;
             value?.IncRef();
             field = value;
             if (Session != null)
-                _playerManager.SetAttachedEntity(Session, field?.Entity);
+                _clientEyeSystem?.SetEye(Session, field);
 
             // Release the old eye last: that can delete it, and its Del() may set the eye again
             oldEye?.DecRef();
@@ -143,6 +143,7 @@ public sealed partial class DreamConnection {
         _entitySystemManager.TryGetEntitySystem(out _clientImagesSystem);
         _entitySystemManager.TryGetEntitySystem(out _verbSystem);
         _entitySystemManager.TryGetEntitySystem(out _clientMobSystem);
+        _entitySystemManager.TryGetEntitySystem(out _clientEyeSystem);
     }
 
     /// <summary>
