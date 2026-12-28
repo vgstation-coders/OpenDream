@@ -5,7 +5,8 @@ namespace OpenDreamClient.Rendering;
 
 /// <summary>
 /// Knows which mob is ours, and what our client.eye is. As in BYOND we see with that mob's sight, see_invisible and
-/// see_in_dark wherever client.eye is: it can be on another mob (an AI's eye), or on something without any sight of its own (a pipe our mob crawls through).
+/// see_in_dark wherever client.eye is: it can be on another mob (an AI's eye), or on something without any sight of its
+/// own (a pipe our mob crawls through).
 /// </summary>
 public sealed partial class ClientMobSystem : EntitySystem {
     [Dependency] private IPlayerManager _playerManager = default!;
