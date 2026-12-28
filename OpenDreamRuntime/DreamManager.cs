@@ -130,7 +130,7 @@ public sealed partial class DreamManager {
                 _procScheduler.ProcessDeferred(); // Its spawn(0)s and sleep(0)s end before the verbs below, as in BYOND
             }
 
-            if (WorldInstance is null || WorldInstance.Deleted)
+            if (WorldInstance.Deleted)
                 return;
 
             // BYOND runs the verbs that players hold down after the sleeping procs and world.Tick(), so one that waits for
@@ -138,7 +138,7 @@ public sealed partial class DreamManager {
             if (_entityManager.TrySystem(out ServerVerbSystem? verbSystem)) {
                 verbSystem.RunRepeatingVerbs();
                 _procScheduler.ProcessDeferred();
-                if (WorldInstance is null || WorldInstance.Deleted)
+                if (WorldInstance.Deleted)
                     return;
             }
 
