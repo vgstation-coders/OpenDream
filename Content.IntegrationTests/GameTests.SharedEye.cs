@@ -67,16 +67,17 @@ public sealed partial class GameTests {
                 Assert.That(near, Is.SupersetOf(new[] { firstConnection.Session, secondConnection.Session }));
             });
 
-            await _server.WaitPost(() => shared.SetLoc(GetTurf(3, 4)));
+            // Further than a step, so the view jumps there and doesn't glide
+            await _server.WaitPost(() => shared.SetLoc(GetTurf(3, 1)));
             await RunTicksWithTestClient(second.Instance, 10);
-            await AssertViews((3, 4), (3, 4), "once it moved");
+            await AssertViews((3, 1), (3, 1), "once it moved");
 
             await Set(firstConnection, other);
-            await AssertViews((5, 3), (3, 4), "once the first left");
+            await AssertViews((5, 3), (3, 1), "once the first left");
             await Set(firstConnection, shared);
-            await AssertViews((3, 4), (3, 4), "once the first came back");
+            await AssertViews((3, 1), (3, 1), "once the first came back");
             await Set(secondConnection, other);
-            await AssertViews((3, 4), (5, 3), "once the second left");
+            await AssertViews((3, 1), (5, 3), "once the second left");
             await Set(firstConnection, other);
             await AssertViews((5, 3), (5, 3), "once both are on another");
 
@@ -94,6 +95,7 @@ public sealed partial class GameTests {
             await _server.WaitPost(() => shared.Delete());
             await RunTicksWithTestClient(second.Instance, 10);
             await AssertViews(null, null, "once it's deleted");
+            await _server.WaitAssertion(() => Assert.That(firstConnection.Client!.GetVariable("bound_x"), Is.EqualTo(DreamValue.Null)));
             await Set(firstConnection, other);
             await Set(secondConnection, other);
             await AssertViews((5, 3), (5, 3), "after another was deleted");
@@ -151,7 +153,7 @@ public sealed partial class GameTests {
             await _server.WaitAssertion(() => Assert.That(connection.Client!.GetVariable("eye"), Is.EqualTo(new DreamValue(eye))));
         }
 
-        async Task AssertViews((int X, int Y) first, (int X, int Y) secondView, string when) {
+        async Task AssertViews((int X, int Y)? first, (int X, int Y)? secondView, string when) {
             var firstActual = await GetViewCenter(_client);
             var secondActual = await GetViewCenter(second.Instance);
             Assert.Multiple(() => {
@@ -209,13 +211,23 @@ public sealed partial class GameTests {
             var mapManager = _server.ResolveDependency<IDreamMapManager>();
             var size = mapManager.Size;
             await _server.WaitPost(() => mapManager.SetWorldSize(size + (1, 0)));
-            await Set(secondConnection, GetTurf(size.X + 1, 3));
+            DreamObjectTurf removed = null!;
+            await _server.WaitPost(() => removed = GetTurf(size.X + 1, 3));
+            await Set(secondConnection, removed);
             await AssertViews((2, 5), (size.X + 1, 3), "once the second is on a new turf");
             await _server.WaitPost(() => mapManager.SetWorldSize(size));
             await RunTicksWithTestClient(second.Instance, 10);
-            await _server.WaitAssertion(() => Assert.That(secondConnection.Client!.GetVariable("eye"), Is.EqualTo(DreamValue.Null)));
+            await _server.WaitAssertion(() => {
+                Assert.That(secondConnection.Client!.GetVariable("eye"), Is.EqualTo(DreamValue.Null));
+                Assert.That(secondConnection.Client!.GetVariable("bound_x"), Is.EqualTo(DreamValue.Null));
+            });
             await Set(secondConnection, secondConnection.Mob!);
             await AssertViews((2, 5), (5, 5), "once the second is back on their mob");
+
+            // A turf that's gone is null to DM code, wherever it's still referred to
+            await _server.WaitPost(() => secondConnection.Client!.SetVariable("eye", new(removed)));
+            await RunTicksWithTestClient(second.Instance, 10);
+            await AssertViews((2, 5), null, "once the second is on a turf that's gone");
         } finally {
             await _server.WaitPost(() => firstConnection.Eye = firstConnection.Mob);
             await DisconnectTestClient(second);
