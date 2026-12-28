@@ -127,7 +127,11 @@ public sealed partial class DreamManager {
 
             using (Profiler.BeginZone("World/Tick()", color: (uint)Color.IndianRed.ToArgb())) {
                 WorldInstance.SpawnProc("Tick").Dispose();
+                _procScheduler.ProcessDeferred(); // Its spawn(0)s and sleep(0)s end before the verbs below, as in BYOND
             }
+
+            if (WorldInstance is null || WorldInstance.Deleted)
+                return;
 
             // BYOND runs the verbs that players hold down after the sleeping procs and world.Tick(), so one that waits for
             // a spawn() runs again in the tick it ends in. Their own spawn(0)s and sleep(0)s end in this tick too.

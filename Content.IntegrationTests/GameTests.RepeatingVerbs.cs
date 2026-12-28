@@ -66,22 +66,22 @@ public sealed partial class GameTests {
     }
 
     /// <summary>
-    /// A verb that's held down runs after the sleeping procs that wake in the same tick, as in BYOND. One that waits for a
-    /// spawn() runs again in the tick that ends in, and took a tick longer. What it does after a spawn(0) or sleep(0) is
-    /// still in the same tick. See Tests/repeating_verbs.dm.
+    /// A verb that's held down runs after the sleeping procs that wake in the same tick and world.Tick(), as in BYOND. One
+    /// that waits for a spawn() runs again in the tick that ends in, and took a tick longer. What it does after a spawn(0)
+    /// or sleep(0) is still in the same tick. See Tests/repeating_verbs.dm.
     /// </summary>
     [Test]
-    public async Task RepeatingVerbRunsAfterSleepers() {
+    public async Task RepeatingVerbRunsAfterSleepersAndTick() {
         var client = await ConnectTestClient("RepeatsWaiting");
         try {
             var mob = await GiveRepeatingMob("RepeatsWaiting");
             await RunTicksWithTestClient(client.Instance, 10);
 
-            await CallTestProc("repeating_verbs_sleeper", new DreamValue(mob));
+            await CallTestProc("repeating_verbs_watch", new DreamValue(mob));
             await StartRepeating(client, "hold_waiting", mob);
             await RunTicksWithTestClient(client.Instance, 15);
             await _server.WaitAssertion(() => {
-                Assert.That(mob.GetVariable("order"), Is.EqualTo(new DreamValue("sleeper, verb")));
+                Assert.That(mob.GetVariable("order"), Is.EqualTo(new DreamValue("sleeper, Tick, spawn in Tick, verb")));
                 Assert.That(mob.GetVariable("wait"), Is.EqualTo(new DreamValue(3)));
                 Assert.That(mob.GetVariable("deferred"), Is.EqualTo(new DreamValue("spawn 0, sleep 0")));
             });

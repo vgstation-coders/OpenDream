@@ -3,6 +3,8 @@
 /mob/repeats
 	var/runs = 0
 	var/slept_at
+	var/ticked_at
+	var/tick_spawn_at
 	var/waiting = FALSE
 	var/started_at
 	var/order
@@ -31,16 +33,30 @@
 		if("leaves")
 			thing.leaves = TRUE
 
-/proc/repeating_verbs_sleeper(mob/repeats/M)
+var/global/mob/repeats/repeating_verbs_watcher
+
+/proc/repeating_verbs_watch(mob/repeats/M)
+	repeating_verbs_watcher = M
 	spawn()
 		while(M.client)
 			M.slept_at = world.time
 			sleep(world.tick_lag)
+		repeating_verbs_watcher = null
 
-// BYOND 516.1689 also runs it after the sleeper, and again in the tick the spawn() ends in. Its spawn(0) and sleep(0) end
+/world/Tick()
+	..()
+	var/mob/repeats/M = repeating_verbs_watcher
+	if(!M)
+		return
+	M.ticked_at = world.time
+	spawn(0)
+		M.tick_spawn_at = world.time
+
+// BYOND 516.1689 also runs it after all of these, and again in the tick the spawn() ends in. Its spawn(0) and sleep(0) end
 // in the same tick.
 /mob/repeats/verb/hold_waiting()
-	order = (slept_at == world.time) ? "sleeper, verb" : "verb, sleeper"
+	order = "[slept_at == world.time ? "sleeper, " : ""][ticked_at == world.time ? "Tick, " : ""]\
+		[tick_spawn_at == world.time ? "spawn in Tick, " : ""]verb"
 	if(waiting)
 		return
 	if(!isnull(started_at))
