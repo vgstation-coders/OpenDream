@@ -29,7 +29,6 @@ namespace OpenDreamRuntime {
         [Dependency] private ITaskManager _taskManager = default!;
         [Dependency] private IBaseServer _baseServer = default!;
 
-        private ServerVerbSystem? _serverVerbSystem;
         private ServerAppearanceSystem? _appearanceSystem;
         private DMISpriteSystem? _spriteSystem;
         private ServerClientColorSystem? _clientColorSystem;
@@ -83,7 +82,6 @@ namespace OpenDreamRuntime {
         }
 
         public override void PostInit() {
-            _serverVerbSystem = _entitySystemManager.GetEntitySystem<ServerVerbSystem>();
             _appearanceSystem = _entitySystemManager.GetEntitySystem<ServerAppearanceSystem>();
             _spriteSystem = _entitySystemManager.GetEntitySystem<DMISpriteSystem>();
             _clientColorSystem = _entitySystemManager.GetEntitySystem<ServerClientColorSystem>();
@@ -155,7 +153,6 @@ namespace OpenDreamRuntime {
 
         public override void Update(ModUpdateLevel level, FrameEventArgs frameEventArgs) {
             if (level == ModUpdateLevel.PostEngine) {
-                _serverVerbSystem?.RunRepeatingVerbs();
                 _dreamManager.Update();
 
                 // Send the appearances DM code just made, so they go out in the same tick as the states using them
