@@ -62,8 +62,13 @@ internal sealed class ClickMap {
     /// <param name="texture">What it shows, or null if all of it can be clicked</param>
     /// <param name="color">The color that stands for its sprite</param>
     /// <param name="isShadowMasked">It can't be clicked in shadow</param>
-    public void AddQuad(ReadOnlySpan<Vector2> corners, ReadOnlySpan<Vector2> uvs, Texture? texture, Color color, bool isShadowMasked = false) {
-        Vector2 a = Snap(corners[0]), b = Snap(corners[1]), c = Snap(corners[2]), d = Snap(corners[3]);
+    /// <param name="isTransformed">It's drawn as a <see cref="TransformedQuad"/>, so its corners can be anywhere on a pixel</param>
+    public void AddQuad(ReadOnlySpan<Vector2> corners, ReadOnlySpan<Vector2> uvs, Texture? texture, Color color, bool isShadowMasked = false,
+        bool isTransformed = false) {
+        Vector2 a = corners[0], b = corners[1], c = corners[2], d = corners[3];
+        if (!isTransformed)
+            (a, b, c, d) = (Snap(a), Snap(b), Snap(c), Snap(d));
+
         var bounds = new Box2(Vector2.Min(Vector2.Min(a, b), Vector2.Min(c, d)), Vector2.Max(Vector2.Max(a, b), Vector2.Max(c, d)));
 
         _quads.Add(new Quad(bounds, IndexOf(color), texture, isShadowMasked,

@@ -203,7 +203,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
 
             var posOffset = -worldAABB.BottomLeft + sprite.RenderPosOffset;
 
-            var pos = (sprite.Position + posOffset) * overlay.IconSize + sprite.DrawnOffset;
+            var pos = overlay.ToWholePixel((sprite.Position + posOffset) * overlay.IconSize + sprite.DrawnOffset, renderTargetSize);
 
             if (overlay.View3D.IsActive)
                 overlay.View3D.DrawBehind(handle, renderTargetSize, sprite);

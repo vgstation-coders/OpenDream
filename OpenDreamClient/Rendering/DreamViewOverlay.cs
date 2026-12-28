@@ -780,6 +780,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
     private void DrawIconFrame(DrawingHandleWorld handle, Vector2i renderTargetSize, RendererMetaData iconMetaData, Texture frame,
         Vector2 pixelPosition, Color colorToApply, bool project3D) {
+        pixelPosition = ToWholePixel(pixelPosition, renderTargetSize);
+
         var shader = GetSpriteShader(iconMetaData, iconMetaData.DrawnIsRendered);
         var drawMatrix = CalculateDrawingMatrix(iconMetaData.TransformToApply, pixelPosition, frame.Size, renderTargetSize);
         if (_drawnLayers != null && iconMetaData.DrawnTexture is { } clickable) {
@@ -1396,6 +1398,19 @@ internal sealed partial class DreamViewOverlay : Overlay {
                * transform
                * Matrix3x2.CreateTranslation(center)
                * CreateRenderTargetFlipMatrix(renderTargetSize, pixelPosition);
+    }
+
+    /// <summary>
+    /// The whole pixel a sprite is drawn at in 2D. As in BYOND, one that glides moves a pixel at a time, turned or not. Only its
+    /// transform can move it by less.
+    /// </summary>
+    public Vector2 ToWholePixel(Vector2 pixelPosition, Vector2i renderTargetSize) {
+        if (View3D.IsActive)
+            return pixelPosition;
+
+        // On the render target, where the engine does this to everything else that's drawn
+        var snapped = ClickMap.Snap(pixelPosition with { Y = renderTargetSize.Y - pixelPosition.Y });
+        return snapped with { Y = renderTargetSize.Y - snapped.Y };
     }
 }
 

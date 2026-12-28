@@ -131,7 +131,8 @@ internal sealed partial class DreamViewOverlay {
     /// Puts a quad on the click map that shows a whole texture
     /// </summary>
     /// <param name="drawMatrix">From the quad's pixels, up from its bottom-left, to the view's</param>
-    private void AddClickable(Texture texture, Vector2 size, Matrix3x2 drawMatrix, Color color, ShaderInstance? shader) {
+    /// <param name="isTransformed">It's drawn as a <see cref="TransformedQuad"/></param>
+    private void AddClickable(Texture texture, Vector2 size, Matrix3x2 drawMatrix, Color color, ShaderInstance? shader, bool isTransformed) {
         var source = SourceTexture.Find(texture, out var uv);
 
         _clickCorners[0] = Vector2.Transform(Vector2.Zero, drawMatrix);
@@ -142,11 +143,11 @@ internal sealed partial class DreamViewOverlay {
         _clickUVs[1] = uv.BottomRight;
         _clickUVs[2] = uv.TopRight;
         _clickUVs[3] = uv.TopLeft;
-        AddClickable(source, _clickCorners, _clickUVs, color, shader);
+        AddClickable(source, _clickCorners, _clickUVs, color, shader, isTransformed);
     }
 
-    private void AddClickable(Texture source, Vector2[] corners, Vector2[] uvs, Color color, ShaderInstance? shader) {
-        _clickMap.AddQuad(corners, uvs, source == _clickableWhite ? null : source, color, shader == _shadowMaskedBlockColorInstance);
+    private void AddClickable(Texture source, Vector2[] corners, Vector2[] uvs, Color color, ShaderInstance? shader, bool isTransformed = false) {
+        _clickMap.AddQuad(corners, uvs, source == _clickableWhite ? null : source, color, shader == _shadowMaskedBlockColorInstance, isTransformed);
     }
 
     /// <summary>
