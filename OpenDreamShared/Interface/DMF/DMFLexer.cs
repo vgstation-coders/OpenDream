@@ -80,10 +80,7 @@ public sealed class DMFLexer(string source) {
                             case 't': textBuilder.Append('\t'); break;
                             case 'n': textBuilder.Append('\n'); break;
                             case '\0' when AtEndOfSource: textBuilder.Append('\\'); break;
-                            default: // Not an escape code, so keep the backslash
-                                textBuilder.Append('\\');
-                                textBuilder.Append(GetCurrent());
-                                break;
+                            default: textBuilder.Append(GetCurrent()); break; // Not an escape code. BYOND drops the backslash.
                         }
                     } else {
                         textBuilder.Append(GetCurrent());

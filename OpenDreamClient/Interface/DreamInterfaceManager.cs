@@ -59,6 +59,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     [Dependency] private IResourceCache _resourceCache = default!;
     [Dependency] private IConfigurationManager _configurationManager = default!;
     [Dependency] private ClientView3DRulesManager _view3DRules = default!;
+    [Dependency] private KeyPresses _keyPresses = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.interface");
 
@@ -153,31 +154,21 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         });
     }
 
-    private bool _numpadEnterIsReturn;
-
     /// <summary>
-    /// Gives a browser the numpad's Enter as the main Enter key, as BYOND's browser does. RT has no browser key code
-    /// for the numpad's Enter, so pages got a key they couldn't name, and it renamed nothing in a tgui window.
+    /// Makes the numpad's Enter the main Enter key, as in BYOND, where macros on RETURN run and ANY macros send "Return"
+    /// for both. RT also has no browser key code for it, so pages got a key they couldn't name.
     /// </summary>
-    private void NumpadEnterToBrowser(KeyEventArgs args, KeyEventType type) {
+    private void NumpadEnterToReturn(KeyEventArgs args, KeyEventType type) {
         if (args.Key != Keyboard.Key.NumpadEnter)
             return;
 
-        if (type == KeyEventType.Up) {
-            if (!_numpadEnterIsReturn)
-                return;
-
-            _numpadEnterIsReturn = false;
-            _inputManager.KeyUp(new KeyEventArgs(Keyboard.Key.Return, false, args.Alt, args.Control, args.Shift, args.System, args.ScanCode));
-            return;
-        }
-
-        if (_uiManager.KeyboardFocused is not WebViewControl)
-            return;
-
         args.Handle();
-        _numpadEnterIsReturn = true;
-        _inputManager.KeyDown(new KeyEventArgs(Keyboard.Key.Return, type == KeyEventType.Repeat, args.Alt, args.Control, args.Shift, args.System, args.ScanCode));
+
+        var enter = new KeyEventArgs(Keyboard.Key.Return, type == KeyEventType.Repeat, args.Alt, args.Control, args.Shift, args.System, args.ScanCode);
+        if (type == KeyEventType.Up)
+            _inputManager.KeyUp(enter);
+        else
+            _inputManager.KeyDown(enter);
     }
 
     /// <summary>
@@ -206,8 +197,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     /// Whether the key being pressed types in a text box. If it doesn't, a command bar that waits for typing won't get it.
     /// </summary>
     private bool IsTypingKey() {
-        if (_uiManager.KeyboardFocused is InputLineEdit { IsWaiting: true } input) {
-            input.IgnoreHeldKey();
+        if (_uiManager.KeyboardFocused is InputLineEdit { IsWaiting: true }) {
+            _keyPresses.IgnoreText();
             return false;
         }
 
@@ -224,7 +215,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             InputCmdHandler.FromDelegate(_ => TurnView3D(1), handle: false));
         _inputManager.SetInputCommand(OpenDreamKeyFunctions.View3DTurnCounterClockwise,
             InputCmdHandler.FromDelegate(_ => TurnView3D(-1), handle: false));
-        _inputManager.FirstChanceOnKeyEvent += NumpadEnterToBrowser;
+        _inputManager.FirstChanceOnKeyEvent += NumpadEnterToReturn;
+        _keyPresses.Initialize();
 
         Cursors = new(_clyde);
 
@@ -1494,7 +1486,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     private void LoadDescriptor(ElementDescriptor descriptor) {
         switch (descriptor) {
             case MacroSetDescriptor macroSetDescriptor:
-                InterfaceMacroSet macroSet = new(macroSetDescriptor, _entitySystemManager, _inputManager, _uiManager);
+                InterfaceMacroSet macroSet = new(macroSetDescriptor, _inputManager, _uiManager);
 
                 MacroSets[macroSet.Id.Value] = macroSet;
                 break;

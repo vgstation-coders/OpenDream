@@ -8,7 +8,6 @@ using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
-using Robust.Shared.GameObjects;
 using Robust.Shared.Input;
 using Robust.Shared.IoC;
 using Robust.Shared.Serialization.Manager;
@@ -98,7 +97,7 @@ public sealed class CommandBarTests : ContentUnitTest {
 
     private InterfaceMacroSet CreateMacroSet(string name) {
         return new InterfaceMacroSet(_skin.MacroSetDescriptors.Single(set => set.Id.Value == name),
-            IoCManager.Resolve<IEntitySystemManager>(), IoCManager.Resolve<IInputManager>(), IoCManager.Resolve<IUserInterfaceManager>());
+            IoCManager.Resolve<IInputManager>(), IoCManager.Resolve<IUserInterfaceManager>());
     }
 
     [Test]

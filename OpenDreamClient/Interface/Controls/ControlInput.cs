@@ -154,6 +154,7 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
 /// </summary>
 internal sealed partial class InputLineEdit : LineEdit {
     [Dependency] private IInputManager _inputManager = default!;
+    [Dependency] private KeyPresses _keyPresses = default!;
 
     /// <summary>
     /// Whether this only has the focus to get what the player types next, as nothing else had it.
@@ -172,8 +173,6 @@ internal sealed partial class InputLineEdit : LineEdit {
     public string? CompletedText;
 
     private readonly IDreamInterfaceManager _interfaceManager;
-    private bool _ignoresHeldKey;
-    private string? _ignoredText;
 
     public InputLineEdit(IDreamInterfaceManager interfaceManager) {
         IoCManager.InjectDependencies(this);
@@ -190,20 +189,9 @@ internal sealed partial class InputLineEdit : LineEdit {
         IsWaiting = false;
     }
 
-    /// <summary>
-    /// Call when the key that was just pressed did something else than typing, so that it doesn't type as well
-    /// </summary>
-    public void IgnoreHeldKey() {
-        _ignoresHeldKey = true;
-        _ignoredText = null;
-    }
-
     protected override void TextEntered(GUITextEnteredEventArgs args) {
-        if (_ignoresHeldKey) {
-            _ignoredText ??= args.Text;
-            if (args.Text == _ignoredText) // A held key repeats it
-                return;
-        }
+        if (_keyPresses.IgnoresText(args.Text))
+            return;
 
         IsWaiting = false;
 
@@ -223,11 +211,6 @@ internal sealed partial class InputLineEdit : LineEdit {
         base.TextEntered(args);
     }
 
-    protected override void KeyBindUp(GUIBoundKeyEventArgs args) {
-        _ignoresHeldKey = false;
-        base.KeyBindUp(args);
-    }
-
     protected override void KeyBindDown(GUIBoundKeyEventArgs args) {
         if (args.Function == EngineKeyFunctions.UIClick)
             IsWaiting = false;
@@ -241,8 +224,8 @@ internal sealed partial class InputLineEdit : LineEdit {
             if (macro != null) {
                 // Not marked as handled, as the key can have a +UP macro too
                 if (macro.WorksIn(this)) {
-                    if (macro is { IsRelease: false, WorksWhileTyping: false, Binding.BaseKey: Keyboard.Key.Space })
-                        IgnoreHeldKey(); // The macro runs instead of typing a space
+                    if (macro.RunsInsteadOfTyping)
+                        _keyPresses.IgnoreText();
 
                     _inputManager.ViewportKeyEvent(this, args);
                 }

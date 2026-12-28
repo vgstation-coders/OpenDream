@@ -70,6 +70,8 @@ public sealed class WinsetParamsTests : ContentUnitTest {
     [TestCase("\"a%20b\"", "a%20b")]
     [TestCase("'a+b'", "a+b")]
     [TestCase("\"a\\nb\"", "a\nb")]
+    [TestCase("\"C:\\dir\"", "C:dir")] // Not an escape code
+    [TestCase("\"C:\\\\dir\"", "C:\\dir")]
     [TestCase("http://a.b/c%20d", "http")] // Ends at a ':' or a '=' that isn't encoded
     [TestCase("a+b=c", "a b")]
     public void ReadsValuesAsByondDoes(string value, string expected) {

@@ -20,6 +20,7 @@ public static class ClientContentIoC {
         IoCManager.Register<TextureMasks>();
         IoCManager.Register<FileUploadManager>();
         IoCManager.Register<MainWindowFocus>();
+        IoCManager.Register<KeyPresses>();
         IoCManager.Register<ClientView3DRulesManager>();
     }
 }
