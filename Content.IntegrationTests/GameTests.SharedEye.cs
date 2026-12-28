@@ -135,6 +135,93 @@ public sealed partial class GameTests {
         }
     }
 
+    /// <summary>
+    /// client.eye can be a turf, which several players can share as well. That threw a runtime error.
+    /// </summary>
+    [Test]
+    public async Task EyeOnTurf() {
+        var firstConnection = await GetPlayingConnection();
+        var second = await ConnectTestClient("TurfEye");
+        var secondConnection = (await GetTestConnection("TurfEye"))!;
+        DreamObjectTurf turf = null!;
+
+        async Task Set(DreamConnection connection, DreamObjectAtom eye) {
+            await _server.WaitPost(() => connection.Client!.SetVariable("eye", new(eye)));
+            await RunTicksWithTestClient(second.Instance, 10);
+            await _server.WaitAssertion(() => Assert.That(connection.Client!.GetVariable("eye"), Is.EqualTo(new DreamValue(eye))));
+        }
+
+        async Task AssertViews((int X, int Y) first, (int X, int Y) secondView, string when) {
+            var firstActual = await GetViewCenter(_client);
+            var secondActual = await GetViewCenter(second.Instance);
+            Assert.Multiple(() => {
+                Assert.That(firstActual, Is.EqualTo(first), $"The first player's view, {when}");
+                Assert.That(secondActual, Is.EqualTo(secondView), $"The second player's view, {when}");
+            });
+        }
+
+        try {
+            await _server.WaitPost(() => {
+                turf = GetTurf(3, 2);
+                firstConnection.Mob!.SetLoc(GetTurf(1, 5));
+                secondConnection.Mob!.SetLoc(GetTurf(5, 5));
+            });
+
+            await Set(secondConnection, turf);
+            await AssertViews((1, 5), (3, 2), "once the second is on the turf");
+            await Set(firstConnection, turf);
+            await AssertViews((3, 2), (3, 2), "once both are on it");
+
+            await _server.WaitAssertion(() => {
+                var near = Filter.Pvs(new MapCoordinates(3, 2, new(1)), 0.1f).Recipients;
+                Assert.That(near, Is.SupersetOf(new[] { firstConnection.Session, secondConnection.Session }));
+
+                // The middle of the view, in pixels from (1, 1)
+                var client = firstConnection.Client!;
+                client.GetVariable("bound_x").TryGetValueAsInteger(out var x);
+                client.GetVariable("bound_width").TryGetValueAsInteger(out var width);
+                Assert.That(x - 1 + width / 2, Is.EqualTo(2 * 32 + 16));
+            });
+
+            // It has no icon of its own, but the client still knows whose view it is
+            await second.Instance.WaitAssertion(() => {
+                var eye = second.Instance.ResolveDependency<IEntityManager>().System<ClientMobSystem>().Eye;
+                Assert.That(eye, Is.EqualTo(second.Instance.ResolveDependency<IPlayerManager>().LocalEntity));
+            });
+
+            // The turf's place stays when its type changes, and the players' mobs can go anywhere
+            await _server.WaitPost(() => {
+                var objectTree = _server.ResolveDependency<DreamObjectTree>();
+                _server.ResolveDependency<IDreamMapManager>().SetTurf(turf, objectTree.Turf.ObjectDefinition, new());
+                firstConnection.Mob!.SetLoc(GetTurf(2, 5));
+            });
+            await RunTicksWithTestClient(second.Instance, 10);
+            await AssertViews((3, 2), (3, 2), "once its type changed");
+
+            await Set(firstConnection, GetTurf(4, 4));
+            await AssertViews((4, 4), (3, 2), "once the first is on another turf");
+            await Set(secondConnection, firstConnection.Mob!);
+            await AssertViews((4, 4), (2, 5), "once the second watches the first's mob");
+            await Set(firstConnection, firstConnection.Mob!);
+            await AssertViews((2, 5), (2, 5), "once the first is back on their mob");
+
+            // The turf goes when the map gets smaller
+            var mapManager = _server.ResolveDependency<IDreamMapManager>();
+            var size = mapManager.Size;
+            await _server.WaitPost(() => mapManager.SetWorldSize(size + (1, 0)));
+            await Set(secondConnection, GetTurf(size.X + 1, 3));
+            await AssertViews((2, 5), (size.X + 1, 3), "once the second is on a new turf");
+            await _server.WaitPost(() => mapManager.SetWorldSize(size));
+            await RunTicksWithTestClient(second.Instance, 10);
+            await _server.WaitAssertion(() => Assert.That(secondConnection.Client!.GetVariable("eye"), Is.EqualTo(DreamValue.Null)));
+            await Set(secondConnection, secondConnection.Mob!);
+            await AssertViews((2, 5), (5, 5), "once the second is back on their mob");
+        } finally {
+            await _server.WaitPost(() => firstConnection.Eye = firstConnection.Mob);
+            await DisconnectTestClient(second);
+        }
+    }
+
     /// <summary>The turf in the middle of a client's view, or null if it's on nothing</summary>
     private static async Task<(int X, int Y)?> GetViewCenter(ClientIntegrationInstance client) {
         (int X, int Y)? center = null;

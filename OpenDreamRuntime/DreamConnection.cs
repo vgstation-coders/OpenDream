@@ -80,16 +80,16 @@ public sealed partial class DreamConnection {
     }
 
     /// <summary>
-    /// client.eye. This holds the eye's one reference, whether DM code or a change of mob sets it.
+    /// client.eye, a movable or a turf. This holds the eye's one reference, whether DM code or a change of mob sets it.
     /// </summary>
-    [ViewVariables] public DreamObjectMovable? Eye {
+    [ViewVariables] public DreamObjectAtom? Eye {
         get;
         set {
             var oldEye = field;
             value?.IncRef();
             field = value;
             if (Session != null)
-                _clientEyeSystem?.SetEye(Session, field?.Entity);
+                _clientEyeSystem?.SetEye(Session, field);
 
             // Release the old eye last: that can delete it, and its Del() may set the eye again
             oldEye?.DecRef();

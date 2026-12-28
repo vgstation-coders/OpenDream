@@ -144,7 +144,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// Whether the player is in the lobby: their mob has one of the <see cref="View3DRules.LobbyVerbs"/>
     /// </summary>
     public bool IsInLobby() {
-        if (!_spriteQuery.TryGetComponent(_clientMobSystem.Eye, out var sprite) || sprite.Icon.Appearance is not { } appearance)
+        if (!_spriteQuery.TryGetComponent(_clientMobSystem.Mob, out var sprite) || sprite.Icon.Appearance is not { } appearance)
             return false;
         if (ReferenceEquals(appearance, _lobbyAppearance) && _verbs.Count == _lobbyVerbCount)
             return _inLobby;

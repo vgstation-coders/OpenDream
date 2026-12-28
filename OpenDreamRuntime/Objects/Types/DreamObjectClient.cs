@@ -188,11 +188,11 @@ public sealed class DreamObjectClient : DreamObject {
                 break;
             case "eye": {
                 value.TryGetValueAsDreamObject<DreamObjectAtom>(out var newEye);
-                if (newEye is not (DreamObjectMovable or null)) {
-                    throw new DMException($"Cannot set eye to non-movable {value}"); // TODO: You can set it to a turf
+                if (newEye is not (DreamObjectMovable or DreamObjectTurf or null)) {
+                    throw new DMException($"Cannot set eye to {value}"); // TODO: BYOND allows an area, and shows nothing
                 }
 
-                Connection.Eye = newEye as DreamObjectMovable; // The connection holds the reference
+                Connection.Eye = newEye; // The connection holds the reference
                 break;
             }
             case "view": {

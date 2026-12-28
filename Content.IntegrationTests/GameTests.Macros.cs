@@ -99,6 +99,11 @@ public sealed partial class GameTests {
             await MoveEye(!shared);
             Assert.That(await GetText(), Is.EqualTo("held"), "The key was released by the change to or from a shared eye");
 
+            await _server.WaitPost(() => connection.Client!.SetVariable("eye", new(GetTurf(2, 4))));
+            await RunTicksWithTestClient(client, 10);
+            Assert.That(await GetViewCenter(client), Is.EqualTo((2, 4)));
+            Assert.That(await GetText(), Is.EqualTo("held"), "The key was released by the change to a turf");
+
             await client.WaitPost(() => inputManager.KeyUp(key));
             Assert.That(await GetText(), Is.EqualTo("released"));
         } finally {

@@ -1,5 +1,6 @@
 using OpenDreamShared.Rendering;
 using Robust.Client.Player;
+using Robust.Shared.Map.Components;
 
 namespace OpenDreamClient.Rendering;
 
@@ -19,16 +20,20 @@ public sealed partial class ClientMobSystem : EntitySystem {
     public EntityUid? Mob => TryGetEntity(_mob, out var mob) ? mob : Eye;
 
     /// <summary>
-    /// Our client.eye
+    /// Our client.eye, or an entity without an icon where it is if it's a turf
     /// </summary>
     public EntityUid? Eye => GetEye(_playerManager.LocalEntity);
 
     /// <summary>
-    /// The client.eye of a player
+    /// The client.eye of a player, or an entity without an icon where it is if it's a turf
     /// </summary>
     /// <param name="attached">The entity they're attached to</param>
     public EntityUid? GetEye(EntityUid? attached) {
-        return HasComp<DreamSharedEyeComponent>(attached) ? Transform(attached.Value).ParentUid : attached;
+        if (!HasComp<DreamEyeComponent>(attached))
+            return attached;
+
+        var parent = Transform(attached.Value).ParentUid;
+        return HasComp<MapGridComponent>(parent) ? attached : parent;
     }
 
     public override void Initialize() {

@@ -59,11 +59,11 @@ internal sealed partial class DreamViewOverlay : IView3DOverlay {
     /// mob wouldn't be lit: lower planes that multiply (vgstation13's space parallax) only darken what's under the map.
     /// </summary>
     /// <returns>The plane, or int.MaxValue if there's none</returns>
-    private int FindLightingPlane(EntityUid eye) {
+    private int FindLightingPlane(EntityUid? mob) {
         var lightingPlane = int.MaxValue;
         var above = int.MinValue;
-        if (_spriteQuery.TryGetComponent(eye, out var eyeSprite) && eyeSprite.Icon.Appearance is { } eyeAppearance)
-            above = ResolvePlane(eyeAppearance.Plane);
+        if (_spriteQuery.TryGetComponent(mob, out var mobSprite) && mobSprite.Icon.Appearance is { } mobAppearance)
+            above = ResolvePlane(mobAppearance.Plane);
 
         foreach (var uid in _screenOverlaySystem.ScreenObjects) {
             if (!_spriteQuery.TryGetComponent(uid, out var sprite))
