@@ -70,6 +70,13 @@ public sealed partial class ProcScheduler {
         // When we complete a deferred task, it'll indirectly schedule things into _scheduled again.
         // This should all happen synchronously (see above).
         // Each one is resumed before the next is completed, to keep sleep(0)s and spawn(0)s in the order they were made.
+        ProcessDeferred();
+    }
+
+    /// <summary>
+    /// Runs what's waiting for the end of a sleep(0) or spawn(0), and procs whose async work has finished
+    /// </summary>
+    public void ProcessDeferred() {
         ResumeScheduled();
         while (_deferredTasks.TryDequeue(out var entry)) {
             CompleteDelay(entry);

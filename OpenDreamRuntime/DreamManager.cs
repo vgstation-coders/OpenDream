@@ -129,6 +129,15 @@ public sealed partial class DreamManager {
                 WorldInstance.SpawnProc("Tick").Dispose();
             }
 
+            // BYOND runs the verbs that players hold down after the sleeping procs and world.Tick(), so one that waits for
+            // a spawn() runs again in the tick it ends in. Their own spawn(0)s and sleep(0)s end in this tick too.
+            if (_entityManager.TrySystem(out ServerVerbSystem? verbSystem)) {
+                verbSystem.RunRepeatingVerbs();
+                _procScheduler.ProcessDeferred();
+                if (WorldInstance is null || WorldInstance.Deleted)
+                    return;
+            }
+
             using (Profiler.BeginZone("Map Update", color: (uint)Color.LightPink.ToArgb())) {
                 UpdateStat();
                 _dreamMapManager.UpdateTiles();

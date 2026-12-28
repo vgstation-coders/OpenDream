@@ -139,17 +139,22 @@ public sealed partial class ServerVerbSystem : VerbSystem {
         RaiseNetworkEvent(new AllVerbsEvent(_verbs), e.Session);
     }
 
+    /// <summary>
+    /// Runs the verb that each player is holding down, if any
+    /// </summary>
     public void RunRepeatingVerbs() {
         using (Profiler.BeginZone("Repeating Verbs", color: (uint)Color.OrangeRed.ToArgb())) {
-            foreach (var repeatingVerb in _repeatingVerbs) {
-                if (repeatingVerb.Value.Count == 0)
-                    return;
-                var client = repeatingVerb.Key;
-                var (verbId, srcRef) = repeatingVerb.Value.Last();
+            // A verb can disconnect players, its own or others. That only removes them from here, which Dictionary allows
+            // while it's enumerated. Adding one wouldn't be, but only a message from a client does that.
+            foreach (var (client, verbs) in _repeatingVerbs) {
+                if (verbs.Count == 0)
+                    continue;
+
+                var (verbId, srcRef) = verbs.Last();
 
                 var src = _dreamManager.GetFromClientReference(client, srcRef);
                 if (src == null || !_verbIdToProc.TryGetValue(verbId, out var verb) || !CanExecute(client, src, verb))
-                    return;
+                    continue;
 
                 RunVerb(verb, $"repeating verb {verbId}", src, client);
             }
