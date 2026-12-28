@@ -21,8 +21,11 @@ public sealed partial class GameTests {
     /// in vgstation13's pipes stopped at each one until the keyboard repeated the key.
     /// This has a client of its own, with the real interface.
     /// </summary>
-    [Test]
-    public async Task ChangingEyeKeepsKeysHeld() {
+    /// <param name="shared">Another player's eye is on the same things, see <see cref="PlayersShareEye"/></param>
+    [TestCase(false, TestName = "ChangingEyeKeepsKeysHeld")]
+    [TestCase(true, TestName = "ChangingSharedEyeKeepsKeysHeld")]
+    public async Task ChangingEyeKeepsKeysHeld(bool shared) {
+        var otherConnection = await GetPlayingConnection();
         var client = StartClient(new ClientContentIntegrationOption {
             ContentBeforeIoC = () => IoCManager.Register<IDreamInterfaceManager, DreamInterfaceManager>(true)
         });
@@ -36,20 +39,26 @@ public sealed partial class GameTests {
         var inputManager = client.ResolveDependency<IInputManager>();
         var connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session?.Name == "MacroTester");
 
-        async Task MoveEye() {
+        var eyeX = 1;
+
+        async Task MoveEye(bool isShared) {
             var eyeEntity = NetEntity.Invalid;
             await _server.WaitPost(() => {
-                Assert.That(_server.ResolveDependency<IDreamMapManager>().TryGetTurfAt((3, 3), 1, out var turf));
+                Assert.That(_server.ResolveDependency<IDreamMapManager>().TryGetTurfAt((++eyeX, 3), 1, out var turf));
                 var objectTree = _server.ResolveDependency<DreamObjectTree>();
                 var eye = objectTree.CreateObject<DreamObjectMovable>(objectTree.Obj);
                 eye.InitSpawn(new(new DreamValue(turf!)));
+                if (isShared)
+                    otherConnection.Eye = eye;
                 connection.Eye = eye;
                 eyeEntity = _server.ResolveDependency<IEntityManager>().GetNetEntity(eye.Entity);
             });
             await RunTicksWithTestClient(client, 10);
 
             var attached = client.ResolveDependency<IPlayerManager>().LocalEntity;
-            Assert.That(client.ResolveDependency<IEntityManager>().GetNetEntity(attached), Is.EqualTo(eyeEntity));
+            if (!isShared)
+                Assert.That(client.ResolveDependency<IEntityManager>().GetNetEntity(attached), Is.EqualTo(eyeEntity));
+            Assert.That(await GetViewCenter(client), Is.EqualTo((eyeX, 3)));
         }
 
         async Task<string> GetText() {
@@ -79,18 +88,21 @@ public sealed partial class GameTests {
                 		type = LABEL
                 		size = 100x20
                 """));
-            await MoveEye(); // The macros work after a change of eye
+            await MoveEye(shared); // The macros work after a change of eye
 
             var key = new KeyEventArgs(Keyboard.Key.D, false, false, false, false, false, 0);
             await client.WaitPost(() => inputManager.KeyDown(key));
             Assert.That(await GetText(), Is.EqualTo("held"));
 
-            await MoveEye();
+            await MoveEye(shared);
             Assert.That(await GetText(), Is.EqualTo("held"), "The key was released by the change of eye");
+            await MoveEye(!shared);
+            Assert.That(await GetText(), Is.EqualTo("held"), "The key was released by the change to or from a shared eye");
 
             await client.WaitPost(() => inputManager.KeyUp(key));
             Assert.That(await GetText(), Is.EqualTo("released"));
         } finally {
+            await _server.WaitPost(() => otherConnection.Eye = otherConnection.Mob);
             await client.WaitPost(() => client.ResolveDependency<IBaseClient>().DisconnectFromServer("Test"));
             await RunTicksWithTestClient(client, 10);
         }

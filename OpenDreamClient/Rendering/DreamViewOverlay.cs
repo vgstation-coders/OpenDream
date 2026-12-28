@@ -1,7 +1,6 @@
 ﻿using System.Linq;
 using OpenDreamClient.Interface;
 using Robust.Client.Graphics;
-using Robust.Client.Player;
 using Robust.Shared.Map;
 using OpenDreamShared.Dream;
 using Robust.Shared.Console;
@@ -55,7 +54,6 @@ internal sealed partial class DreamViewOverlay : Overlay {
     private const LookupFlags MapLookupFlags = LookupFlags.Approximate | LookupFlags.Uncontained;
 
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
-    [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private ParticlesManager _particlesManager = default!;
     [Dependency] private IEntitySystemManager _entitySystemManager = default!;
@@ -223,7 +221,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         _screenTexts.Clear();
 
-        EntityUid? eye = _playerManager.LocalSession?.AttachedEntity;
+        var eye = _clientMobSystem.Eye;
         if (eye == null)
             return;
 

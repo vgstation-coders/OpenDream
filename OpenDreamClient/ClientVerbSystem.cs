@@ -8,7 +8,6 @@ using OpenDreamShared.Rendering;
 using OpenDreamClient.Rendering.View3D;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
-using Robust.Client.Player;
 using Robust.Shared.Asynchronous;
 using Robust.Shared.Configuration;
 using Robust.Shared.Timing;
@@ -29,7 +28,6 @@ public sealed partial class ClientVerbSystem : VerbSystem {
 
     [Dependency] private IDreamInterfaceManager _interfaceManager = default!;
     [Dependency] private FileUploadManager _uploadManager = default!;
-    [Dependency] private IPlayerManager _playerManager = default!;
     [Dependency] private IEntityManager _entityManager = default!;
     [Dependency] private ClientAppearanceSystem _appearanceSystem = default!;
     [Dependency] private ITaskManager _taskManager = default!;
@@ -146,7 +144,7 @@ public sealed partial class ClientVerbSystem : VerbSystem {
     /// Whether the player is in the lobby: their mob has one of the <see cref="View3DRules.LobbyVerbs"/>
     /// </summary>
     public bool IsInLobby() {
-        if (!_spriteQuery.TryGetComponent(_playerManager.LocalEntity, out var sprite) || sprite.Icon.Appearance is not { } appearance)
+        if (!_spriteQuery.TryGetComponent(_clientMobSystem.Eye, out var sprite) || sprite.Icon.Appearance is not { } appearance)
             return false;
         if (ReferenceEquals(appearance, _lobbyAppearance) && _verbs.Count == _lobbyVerbCount)
             return _inLobby;

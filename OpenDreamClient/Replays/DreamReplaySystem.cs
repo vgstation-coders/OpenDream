@@ -62,6 +62,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
     [Dependency] private ClientScreenOverlaySystem _screenSystem = default!;
     [Dependency] private ClientImagesSystem _imagesSystem = default!;
     [Dependency] private ClientColorSystem _clientColorSystem = default!;
+    [Dependency] private ClientMobSystem _clientMobSystem = default!;
 
     private static readonly ResPath ReplayInterfaceFile = new("/OpenDream/ReplayInterface.dmf");
 
@@ -448,7 +449,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
             return;
 
         foreach (var session in RecordedSessions()) {
-            if (session.AttachedEntity == entity) {
+            if (_clientMobSystem.GetEye(session.AttachedEntity) == entity) {
                 FollowPlayer(session.UserId);
                 return;
             }
@@ -833,7 +834,7 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
         MapCoordinates? target = null;
 
         if (_followedPlayer is { } followed) {
-            var eye = RecordedSessions().FirstOrDefault(session => session.UserId == followed)?.AttachedEntity;
+            var eye = _clientMobSystem.GetEye(RecordedSessions().FirstOrDefault(session => session.UserId == followed)?.AttachedEntity);
 
             FollowedPlayerPresent = false;
             if (eye is { } eyeUid && Exists(eyeUid)) {
