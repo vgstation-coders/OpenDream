@@ -16,7 +16,6 @@ public sealed class InterfaceMacroSet : InterfaceElement {
     private const string InputContextPrefix = "macroSet_";
 
     private readonly IInputManager _inputManager;
-    private readonly IEntitySystemManager _entitySystemManager;
     private readonly IInputCmdContext _inputContext;
     private readonly IUserInterfaceManager _uiManager;
 
@@ -24,9 +23,8 @@ public sealed class InterfaceMacroSet : InterfaceElement {
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.macroset");
 
-    public InterfaceMacroSet(MacroSetDescriptor descriptor, IEntitySystemManager entitySystemManager, IInputManager inputManager, IUserInterfaceManager uiManager) : base(descriptor) {
+    public InterfaceMacroSet(MacroSetDescriptor descriptor, IInputManager inputManager, IUserInterfaceManager uiManager) : base(descriptor) {
         _inputManager = inputManager;
-        _entitySystemManager = entitySystemManager;
         _uiManager = uiManager;
 
         _inputContextName = $"{InputContextPrefix}{ElementDescriptor.Id}";
@@ -45,7 +43,7 @@ public sealed class InterfaceMacroSet : InterfaceElement {
         if (descriptor is not MacroDescriptor macroDescriptor)
             throw new ArgumentException($"Attempted to add a {descriptor} to a macro set", nameof(descriptor));
 
-        Macros.Add(macroDescriptor.Id.AsRaw(), new InterfaceMacro(_inputContextName, macroDescriptor, _entitySystemManager, _inputManager, _inputContext, _uiManager));
+        Macros.Add(macroDescriptor.Id.AsRaw(), new InterfaceMacro(_inputContextName, macroDescriptor, _inputManager, _inputContext, _uiManager));
     }
 
     /// <summary>
@@ -298,7 +296,7 @@ public struct ParsedKeybind {
 }
 
 public sealed class InterfaceMacro : InterfaceElement {
-    public string Command => MacroDescriptor.Command;
+    public string Command => MacroDescriptor.Command.Value;
 
     /// <summary>The key it's on, unless that couldn't be read or it's an ANY macro</summary>
     public readonly IKeyBinding? Binding;
@@ -313,7 +311,6 @@ public sealed class InterfaceMacro : InterfaceElement {
     public bool IsRelease => _isRelease;
 
     private MacroDescriptor MacroDescriptor => (MacroDescriptor)ElementDescriptor;
-    private readonly IEntitySystemManager _entitySystemManager;
     private readonly IUserInterfaceManager _uiManager;
     private readonly IInputCmdContext _inputContext;
     private readonly IInputManager _inputManager;
@@ -324,8 +321,7 @@ public sealed class InterfaceMacro : InterfaceElement {
 
     private bool _wasTyped; // Whether a text box got the last press of a +UP macro's key
 
-    public InterfaceMacro(string contextName, MacroDescriptor descriptor, IEntitySystemManager entitySystemManager, IInputManager inputManager, IInputCmdContext inputContext, IUserInterfaceManager uiManager) : base(descriptor) {
-        _entitySystemManager = entitySystemManager;
+    public InterfaceMacro(string contextName, MacroDescriptor descriptor, IInputManager inputManager, IInputCmdContext inputContext, IUserInterfaceManager uiManager) : base(descriptor) {
         _uiManager = uiManager;
         _inputContext = inputContext;
         _inputManager = inputManager;

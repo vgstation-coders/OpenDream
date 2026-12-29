@@ -78,6 +78,41 @@ public sealed partial class GameTests {
     }
 
     /// <summary>
+    /// A value only loses the quotes around it once. Those that are part of the text stay, also after another winset.
+    /// </summary>
+    [TestCase("\"")]
+    [TestCase("\"hi\"")]
+    [TestCase("\"a\" and \"b\"")]
+    [TestCase("a\\\"b")]
+    public async Task QuotesInTextStay(string text) {
+        await OnInterface(interfaceManager => {
+            var asArg = $"\"{text.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"";
+
+            interfaceManager.WinSet("lab1", $"text={asArg}");
+            interfaceManager.WinSet(null, $"lab2.text={asArg}");
+            interfaceManager.WinSet("input", $"text={asArg}");
+            interfaceManager.WinSet("lab1", "is-visible=false");
+            interfaceManager.WinSet("lab2", "is-visible=false");
+
+            Assert.Multiple(() => {
+                Assert.That(interfaceManager.WinGet("lab1", "text"), Is.EqualTo(text));
+                Assert.That(interfaceManager.WinGet("lab2", "text"), Is.EqualTo(text));
+                Assert.That(interfaceManager.WinGet("input", "text"), Is.EqualTo(text));
+            });
+        });
+    }
+
+    [Test]
+    public async Task MacroNamesUsePlusSigns() {
+        await OnInterface(interfaceManager => {
+            interfaceManager.WinSet("anyUp", "parent=macro;name=\"Any UP\";command=\"say \\\"hi\\\"\"");
+
+            Assert.That(interfaceManager.WinGet("anyUp", "name"), Is.EqualTo("Any+UP"));
+            Assert.That(interfaceManager.WinGet("anyUp", "command"), Is.EqualTo("say \"hi\""));
+        });
+    }
+
+    /// <summary>
     /// The text of another control, such as what a player wrote, can't set anything else or run a command
     /// where a .winset fills it in
     /// </summary>
