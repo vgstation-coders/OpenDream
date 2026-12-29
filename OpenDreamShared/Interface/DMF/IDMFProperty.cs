@@ -46,6 +46,8 @@ raw
     Does not change the value's text representation in any way; assumes it's already formatted correctly for the purpose. This is similar to as arg but does no escaping and no quotes.
 */
 
+// The value is taken as it is. DMFLexer and DMFParser.ElementWinSetValue() have already removed the quotes around it and
+// read its escape codes, so any that are left are part of the text.
 public struct DMFPropertyString(string? value) : IDMFProperty {
     public string Value = value ?? string.Empty;
 

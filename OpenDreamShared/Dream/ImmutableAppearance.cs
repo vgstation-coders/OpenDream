@@ -24,7 +24,7 @@ namespace OpenDreamShared.Dream;
 
 // TODO: Wow this is huge! Probably look into splitting this by most used/least used to reduce the size of these
 [Serializable, NetSerializable]
-public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
+public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance>, IEquatable<MutableAppearance> {
     private uint? _registeredId;
 
     [ViewVariables] public readonly string Name = MutableAppearance.Default.Name;
@@ -226,74 +226,72 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance> {
         return true;
     }
 
-    /// <summary>
-    /// Whether this equals what <c>new ImmutableAppearance(appearance, ...)</c> would make, without making it.
-    /// Must compare the same things as <see cref="Equals(ImmutableAppearance?)"/>.
-    /// </summary>
-    public bool EqualsMutable(MutableAppearance appearance) {
-        if (appearance.Name != Name) return false;
-        if (appearance.Desc != Desc) return false;
-        if (appearance.Icon != Icon) return false;
-        if (appearance.IconState != IconState) return false;
-        if (appearance.Direction != Direction) return false;
-        if (appearance.InheritsDirection != InheritsDirection) return false;
-        if (appearance.PixelOffset != PixelOffset) return false;
-        if (appearance.PixelOffset2 != PixelOffset2) return false;
-        if (appearance.Color != Color) return false;
-        if (appearance.Alpha != Alpha) return false;
-        if (!appearance.GlideSize.Equals(GlideSize)) return false;
-        if (!appearance.ColorMatrix.Equals(ColorMatrix)) return false;
-        if (!appearance.Layer.Equals(Layer)) return false;
-        if (appearance.Plane != Plane) return false;
-        if (appearance.RenderSource != RenderSource) return false;
-        if (appearance.RenderTarget != RenderTarget) return false;
-        if (appearance.BlendMode != BlendMode) return false;
-        if (appearance.AppearanceFlags != AppearanceFlags) return false;
-        if (appearance.VisFlags != VisFlags) return false;
-        if (appearance.Invisibility != Invisibility) return false;
-        if (appearance.Opacity != Opacity) return false;
-        if (appearance.MouseOpacity != MouseOpacity) return false;
-        if (appearance.Overlays.Count != Overlays.Length) return false;
-        if (appearance.Underlays.Count != Underlays.Length) return false;
-        if (appearance.VisContents.Count != VisContents.Length) return false;
-        if (appearance.VisTurfs.Count != VisTurfs.Length) return false;
-        if (appearance.Filters.Count != Filters.Length) return false;
-        if (appearance.Verbs.Count != Verbs.Length) return false;
-        if (appearance.Override != Override) return false;
-        if (appearance.Maptext != Maptext) return false;
-        if (appearance.MaptextSize != MaptextSize) return false;
-        if (appearance.MaptextOffset != MaptextOffset) return false;
-        if (appearance.MouseDragPointer != MouseDragPointer) return false;
-        if (appearance.MouseDropZone != MouseDropZone) return false;
-        if (appearance.MouseOverPointer != MouseOverPointer) return false;
-        if (appearance.MouseDropPointer != MouseDropPointer) return false;
+    public bool Equals(MutableAppearance? mutableAppearance) {
+        if (mutableAppearance == null) return false;
+
+        if (mutableAppearance.Name != Name) return false;
+        if (mutableAppearance.Desc != Desc) return false;
+        if (mutableAppearance.Icon != Icon) return false;
+        if (mutableAppearance.IconState != IconState) return false;
+        if (mutableAppearance.Direction != Direction) return false;
+        if (mutableAppearance.InheritsDirection != InheritsDirection) return false;
+        if (mutableAppearance.PixelOffset != PixelOffset) return false;
+        if (mutableAppearance.PixelOffset2 != PixelOffset2) return false;
+        if (mutableAppearance.Color != Color) return false;
+        if (mutableAppearance.Alpha != Alpha) return false;
+        if (!mutableAppearance.GlideSize.Equals(GlideSize)) return false;
+        if (!mutableAppearance.ColorMatrix.Equals(ColorMatrix)) return false;
+        if (!mutableAppearance.Layer.Equals(Layer)) return false;
+        if (mutableAppearance.Plane != Plane) return false;
+        if (mutableAppearance.RenderSource != RenderSource) return false;
+        if (mutableAppearance.RenderTarget != RenderTarget) return false;
+        if (mutableAppearance.BlendMode != BlendMode) return false;
+        if (mutableAppearance.AppearanceFlags != AppearanceFlags) return false;
+        if (mutableAppearance.VisFlags != VisFlags) return false;
+        if (mutableAppearance.Invisibility != Invisibility) return false;
+        if (mutableAppearance.Opacity != Opacity) return false;
+        if (mutableAppearance.MouseOpacity != MouseOpacity) return false;
+        if (mutableAppearance.Overlays.Count != Overlays.Length) return false;
+        if (mutableAppearance.Underlays.Count != Underlays.Length) return false;
+        if (mutableAppearance.VisContents.Count != VisContents.Length) return false;
+        if (mutableAppearance.VisTurfs.Count != VisTurfs.Length) return false;
+        if (mutableAppearance.Filters.Count != Filters.Length) return false;
+        if (mutableAppearance.Verbs.Count != Verbs.Length) return false;
+        if (mutableAppearance.Override != Override) return false;
+        if (mutableAppearance.Maptext != Maptext) return false;
+        if (mutableAppearance.MaptextSize != MaptextSize) return false;
+        if (mutableAppearance.MaptextOffset != MaptextOffset) return false;
+        if (mutableAppearance.MouseDragPointer != MouseDragPointer) return false;
+        if (mutableAppearance.MouseDropZone != MouseDropZone) return false;
+        if (mutableAppearance.MouseOverPointer != MouseOverPointer) return false;
+        if (mutableAppearance.MouseDropPointer != MouseDropPointer) return false;
 
         for (int i = 0; i < Filters.Length; i++) {
-            if (appearance.Filters[i] != Filters[i]) return false;
+            if (mutableAppearance.Filters[i] != Filters[i]) return false;
         }
 
         for (int i = 0; i < Overlays.Length; i++) {
-            if (!appearance.Overlays[i].Equals(Overlays[i])) return false;
+            if (!mutableAppearance.Overlays[i].Equals(Overlays[i])) return false;
         }
 
         for (int i = 0; i < Underlays.Length; i++) {
-            if (!appearance.Underlays[i].Equals(Underlays[i])) return false;
+            if (!mutableAppearance.Underlays[i].Equals(Underlays[i])) return false;
         }
 
         for (int i = 0; i < VisContents.Length; i++) {
-            if (appearance.VisContents[i] != VisContents[i]) return false;
+            if (mutableAppearance.VisContents[i] != VisContents[i]) return false;
         }
 
         for (int i = 0; i < VisTurfs.Length; i++) {
-            if (appearance.VisTurfs[i] != VisTurfs[i]) return false;
+            if (mutableAppearance.VisTurfs[i] != VisTurfs[i]) return false;
         }
 
         for (int i = 0; i < Verbs.Length; i++) {
-            if (appearance.Verbs[i] != Verbs[i]) return false;
+            if (mutableAppearance.Verbs[i] != Verbs[i]) return false;
         }
 
         for (int i = 0; i < 6; i++) {
-            if (!appearance.Transform[i].Equals(Transform[i])) return false;
+            if (!mutableAppearance.Transform[i].Equals(Transform[i])) return false;
         }
 
         return true;
