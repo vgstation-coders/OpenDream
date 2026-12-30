@@ -839,8 +839,9 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
                 // TODO: RT offers no ability to position windows
                 return;
             case "flash":
-                if (new DMFPropertyNum(value).Value != 0)
-                    Flash();
+                var flashes = (int)new DMFPropertyNum(value).Value;
+                if (flashes != 0)
+                    Flash(flashes);
 
                 return;
         }
@@ -850,12 +851,18 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
 
     /// <summary>
     /// Flashes the game's icon on the taskbar until its window is focused, unless the player is already looking at this one.
+    /// A pane that's a tab of an info control (pane-tabs), or in one, flashes that tab instead, which BYOND doesn't have.
     /// </summary>
     /// <remarks>
     /// The engine can't count flashes or stop them, and only flashes the main window. The others have no icon of their own.
     /// </remarks>
-    private void Flash() {
-        if (WindowDescriptor.IsPane.Value || GetClydeWindow() is not { IsFocused: false })
+    private void Flash(int times) {
+        if (WindowDescriptor.IsPane.Value) {
+            PaneTab.Showing(UIElement)?.Flash(times);
+            return;
+        }
+
+        if (GetClydeWindow() is not { IsFocused: false })
             return;
 
         _clyde.RequestWindowAttention();
