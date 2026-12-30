@@ -615,8 +615,8 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
         var (osWindow, clydeWindow) = windowRoot;
 
         if (osWindow == null && clydeWindow == null) {
-            // The engine updates, draws and waits for every OS window each frame, even a hidden one, so a window only gets
-            // one once it's shown (see also EnsureOSWindow). The default window gets the client's main window.
+            // The engine updates every OS window each frame, even a hidden one, so a window only gets one once it's shown
+            // (see also EnsureOSWindow). The default window gets the client's main window.
             if (WindowDescriptor.IsVisible.Value && CanGetOSWindow)
                 CreateWindow(); // Calls this again
             return;
