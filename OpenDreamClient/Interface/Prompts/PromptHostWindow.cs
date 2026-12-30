@@ -7,7 +7,7 @@ using Robust.Shared.Timing;
 namespace OpenDreamClient.Interface.Prompts;
 
 /// <summary>
-/// The window a prompt is shown in. On Windows it's hidden when the prompt closes, and the next prompt is shown in it:
+/// The window a prompt is shown in. It's hidden when the prompt closes, and on Windows the next prompt is shown in it:
 /// RobustToolbox never frees the graphics context of a window it destroys, which is several megabytes each time.
 /// </summary>
 internal sealed partial class PromptHostWindow : OSWindow {
