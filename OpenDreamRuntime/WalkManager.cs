@@ -148,8 +148,11 @@ public sealed partial class WalkManager {
                     continue;
 
                 AtomDirection dir = DreamProcNativeHelpers.GetDir(targetLoc, currentLoc);
-                if (dir == AtomDirection.None) // Any way is away from where it stands
-                    dir = DreamProcNativeHelpers.GetRandomDirection(_dreamManager);
+                if (dir == AtomDirection.None) {
+                    if (currentLoc.Z == 0) // Both are off the map, so there's nowhere to go
+                        continue;
+                    dir = DreamProcNativeHelpers.GetRandomDirection(_dreamManager); // Any way is away from where it stands
+                }
 
                 DreamObjectTurf? newLoc = DreamProcNativeHelpers.GetStep(_atomManager, _dreamMapManager, movable, dir);
                 await state.CallNoWait(moveProc, movable, null, new(newLoc), new((int)dir));

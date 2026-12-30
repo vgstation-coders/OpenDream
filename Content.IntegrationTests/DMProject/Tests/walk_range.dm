@@ -23,7 +23,7 @@
 
 	sleep(6)
 	if (get_dist(bouncer, center) != 2)
-		CRASH("A mob ended its walk away from its own tile [bouncer.loc == center ? 0 : get_dist(bouncer, center)] tiles away, not 2")
+		CRASH("A mob ended its walk away from its own tile [get_dist(bouncer, center)] tiles away, not 2")
 	del(bouncer)
 	for (var/mob/walker in walkers)
 		var/distance = get_dist(walker, target)
