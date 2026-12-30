@@ -108,6 +108,14 @@ public sealed class Splitter : Container {
 
     public LockMode Lock { get; set; } = LockMode.None;
 
+    /// <summary>
+    /// Whether it leaves the mouse to what's under it, and can't be dragged. Its panes take the mouse as they did.
+    /// </summary>
+    public bool Disabled {
+        get => MouseFilter == MouseFilterMode.Ignore;
+        set => MouseFilter = _drag.MouseFilter = value ? MouseFilterMode.Ignore : MouseFilterMode.Stop;
+    }
+
     public StyleBox? DragStyleBoxOverride {
         get => _drag.StyleBoxOverride;
         set => _drag.StyleBoxOverride = value;

@@ -75,6 +75,9 @@ internal sealed class ControlChild(ControlDescriptor controlDescriptor, ControlW
     protected override void UpdateElementDescriptor() {
         base.UpdateElementDescriptor();
 
+        // TODO: BYOND disables everything in the panes too
+        _splitter.Disabled = ChildDescriptor.IsDisabled.Value;
+
         var stacked = StackedPaneIds;
         _stack.Visible = stacked.Length > 0;
         _splitter.Visible = stacked.Length == 0;
@@ -89,7 +92,7 @@ internal sealed class ControlChild(ControlDescriptor controlDescriptor, ControlW
             }
 
             _stack.Vertical = ChildDescriptor.IsVert.Value;
-            _stack.Draggable = ChildDescriptor.ShowSplitter.Value;
+            _stack.Draggable = ChildDescriptor.ShowSplitter.Value && !ChildDescriptor.IsDisabled.Value;
             _stack.HandleColor = DreamStylesheet.IsNanotrasen ? NanotrasenStylesheet.LinkColor : Color.Gray;
             _stack.SetPanes(panes);
             ReleaseFromOtherChildren(stacked);
