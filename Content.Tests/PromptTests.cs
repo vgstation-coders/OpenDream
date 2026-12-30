@@ -716,6 +716,38 @@ public sealed class PromptTests : ContentUnitTest {
         }
     }
 
+    /// <summary>
+    /// X11 window managers don't give the focus to a window that's shown again, so the player couldn't type in it
+    /// </summary>
+    [Test]
+    public void WindowIsReusedOnlyOnWindows([Values] bool isWindows) {
+        var window = new Mock<IClydeWindow>();
+        window.SetupGet(mock => mock.Id).Returns(new WindowId(1000));
+        window.SetupGet(mock => mock.ContentScale).Returns(Vector2.One);
+        window.SetupProperty(mock => mock.Size);
+        window.SetupGet(mock => mock.RenderTarget.Size).Returns(() => window.Object.Size);
+        _promptWindow = window.Object;
+
+        var clyde = new Mock<IClyde>();
+        clyde.Setup(mock => mock.CreateWindow(It.IsAny<WindowCreateParameters>())).Returns(_promptWindow);
+        var host = new PromptHostWindow(new Mock<IClydeWindow>().Object);
+        typeof(OSWindow).GetField("_clyde", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(host, clyde.Object);
+
+        var focus = IoCManager.Resolve<MainWindowFocus>();
+        var wasWindows = focus.IsWindows;
+        focus.IsWindows = isWindows;
+
+        try {
+            var prompt = new TextPrompt("Title", "Message", "", false, null);
+            host.ShowPrompt(prompt);
+            prompt.Dismiss();
+
+            Assert.That(host.IsOutdated, Is.EqualTo(!isWindows));
+        } finally {
+            focus.IsWindows = wasWindows;
+        }
+    }
+
     private const string TransmissionMessage =
         "Please choose a message to transmit to [ABNORMAL ROUTING CORDINATES] via quantum entanglement.  Please be aware " +
         "that this process is very expensive, and abuse will lead to... termination.  Transmission does not guarantee a " +

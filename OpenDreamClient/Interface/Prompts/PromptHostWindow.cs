@@ -7,7 +7,7 @@ using Robust.Shared.Timing;
 namespace OpenDreamClient.Interface.Prompts;
 
 /// <summary>
-/// The window a prompt is shown in. It's hidden when the prompt closes, and the next prompt is shown in it:
+/// The window a prompt is shown in. On Windows it's hidden when the prompt closes, and the next prompt is shown in it:
 /// RobustToolbox never frees the graphics context of a window it destroys, which is several megabytes each time.
 /// </summary>
 internal sealed partial class PromptHostWindow : OSWindow {
@@ -54,6 +54,9 @@ internal sealed partial class PromptHostWindow : OSWindow {
     /// </summary>
     public bool IsOutdated =>
         ClydeWindow is not { } window ||
+        // On X11, a window keeps the time of the last key pressed in it, also while it's hidden. Window managers such as
+        // Cinnamon's compare it with the main window's when it's shown again, and leave the focus there as that's newer.
+        !_mainWindowFocus.IsWindows ||
         // A window can't be moved, so one centered on the main window before that was maximized may now be far from it
         _owner.Size != _ownerSize || _owner.ContentScale != _ownerScale ||
         // A size that changed while the window was hidden never reached what's drawn in it
