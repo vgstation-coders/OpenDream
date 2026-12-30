@@ -95,6 +95,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     public int IconSize { get; private set; }
 
     private ViewRange _view = new(5);
+    private int _cursorResource; // The last mouse_pointer_icon the server sent, which may still be downloading
     private string _worldName = string.Empty;
     private readonly List<PromptWindow> _openPrompts = new();
     private View3DMovement _view3DMovement = default!;
@@ -524,8 +525,12 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _worldName = worldName;
         DefaultWindow?.SetWorldName(_worldName);
 
+        _cursorResource = cursorResource;
         if (cursorResource != 0)
             _dreamResource.LoadResourceAsync<DMIResource>(cursorResource, resource => {
+                if (_cursorResource != cursorResource) // Changed again before it was downloaded
+                    return;
+
                 Cursors = new(_clyde, resource);
                 OnCursorsChanged();
             });
