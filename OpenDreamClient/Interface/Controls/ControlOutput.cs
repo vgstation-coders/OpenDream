@@ -50,6 +50,7 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
         msg.Pop();
 
         _textBox.AddMessage(msg, hasLinks ? OpenLink : null);
+        PaneTab.Showing(UIElement)?.MarkUnread();
     }
 
     /// <summary>

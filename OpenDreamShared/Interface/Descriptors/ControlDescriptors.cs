@@ -393,6 +393,8 @@ public sealed partial class ControlDescriptorInfo : ControlDescriptor {
     /// Not a BYOND attribute: panes to show as tabs among the stat panels, after the first one, by their ids
     /// separated by commas. A tab is named after its pane's title, and the game can show it by setting
     /// client.statpanel to that name, as it would a stat panel.
+    /// It's highlighted while there's text in the pane that was output since the tab was last on top. A winset of the
+    /// pane's flash flashes it until it's on top, or that many times if it already is.
     /// </summary>
     [DataField("pane-tabs")]
     public DMFPropertyString PaneTabs = new("");

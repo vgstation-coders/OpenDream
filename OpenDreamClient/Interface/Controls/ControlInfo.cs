@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Numerics;
 using OpenDreamShared.Network.Messages;
 using OpenDreamClient.Input;
 using OpenDreamClient.Interface.Controls.UI;
@@ -10,6 +11,7 @@ using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Input;
 using Robust.Shared.Network;
+using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 
 namespace OpenDreamClient.Interface.Controls;
@@ -28,15 +30,57 @@ internal class InfoPanel : Control {
 }
 
 /// <summary>
-/// A pane shown as a tab among the stat panels (pane-tabs)
+/// A pane shown as a tab among the stat panels (pane-tabs). Its tab is highlighted while there's text in the pane that
+/// was output since the player last had it on top, and flashes when the game flashes the pane.
 /// </summary>
 internal sealed class PaneTab : InfoPanel {
     public readonly string PaneId;
+
+    /// <summary>Whether its tab is drawn highlighted now. A flash takes a second, and is highlighted for half of it.</summary>
+    public bool IsHighlighted => (_flashTime < _flashDuration) ? _flashTime % 1f < 0.5f : _unread;
+
+    private bool OnTop => Parent is TabContainer tabs && tabs.CurrentTab == GetPositionInParent();
+
+    private bool _unread;
+    private float _flashTime;
+    private float _flashDuration;
 
     public PaneTab(string paneId, string title, Control pane) : base(title) {
         PaneId = paneId;
         pane.Orphan(); // A pane is shown in one place at a time, like in a CHILD
         AddChild(pane);
+    }
+
+    /// <summary>The tab that shows the pane this control is, or is in, if any</summary>
+    public static PaneTab? Showing(Control control) {
+        for (var parent = control.Parent; parent != null; parent = parent.Parent) {
+            if (parent is PaneTab tab)
+                return tab;
+        }
+
+        return null;
+    }
+
+    /// <summary>Highlights the tab until it's on top, unless it already is</summary>
+    public void MarkUnread() {
+        _unread = !OnTop;
+    }
+
+    /// <summary>Flashes the tab until it's on top, or this many times if it already is</summary>
+    public void Flash(int times) {
+        _flashTime = 0f;
+        _flashDuration = OnTop ? times : float.PositiveInfinity;
+    }
+
+    /// <summary>Not in FrameUpdate(), which a tab that isn't on top doesn't get</summary>
+    public void UpdateHighlight(float deltaSeconds) {
+        _flashTime += deltaSeconds;
+        if (!OnTop)
+            return;
+
+        _unread = false;
+        if (float.IsPositiveInfinity(_flashDuration))
+            _flashDuration = 0f;
     }
 }
 
@@ -404,7 +448,8 @@ internal sealed class InfoVerbRow : Button {
 }
 
 /// <summary>
-/// The tabs of an INFO control. Lays out everything in them anew when the pane they're in is put back in a window.
+/// The tabs of an INFO control. Lays out everything in them anew when the pane they're in is put back in a window,
+/// and draws the highlighted ones (see <see cref="PaneTab"/>).
 /// </summary>
 /// <remarks>
 /// What changes while a control is out of the window is never laid out: the UI manager drops the update, and takes
@@ -422,6 +467,70 @@ internal sealed class InfoTabContainer : TabContainer {
         control.InvalidateArrange();
         foreach (var child in control.Children)
             InvalidateLayout(child);
+    }
+
+    protected override void FrameUpdate(FrameEventArgs args) {
+        base.FrameUpdate(args);
+
+        foreach (var child in Children) {
+            if (child is PaneTab tab)
+                tab.UpdateHighlight(args.DeltaSeconds);
+        }
+    }
+
+    protected override void Draw(DrawingHandleScreen handle) {
+        base.Draw(handle);
+
+        if (!Children.Any(child => child is PaneTab { IsHighlighted: true }))
+            return;
+
+        // The engine draws every tab but the one on top in one color, so a highlighted one is drawn over its own
+        var font = TryGetStyleProperty<Font>("font", out var styleFont) ? styleFont : UserInterfaceManager.ThemeDefaults.DefaultFont;
+        foreach (var (child, bounds, content) in GetTabBoxes(font)) {
+            if (child is not PaneTab { IsHighlighted: true })
+                continue;
+
+            handle.DrawRect(bounds, NanotrasenStylesheet.CheckedColor);
+
+            var baseLine = content.TopLeft + new Vector2(0, font.GetAscent(UIScale));
+            foreach (var rune in (GetTabTitle(child) ?? string.Empty).EnumerateRunes())
+                baseLine.X += font.DrawChar(handle, rune, baseLine, UIScale, NanotrasenStylesheet.CheckedTextColor);
+        }
+    }
+
+    /// <summary>
+    /// Where the engine draws each tab and its title, in pixels. It has this in TabContainer.CalculateTabBoxes(), but to itself.
+    /// </summary>
+    private IEnumerable<(Control Child, UIBox2 Bounds, UIBox2 Content)> GetTabBoxes(Font font) {
+        TryGetStyleProperty<StyleBox>(StylePropertyTabStyleBox, out var boxOnTop);
+        TryGetStyleProperty<StyleBox>(StylePropertyTabStyleBoxInactive, out var boxBelow);
+
+        var topLeft = Vector2.Zero;
+        var rowHeight = 0f;
+        for (var i = 0; i < ChildCount; i++) {
+            if (!GetTabVisible(i))
+                continue;
+
+            var titleSize = new Vector2(0, font.GetHeight(UIScale));
+            foreach (var rune in GetActualTabTitle(i).EnumerateRunes()) {
+                if (font.TryGetCharMetrics(rune, UIScale, out var metrics))
+                    titleSize.X += metrics.Advance;
+            }
+
+            var box = (i == CurrentTab) ? boxOnTop : boxBelow;
+            var bounds = GetBounds();
+            if (bounds.Right > PixelWidth) { // It goes on the next row
+                topLeft = new Vector2(0, topLeft.Y + rowHeight);
+                rowHeight = 0f;
+                bounds = GetBounds();
+            }
+
+            yield return (GetChild(i), bounds, box?.GetContentBox(bounds, UIScale) ?? bounds);
+            topLeft.X = bounds.Right;
+            rowHeight = Math.Max(rowHeight, bounds.Height);
+
+            UIBox2 GetBounds() => box?.GetEnvelopBox(topLeft, titleSize, UIScale) ?? UIBox2.FromDimensions(topLeft, titleSize);
+        }
     }
 }
 
