@@ -259,3 +259,11 @@ var/global/list/test_key_user_ids = list()
 
 /proc/get_test_key_user_id(name)
 	return test_key_user_ids[name]
+
+// Shows a mob in that color as the mouse cursor, or the normal one if it's null
+/client/proc/set_cursor(color)
+	var/icon/cursor
+	if (color)
+		cursor = icon('Tests/icons.dmi', "mob")
+		cursor.Blend(color, ICON_ADD)
+	mouse_pointer_icon = cursor
