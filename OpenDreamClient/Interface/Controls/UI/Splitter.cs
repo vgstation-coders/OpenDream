@@ -110,11 +110,9 @@ public sealed class Splitter : Container {
 
     /// <summary>
     /// Whether it leaves the mouse to what's under it, and can't be dragged. Its panes take the mouse as they did.
+    /// A drag that has begun lasts until the button is released.
     /// </summary>
-    public bool Disabled {
-        get => MouseFilter == MouseFilterMode.Ignore;
-        set => MouseFilter = _drag.MouseFilter = value ? MouseFilterMode.Ignore : MouseFilterMode.Stop;
-    }
+    public bool Disabled { get; set; }
 
     public StyleBox? DragStyleBoxOverride {
         get => _drag.StyleBoxOverride;
@@ -145,6 +143,9 @@ public sealed class Splitter : Container {
         _drag.OnMouseUp += StopDragging;
         AddChild(_drag);
     }
+
+    // Not by MouseFilter: a control that ignores the mouse doesn't hear of the release that ends a drag either
+    protected override bool HasPoint(Vector2 point) => !Disabled && base.HasPoint(point);
 
     protected override Vector2 MeasureOverride(Vector2 availableSize) {
         var space = CalculateSpace(availableSize);
@@ -320,7 +321,8 @@ public sealed class Splitter : Container {
             var marginX = _owner.Vertical ? GrabMargin : 0f;
             var marginY = _owner.Vertical ? 0f : GrabMargin;
 
-            return point.X >= -marginX && point.X < Size.X + marginX &&
+            return !_owner.Disabled &&
+                   point.X >= -marginX && point.X < Size.X + marginX &&
                    point.Y >= -marginY && point.Y < Size.Y + marginY;
         }
 

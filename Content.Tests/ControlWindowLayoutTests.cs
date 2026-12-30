@@ -8,8 +8,11 @@ using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamShared.Interface.DMF;
 using Robust.Client.Graphics;
+using Robust.Client.Input;
 using Robust.Client.UserInterface;
+using Robust.Shared.Input;
 using Robust.Shared.IoC;
+using Robust.Shared.Map;
 using Robust.Shared.Maths;
 using Robust.Shared.Serialization.Manager;
 using Robust.UnitTesting;
@@ -31,9 +34,13 @@ public sealed class ControlWindowLayoutTests : ContentUnitTest {
     }
 
     [OneTimeSetUp]
-    public void InitializeSerialization() {
+    public void InitializeManagers() {
         // Parsing the DMF and winsets both go through it, and RobustUnitTest leaves it uninitialized
         IoCManager.Resolve<ISerializationManager>().Initialize();
+
+        // Makes the root control, which the mouse is looked up in
+        var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
+        uiManager.GetType().GetMethod("InitializeTesting")!.Invoke(uiManager, null);
     }
 
     // An anchored control in a pane, like vgstation13's rpanewindow in its rpane
@@ -283,6 +290,46 @@ public sealed class ControlWindowLayoutTests : ContentUnitTest {
         window.EnsureLaidOut();
 
         Assert.That(splitter.SplitterPercentage, Is.EqualTo(0.2f).Within(0.001f));
+    }
+
+    /// <summary>
+    /// The bar of a disabled CHILD leaves the mouse to what's under it. A drag that disabling interrupts still ends when
+    /// the button is released, and the splitter doesn't follow the mouse once it's enabled again.
+    /// </summary>
+    [Test]
+    public void DisabledSplitterCannotBeDragged() {
+        var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
+        var splitter = new Splitter { Vertical = true, ShowSplitter = true, Left = new Control(), Right = new Control() };
+        uiManager.RootControl.AddChild(splitter);
+        try {
+            splitter.Measure(new Vector2(400, 100));
+            splitter.Arrange(UIBox2.FromDimensions(Vector2.Zero, new Vector2(400, 100)));
+            var bar = uiManager.MouseGetControl(Pointer(200));
+            Assert.That(bar?.Parent, Is.SameAs(splitter));
+
+            Call("HandleCanFocusDown", Pointer(200), null);
+            Call("KeyBindDown", new BoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Down, Pointer(200), true));
+            MoveMouse(240);
+            Assert.That(splitter.SplitterPercentage, Is.EqualTo(0.6f).Within(0.001f));
+
+            splitter.Disabled = true;
+            Assert.That(uiManager.MouseGetControl(Pointer(200)), Is.Not.SameAs(bar).And.Not.SameAs(splitter));
+
+            Call("KeyBindUp", new BoundKeyEventArgs(EngineKeyFunctions.UIClick, BoundKeyState.Up, Pointer(240), true));
+            Call("HandleCanFocusUp");
+            splitter.Disabled = false;
+            Assert.That(uiManager.MouseGetControl(Pointer(200)), Is.SameAs(bar));
+
+            MoveMouse(201);
+            Assert.That(splitter.SplitterPercentage, Is.EqualTo(0.6f).Within(0.001f));
+        } finally {
+            splitter.Orphan();
+        }
+
+        ScreenCoordinates Pointer(float x) => new(new Vector2(x, 50), uiManager.RootControl.Window.Id);
+        void MoveMouse(float x) => Call("MouseMove", new MouseMoveEventArgs(Vector2.Zero, Pointer(x)));
+        // What the input manager calls, which only the engine can see
+        void Call(string method, params object?[] args) => uiManager.GetType().GetMethod(method)!.Invoke(uiManager, args);
     }
 
     /// <summary>
