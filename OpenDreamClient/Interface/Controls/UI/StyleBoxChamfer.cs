@@ -38,8 +38,6 @@ public sealed class StyleBoxChamfer : StyleBox {
     /// <summary>The points of the shape being drawn. UI is drawn on one thread, so they can be shared.</summary>
     private static readonly Vector2[] FanPoints = new Vector2[10];
 
-    private static readonly DrawVertexUV2DColor[] FanVertices = new DrawVertexUV2DColor[10];
-
     public StyleBoxChamfer() {
     }
 
@@ -113,12 +111,6 @@ public sealed class StyleBoxChamfer : StyleBox {
 
         points[count++] = points[1]; // Closes the fan
 
-        // Colored vertices, because the flat-color overload takes the color as sRGB and makes it linear, which is
-        // right for the map but makes UI darker than DrawRect draws the same color
-        var vertexColor = color * handle.Modulate;
-        for (var i = 0; i < count; i++)
-            FanVertices[i] = new DrawVertexUV2DColor(points[i], vertexColor);
-
-        handle.DrawPrimitives(DrawPrimitiveTopology.TriangleFan, Texture.White, FanVertices.AsSpan(0, count));
+        handle.DrawPrimitives(DrawPrimitiveTopology.TriangleFan, points.AsSpan(0, count), color);
     }
 }
