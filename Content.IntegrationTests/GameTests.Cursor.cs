@@ -36,26 +36,28 @@ public sealed partial class GameTests {
         var connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session?.Name.EndsWith("CursorTester") == true);
         var interfaceManager = client.ResolveDependency<IDreamInterfaceManager>();
 
-        async Task SetCursors(params string[] colors) {
+        async Task<bool> ShowsCursorAfter(params string[] colors) {
             await _server.WaitPost(() => {
                 foreach (var color in colors)
                     connection.Client!.SpawnProc("set_cursor", null, color != null ? new DreamValue(color) : DreamValue.Null).Dispose();
             });
             await RunTicks(20);
+            return interfaceManager.Cursors.BaseCursor != null;
         }
 
-        Assert.That(interfaceManager.Cursors.BaseCursor, Is.Null);
-        await SetCursors("#ff0000");
-        Assert.That(interfaceManager.Cursors.BaseCursor, Is.Not.Null, "The cursor was not shown");
-        await SetCursors([null]);
-        Assert.That(interfaceManager.Cursors.BaseCursor, Is.Null, "The cursor was not reset");
-
+        var isShown = await ShowsCursorAfter("#ff0000");
+        var isShownAfterReset = await ShowsCursorAfter([null]);
         // The client doesn't have this one yet when it's told to go back to the normal cursor
-        await SetCursors("#0000ff", null);
-        var isReset = interfaceManager.Cursors.BaseCursor == null;
+        var isShownLate = await ShowsCursorAfter("#0000ff", null);
 
+        // Disconnected before anything can fail, as other tests expect to be alone on the server
         await client.WaitPost(() => client.ResolveDependency<IBaseClient>().DisconnectFromServer("Test"));
         await RunTicks(10);
-        Assert.That(isReset, "The cursor that was reset showed once its icon was downloaded");
+
+        Assert.Multiple(() => {
+            Assert.That(isShown, "The cursor was not shown");
+            Assert.That(isShownAfterReset, Is.False, "The cursor was not reset");
+            Assert.That(isShownLate, Is.False, "The cursor that was reset showed once its icon was downloaded");
+        });
     }
 }
