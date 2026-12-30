@@ -85,8 +85,8 @@ internal sealed partial class PromptHostWindow : OSWindow {
             _centeredSize = MeasurePrompt(prompt);
 
             AddChild(prompt);
-            Create();
             _mainWindowFocus.Prepare();
+            Create();
             _firstSize = ScaledSize(_centeredSize);
         }
 
