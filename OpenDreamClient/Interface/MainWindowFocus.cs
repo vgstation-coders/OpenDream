@@ -101,7 +101,7 @@ internal sealed partial class MainWindowFocus : IPostInjectInit {
         if (!IsWindows || _steppingWindow is { ClydeWindow: not null })
             return;
 
-        // An OSWindow, though there's nothing in it: the engine has errors every frame for a window it never draws to
+        // An OSWindow, though there's nothing in it: the engine has errors each frame that it shows a window it never drew to
         _steppingWindow = new OSWindow {
             SetWidth = 2, // So it's still a pixel at half UI scale
             SetHeight = 2,
