@@ -4,8 +4,10 @@ using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
 using OpenDreamShared.Interface.DMF;
+using Robust.Client.UserInterface;
 using Robust.Shared.IoC;
 using Robust.Shared.Log;
+using Robust.Shared.Map;
 
 namespace Content.IntegrationTests;
 
@@ -99,6 +101,33 @@ public sealed partial class GameTests {
                 Assert.That(interfaceManager.WinGet("lab2", "text"), Is.EqualTo(text));
                 Assert.That(interfaceManager.WinGet("input", "text"), Is.EqualTo(text));
             });
+        });
+    }
+
+    /// <summary>
+    /// The mouse goes to what's under a disabled control, as when a tooltip covers the button it's about
+    /// </summary>
+    [TestCase("browser")]
+    [TestCase("child")]
+    public async Task DisabledControlLeavesTheMouseToWhatsUnderIt(string type) {
+        await OnInterface(interfaceManager => {
+            interfaceManager.WinSet("cover", $"parent=main;type={type};size=200x20;is-disabled=true");
+
+            // The skin's last control, on top of the others until now
+            var input = interfaceManager.Windows["main"].ChildControls.Single(control => control.Id.Value == "input").UIElement;
+            Assert.That(ControlUnderMouse(), Is.SameAs(input));
+
+            interfaceManager.WinSet("cover", "is-disabled=false");
+            Assert.That(ControlUnderMouse(), Is.Not.Null.And.Not.SameAs(input));
+
+            interfaceManager.WinSet("cover", "is-disabled=true");
+            Assert.That(ControlUnderMouse(), Is.SameAs(input));
+
+            Control ControlUnderMouse() {
+                interfaceManager.WinGet("cover", "size"); // Lays the window out
+                var middle = input.GlobalPixelPosition + input.PixelSize / 2;
+                return IoCManager.Resolve<IUserInterfaceManager>().MouseGetControl(new ScreenCoordinates(middle, input.Window.Id));
+            }
         });
     }
 

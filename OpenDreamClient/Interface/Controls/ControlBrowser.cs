@@ -80,6 +80,9 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         base.UpdateElementDescriptor();
 
         _panel.PanelOverride = new StyleBoxFlat(Color.White); // Always white background
+
+        // Disabled, it leaves the mouse to what's under it. vgstation13's tooltips can cover the button they're about.
+        _webView.MouseFilter = ControlDescriptor.IsDisabled.Value ? Control.MouseFilterMode.Ignore : Control.MouseFilterMode.Stop;
     }
 
     /// <summary>
