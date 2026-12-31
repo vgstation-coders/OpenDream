@@ -77,3 +77,10 @@ var/global/mob/repeats/repeating_verbs_watcher
 	sleep(0)
 	if(world.time == started)
 		deferred += ", sleep 0"
+
+// Used by GameTests.BlockedRepeatingVerbTest
+
+/client/var/runs = 0
+
+/client/verb/count_runs()
+	runs++
