@@ -501,7 +501,8 @@ public sealed class DMProcState : ProcState {
                     var status = handler(this);
 
                     if (status != ProcStatus.Continue) {
-                        DebugTools.AssertEqual(_stackIndex, 0, "Stack was not empty when returning");
+                        // One that waits or called another proc can be halfway through an expression, as in 1 + foo()
+                        DebugTools.Assert(status != ProcStatus.Returned || _stackIndex == 0, "Stack was not empty when returning");
                         return status;
                     }
                 }
