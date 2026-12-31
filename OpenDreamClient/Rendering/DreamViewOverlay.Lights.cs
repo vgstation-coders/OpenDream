@@ -314,11 +314,8 @@ internal sealed partial class DreamViewOverlay {
 
         // Tiles are drawn around whole coordinates, so a tile's corner is half a tile from them
         FindWallLight(tiles, eyePosition - _lightmapOrigin + new Vector2(0.5f), seeTurfs);
-        if (_lightsChanged || glowChanged || !SameVertices(_wallLightVertices, _lastWallLightVertices)) {
-            DrawLightmapTo(handle, _lightmapRenderTarget!, _lightmapInstance, AnyGlows ? _groundGlowRenderTarget : null, isHalo: false);
-            if (AnyGlows && _secondaryMap == null)
-                DrawHalo(handle);
-        }
+        if (_lightsChanged || glowChanged || !SameVertices(_wallLightVertices, _lastWallLightVertices))
+            DrawLightmap(handle);
 
         (_wallLightVertices, _lastWallLightVertices) = (_lastWallLightVertices, _wallLightVertices);
     }
@@ -418,24 +415,16 @@ internal sealed partial class DreamViewOverlay {
         _shadowLightRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba16F), smooth, "Shadow Light");
         _lightmapRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba8Srgb), smooth, "Lightmap");
 
-        _lightmapTextures = SplitIntoTiles(_lightmapRenderTarget.Texture);
-        return true;
-    }
-
-    /// <summary>
-    /// The part of a texture the size of the lightmap that's on each of its tiles
-    /// </summary>
-    private AtlasTexture[] SplitIntoTiles(Texture texture) {
-        var textures = new AtlasTexture[_lightmapTiles.X * _lightmapTiles.Y];
+        _lightmapTextures = new AtlasTexture[_lightmapTiles.X * _lightmapTiles.Y];
         for (var y = 0; y < _lightmapTiles.Y; y++) {
             for (var x = 0; x < _lightmapTiles.X; x++) {
                 // Textures are measured from the top
-                textures[y * _lightmapTiles.X + x] = new(texture,
-                    UIBox2.FromDimensions(x * IconSize, texture.Height - (y + 1) * IconSize, IconSize, IconSize));
+                _lightmapTextures[y * _lightmapTiles.X + x] = new(_lightmapRenderTarget.Texture,
+                    UIBox2.FromDimensions(x * IconSize, pixels.Y - (y + 1) * IconSize, IconSize, IconSize));
             }
         }
 
-        return textures;
+        return true;
     }
 
     /// <summary>
@@ -952,21 +941,17 @@ internal sealed partial class DreamViewOverlay {
         }
     }
 
-    /// <summary>
-    /// Draws the lightmap, or the halo of what glows
-    /// </summary>
-    private void DrawLightmapTo(DrawingHandleWorld handle, IRenderTexture target, ShaderInstance shader, IRenderTexture? glow, bool isHalo) {
-        shader.SetParameter("tileSize", Vector2.One / _lightmapTiles);
-        shader.SetParameter("shadowLight", _shadowLightRenderTarget!.Texture);
-        shader.SetParameter("shownCorners", _shownCornersTexture!);
-        shader.SetParameter("hasShadows", _lightShadows);
-        shader.SetParameter("hasGlow", glow != null);
-        shader.SetParameter("glow", glow?.Texture ?? Texture.Black);
-        shader.SetParameter("isHalo", isHalo);
+    private void DrawLightmap(DrawingHandleWorld handle) {
+        _lightmapInstance.SetParameter("tileSize", Vector2.One / _lightmapTiles);
+        _lightmapInstance.SetParameter("shadowLight", _shadowLightRenderTarget!.Texture);
+        _lightmapInstance.SetParameter("shownCorners", _shownCornersTexture!);
+        _lightmapInstance.SetParameter("hasShadows", _lightShadows);
+        _lightmapInstance.SetParameter("hasGlow", AnyGlows);
+        _lightmapInstance.SetParameter("glow", AnyGlows ? _glowRenderTarget!.Texture : Texture.Black);
 
-        handle.RenderInRenderTarget(target, () => {
-            handle.UseShader(shader);
-            handle.SetTransform(Matrix3x2.CreateScale(IconSize) * CreateRenderTargetFlipMatrix(target.Size, Vector2.Zero));
+        handle.RenderInRenderTarget(_lightmapRenderTarget!, () => {
+            handle.UseShader(_lightmapInstance);
+            handle.SetTransform(Matrix3x2.CreateScale(IconSize) * CreateRenderTargetFlipMatrix(_lightmapRenderTarget!.Size, Vector2.Zero));
             handle.DrawPrimitives(DrawPrimitiveTopology.TriangleList, _lightSumRenderTarget!.Texture, CollectionsMarshal.AsSpan(_wallLightVertices));
             handle.UseShader(null);
         }, Color.Black);

@@ -15,21 +15,17 @@ namespace OpenDreamClient.Rendering;
 /// </summary>
 /// <remarks>
 /// The color and the strength come from the sprite's pixels, with its color and alpha, so a beam that fades out takes its glow
-/// with it. Nothing gets through walls. It has two parts:
-/// <list type="bullet">
-/// <item>Light on the ground close by. It's added to the lightmap, so what's in the dark is lit by it.</item>
-/// <item>A wider and fainter halo over the lighting, a sprite on each tile in sight. It shows where it's already bright, and
-/// fades out over tiles that are too dark to be seen, without showing what's there.</item>
-/// </list>
-/// Only what the player can see glows, so a beam round a corner doesn't give itself away. Maps other than the default one, like
-/// a camera's, have no halo. The server knows nothing of it, so it doesn't count for opendream_lumcount(), nor for which
-/// tiles are bright enough to be seen.
+/// with it. It's added to the lightmap, so it shows where there's lighting: what's in the dark is lit by it, and what's lit
+/// takes on its color. Nothing gets through walls.
+///
+/// Only what the player can see glows, so a beam round a corner doesn't give itself away. The server knows nothing of it, so
+/// it doesn't count for opendream_lumcount(), nor for which tiles are bright enough to be seen.
 /// </remarks>
 internal sealed partial class DreamViewOverlay {
     /// <summary>
     /// How far a glow reaches from a point of what glows, in tiles. As in glow.swsl.
     /// </summary>
-    private const float GlowReach = 3f;
+    private const float GlowReach = 2f;
 
     /// <summary>
     /// How strong the glow of a sprite is with as many pixels as a tile has
@@ -45,30 +41,15 @@ internal sealed partial class DreamViewOverlay {
     /// How strong the light on the ground is, and how fast it fades. BYOND shows a tile around a beam in the dark (its luminosity
     /// is 2), so there's next to nothing left of this past that.
     /// </summary>
-    private static readonly Vector4 GroundGlow = new(0.8f, 2.5f, 0f, 1f);
-
-    /// <summary>
-    /// The same for the halo: the bright part right around what glows, then the faint one
-    /// </summary>
-    private static readonly Vector4 HaloGlow = new(1.5f, 7f, 0.28f, 0.45f);
+    private static readonly Vector2 GlowFalloff = new(0.8f, 2.5f);
 
     private float _glowSetting;
-    private ShaderInstance _groundGlowInstance = default!;
-    private ShaderInstance _haloGlowInstance = default!;
-    private ShaderInstance _haloInstance = default!;
+    private ShaderInstance _glowInstance = default!;
 
     private List<Glow> _glows = new(), _lastGlows = new();
     private readonly Dictionary<(DMIResource, string?, AtomDirection), Emission> _emissions = new();
     private readonly List<DrawVertexUV2DColor> _glowVertices = new();
-    private IRenderTexture? _groundGlowRenderTarget;
-    private IRenderTexture? _haloGlowRenderTarget;
-    private IRenderTexture? _haloRenderTarget;
-    private AtlasTexture[] _haloTextures = [];
-
-    /// <summary>
-    /// Whether any glow gets near each tile of the lightmap
-    /// </summary>
-    private bool[] _tilesGlowing = [];
+    private IRenderTexture? _glowRenderTarget;
 
     /// <summary>
     /// Which tiles of <see cref="_lightWalls"/> stop light, a pixel each
@@ -76,13 +57,6 @@ internal sealed partial class DreamViewOverlay {
     private OwnedTexture? _glowWallsTexture;
     private Rgba32[] _glowWallPixels = [];
     private uint _glowWallsVersion;
-
-    /// <summary>
-    /// Where the halo is drawn: right behind what glows
-    /// </summary>
-    private int _haloPlane;
-    private float _haloLayer;
-    private DreamIcon? _haloIcon;
 
     /// <param name="Middle">In tiles from the bottom-left corner of <see cref="_lightWalls"/></param>
     /// <param name="Axis">From there to the end of the sprite, the way it's long</param>
@@ -107,9 +81,7 @@ internal sealed partial class DreamViewOverlay {
     private bool WantsGlow => _glowSetting > 0 && _spriteSystem.GlowingEntities.Count > 0;
 
     private void InitGlow() {
-        _groundGlowInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.Glow).InstanceUnique();
-        _haloGlowInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.Glow).InstanceUnique();
-        _haloInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.Lightmap).InstanceUnique();
+        _glowInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.Glow).InstanceUnique();
         _cvars.OnValueChanged(OpenDreamCVars.Glow, value => _glowSetting = Math.Clamp(value, 0f, 2f), true);
     }
 
@@ -135,23 +107,20 @@ internal sealed partial class DreamViewOverlay {
         foreach (var glow in _glows)
             AddGlowQuad(glow);
 
-        FindTilesGlowing();
-        DrawGlows(handle, _groundGlowRenderTarget!, _groundGlowInstance, GroundGlow);
-        if (_secondaryMap == null)
-            DrawGlows(handle, _haloGlowRenderTarget!, _haloGlowInstance, HaloGlow);
+        DrawGlows(handle);
         return true;
     }
 
     /// <summary>
     /// Adds up the light of everything that glows on a picture of the ground
     /// </summary>
-    private void DrawGlows(DrawingHandleWorld handle, IRenderTexture target, ShaderInstance shader, Vector4 falloff) {
-        shader.SetParameter("wallsSize", new Vector2(_lightWalls.Width, _lightWalls.Height));
-        shader.SetParameter("falloff", falloff);
-        handle.RenderInRenderTarget(target, () => {
-            handle.UseShader(shader);
+    private void DrawGlows(DrawingHandleWorld handle) {
+        _glowInstance.SetParameter("wallsSize", new Vector2(_lightWalls.Width, _lightWalls.Height));
+        _glowInstance.SetParameter("falloff", GlowFalloff);
+        handle.RenderInRenderTarget(_glowRenderTarget!, () => {
+            handle.UseShader(_glowInstance);
             handle.SetTransform(Matrix3x2.CreateTranslation(-LightMargin, -LightMargin) * Matrix3x2.CreateScale(IconSize) *
-                                CreateRenderTargetFlipMatrix(target.Size, Vector2.Zero));
+                                CreateRenderTargetFlipMatrix(_glowRenderTarget!.Size, Vector2.Zero));
             handle.DrawPrimitives(DrawPrimitiveTopology.TriangleList, _glowWallsTexture!, CollectionsMarshal.AsSpan(_glowVertices));
             handle.UseShader(null);
         }, Color.Black);
@@ -160,7 +129,6 @@ internal sealed partial class DreamViewOverlay {
     private void FindGlows(sbyte seeVis) {
         var nearest = new Vector2(LightMargin - GlowReach - 1);
         var furthest = _lightmapTiles + new Vector2(LightMargin + GlowReach + 1);
-        (_haloPlane, _haloLayer) = (int.MaxValue, float.MaxValue);
         if (_lastView is { } view)
             UpdateSightLines(view);
 
@@ -198,11 +166,6 @@ internal sealed partial class DreamViewOverlay {
             color *= MathF.Pow(amount, GlowPower) * GlowOfFullTile * _glowSetting * (appearance.Alpha / 255f);
 
             _glows.Add(new(middle, axis, color, IsNearWalls(middle, axis)));
-            var plane = ResolvePlane(appearance.Plane);
-            if (plane < _haloPlane)
-                (_haloPlane, _haloLayer) = (plane, appearance.Layer);
-            else if (plane == _haloPlane)
-                _haloLayer = Math.Min(_haloLayer, appearance.Layer);
         }
     }
 
@@ -308,35 +271,15 @@ internal sealed partial class DreamViewOverlay {
         }
     }
 
-    private void FindTilesGlowing() {
-        Array.Clear(_tilesGlowing);
-        foreach (var glow in _glows) {
-            var middle = glow.Middle - new Vector2(LightMargin);
-            var reach = new Vector2(GlowReach) + Vector2.Abs(glow.Axis);
-            var low = Vector2i.ComponentMax(LightGrid.TileOf(middle - reach), Vector2i.Zero);
-            var high = Vector2i.ComponentMin(LightGrid.TileOf(middle + reach), _lightmapTiles - Vector2i.One);
-            for (var y = low.Y; y <= high.Y; y++) {
-                for (var x = low.X; x <= high.X; x++)
-                    _tilesGlowing[y * _lightmapTiles.X + x] = true;
-            }
-        }
-    }
-
     /// <returns>Whether the glow has to be drawn again</returns>
     private bool RefreshGlowTextures() {
         var pixels = _lightmapTiles * IconSize;
         var changed = false;
-        if (_groundGlowRenderTarget?.Size != pixels) {
+        if (_glowRenderTarget?.Size != pixels) {
             changed = true;
-            _groundGlowRenderTarget?.Dispose();
-            _haloGlowRenderTarget?.Dispose();
-            _haloRenderTarget?.Dispose();
-            var smooth = new TextureSampleParameters { Filter = true };
-            _groundGlowRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba16F), smooth, "Ground Glow");
-            _haloGlowRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba16F), smooth, "Halo Glow");
-            _haloRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba8Srgb), smooth, "Halo");
-            _tilesGlowing = new bool[_lightmapTiles.X * _lightmapTiles.Y];
-            _haloTextures = SplitIntoTiles(_haloRenderTarget.Texture);
+            _glowRenderTarget?.Dispose();
+            _glowRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba16F),
+                new TextureSampleParameters { Filter = true }, "Glow");
         }
 
         var size = new Vector2i(_lightWalls.Width, _lightWalls.Height);
@@ -359,44 +302,6 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Draws the halo, with walls taking the glow from the floor beside them as they do on the lightmap
-    /// </summary>
-    private void DrawHalo(DrawingHandleWorld handle) {
-        DrawLightmapTo(handle, _haloRenderTarget!, _haloInstance, _haloGlowRenderTarget, isHalo: true);
-    }
-
-    /// <summary>
-    /// Adds the halo over a tile in sight, if there is any on it
-    /// </summary>
-    /// <param name="tile">The tile</param>
-    /// <param name="worldPosition">Its bottom-left corner</param>
-    /// <param name="shadowMasked">It's hidden where the player has no line of sight to</param>
-    private void AddHalo(Vector2i tile, Vector2 worldPosition, bool shadowMasked) {
-        var position = tile - _lightmapOrigin;
-        if (position.X < 0 || position.Y < 0 || position.X >= _lightmapTiles.X || position.Y >= _lightmapTiles.Y)
-            return;
-
-        var index = position.Y * _lightmapTiles.X + position.X;
-        if (!_tilesGlowing[index])
-            return;
-
-        _haloIcon ??= new(_renderTargetPool, _interfaceManager, _gameTiming, _clyde, _appearanceSystem);
-        var firstSprite = Sprites.Count;
-        var halo = RentRendererMetaData();
-        halo.MainIcon = _haloIcon;
-        halo.Position = worldPosition;
-        halo.TextureOverride = _haloTextures[index];
-        halo.Plane = _haloPlane;
-        halo.Layer = _haloLayer - 0.01f;
-        Sprites.Add(halo);
-
-        if (shadowMasked)
-            MarkShadowMasked(firstSprite);
-        if (View3D.IsActive)
-            View3D.Classify(firstSprite, worldPosition, tile, isTurf: false, opaque: false);
-    }
-
-    /// <summary>
     /// The light of what glows on a point of the ground, as glow.swsl and lightmap.swsl have it. It has faded before it could
     /// get past a wall.
     /// </summary>
@@ -406,7 +311,7 @@ internal sealed partial class DreamViewOverlay {
         foreach (var glow in _glows) {
             var squared = (glow.Middle - point).LengthSquared();
             if (squared < GlowReach * GlowReach)
-                light += glow.Color * (GroundGlow.X * MathF.Exp(-squared * GroundGlow.Y));
+                light += glow.Color * (GlowFalloff.X * MathF.Exp(-squared * GlowFalloff.Y));
         }
 
         var brightest = Math.Max(light.X, Math.Max(light.Y, light.Z));

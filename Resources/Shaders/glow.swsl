@@ -3,10 +3,10 @@ preset raw;
 blend_mode subtract;
 
 // OPENDREAM_GLOW: each quad is the light of a sprite that glows. TEXTURE is white where a tile stops light, a pixel each.
-const highp float REACH = 3.0; // As GlowReach
+const highp float REACH = 2.0; // As GlowReach
 
 uniform highp vec2 wallsSize; // In tiles
-uniform highp vec4 falloff; // How strong the light is and how fast it fades, twice
+uniform highp vec2 falloff; // How strong the light is and how fast it fades
 
 varying highp vec2 position;
 varying highp vec2 middle;
@@ -41,9 +41,7 @@ highp float lightFrom(highp vec2 source) {
         }
     }
 
-    highp float strength = falloff.x * exp(-squared * falloff.y) + falloff.z * exp(-squared * falloff.w);
-
-    return strength * (1.0 - smoothstep(0.7, 1.0, sqrt(squared) / REACH));
+    return falloff.x * exp(-squared * falloff.y) * (1.0 - smoothstep(0.7, 1.0, sqrt(squared) / REACH));
 }
 
 void fragment() {

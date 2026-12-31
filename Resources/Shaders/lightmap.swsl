@@ -15,7 +15,6 @@ uniform bool hasShadows; // Otherwise that's all the light there is
 // OPENDREAM_GLOW: the light of what glows. It goes over the rest, and isn't limited to what BYOND would show.
 uniform sampler2D glow;
 uniform bool hasGlow;
-uniform bool isHalo; // This draws the halo over the lighting, instead of the lightmap
 
 // How far from a wall the light on it is taken, in tiles
 const highp float INSET = 0.08;
@@ -108,15 +107,6 @@ highp vec3 shownLight(bool glows) {
 }
 
 void fragment() {
-    if (isHalo) {
-        highp vec3 halo = shownLight(true);
-        highp float brightest = max(halo.r, max(halo.g, halo.b));
-
-        // Seen through where it's faint, rather than added, so it never washes out what's bright
-        COLOR = zFromSrgb(vec4(halo / max(brightest, 0.0001), brightest));
-        return;
-    }
-
     highp vec3 light = max(min(shownLight(false) + HALF_STEP, mostAt(here)), 0.0);
     if (hasGlow) {
         light += shownLight(true);
