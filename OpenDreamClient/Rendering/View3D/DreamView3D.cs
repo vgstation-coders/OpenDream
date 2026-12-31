@@ -220,10 +220,11 @@ internal sealed class DreamView3D {
     /// </summary>
     /// <param name="map">The map they're on</param>
     /// <param name="visibility">What's known about the tiles in <see cref="TileRange"/></param>
-    /// <param name="lightingPlane">See <see cref="View3DTiles.LightingPlane"/></param>
-    public void BeginCollecting(Entity<MapGridComponent> map, ViewAlgorithm.Tile?[,] visibility, int lightingPlane) {
+    /// <param name="lighting">See <see cref="View3DTiles.LightingPlane"/> and <see cref="View3DTiles.LightingAdds"/></param>
+    public void BeginCollecting(Entity<MapGridComponent> map, ViewAlgorithm.Tile?[,] visibility, (int Plane, bool Adds) lighting) {
         _tiles.Visibility = visibility;
-        _tiles.LightingPlane = lightingPlane;
+        _tiles.LightingPlane = lighting.Plane;
+        _tiles.LightingAdds = lighting.Adds;
         _openTurfs.Begin(map);
         _bareFloors.Begin(map);
         _clearFloors.Begin(map);

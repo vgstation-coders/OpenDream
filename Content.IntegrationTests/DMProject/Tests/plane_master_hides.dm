@@ -26,6 +26,12 @@
 	plane_master.alpha = alpha
 	plane_master.mouse_opacity = mouse_opacity
 
+/mob/on_hidden_plane/proc/set_blend_modes(ghosts, lighting)
+	var/obj/ghost_master = plane_masters[1]
+	var/obj/lighting_master = plane_masters[2]
+	ghost_master.blend_mode = ghosts
+	lighting_master.blend_mode = lighting
+
 /mob/on_hidden_plane/proc/remove_plane_masters(mob/viewer)
 	viewer.client.screen -= plane_masters
 	for(var/obj/plane_master in plane_masters)

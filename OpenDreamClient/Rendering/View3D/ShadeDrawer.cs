@@ -72,7 +72,7 @@ internal sealed class ShadeDrawer(IView3DOverlay overlay, QuadBatch batch, View3
         var isLit = lighting.LightAt(tile) != null; // Otherwise there's only what the player can see in the dark
 
         for (var i = 0; i < 4; i++)
-            _light[i] = isDark ? TileLighting.LeastLight : isLit ? lighting.LightAtCorner(tile + new Vector2i(i & 1, i >> 1)) : Color.Black;
+            _light[i] = isDark ? fogDrawer.LightOn(TileLighting.LeastLight) : isLit ? lighting.LightAtCorner(tile + new Vector2i(i & 1, i >> 1)) : Color.Black;
     }
 
     /// <param name="shade">The part of a tile to cover</param>

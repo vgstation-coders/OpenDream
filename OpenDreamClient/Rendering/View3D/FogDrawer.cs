@@ -81,7 +81,7 @@ internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, ClientV
     public void DrawUnder(PlanePass pass) {
         foreach (var patch in fog.DarkPatches) {
             SetGround(patch.Right, patch.Ahead, patch.Length);
-            QueuePlain(pass == PlanePass.Light ? LightColor(TileLighting.LeastLight) : Unlit(DarkFillColor, TileLighting.LeastLight));
+            QueuePlain(pass == PlanePass.Light ? LightColor(TileLighting.LeastLight) : Unlit(DarkFillColor, LightOn(TileLighting.LeastLight)));
         }
 
         // Where fog slopes down away from the camera, the ground under it shows beyond it
@@ -166,9 +166,23 @@ internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, ClientV
     }
 
     /// <summary>
+    /// The light to put on fog and dark floor. None if light is added: they'd only be brighter.
+    /// </summary>
+    public Color LightOn(Color light) {
+        return tiles.LightingAdds ? Color.Black : light;
+    }
+
+    /// <summary>
     /// The color to draw something in for it to look like this once it's lit
     /// </summary>
     public Color Unlit(Color shown, Color light) {
+        if (tiles.LightingAdds) {
+            return new Color(
+                Math.Max(0, shown.R - light.R - _vision.R),
+                Math.Max(0, shown.G - light.G - _vision.G),
+                Math.Max(0, shown.B - light.B - _vision.B));
+        }
+
         return new Color(
             Divide(shown.R, light.R + _vision.R),
             Divide(shown.G, light.G + _vision.G),
@@ -181,7 +195,7 @@ internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, ClientV
     /// The color to draw something onto the lighting plane in
     /// </summary>
     private Color LightColor(Color light) {
-        return overlay.IsDrawingCoverage ? Color.White : light; // It covers the plane completely
+        return overlay.IsDrawingCoverage ? Color.White : LightOn(light); // It covers the plane completely
     }
 
     /// <summary>
@@ -190,7 +204,7 @@ internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, ClientV
     private Color ColorAt(int right, int ahead, Color light) {
         var brightness = fog.Cover.EndsAt(right, ahead) ? 0 : Brightness[Math.Min(fog.Cover.DepthAt(right, ahead), Brightness.Length - 1)];
 
-        return Unlit(new Color(Tint.R * brightness, Tint.G * brightness, Tint.B * brightness), light);
+        return Unlit(new Color(Tint.R * brightness, Tint.G * brightness, Tint.B * brightness), LightOn(light));
     }
 
     /// <summary>
