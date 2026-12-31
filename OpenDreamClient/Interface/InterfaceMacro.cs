@@ -96,7 +96,7 @@ public struct ParsedKeybind {
     public bool KeepsTypingFromInput => IsAny || (!Ctrl && !Alt && Key is
         (>= Keyboard.Key.A and <= Keyboard.Key.Z) or (>= Keyboard.Key.Num0 and <= Keyboard.Key.Num9));
 
-    private static Dictionary<string, Key> keyNameToKey = new Dictionary<string, Key>() {
+    private static readonly Dictionary<string, Key> KeyNameToKey = new(StringComparer.InvariantCultureIgnoreCase) {
         {"A", Keyboard.Key.A},
         {"B", Keyboard.Key.B},
         {"C", Keyboard.Key.C},
@@ -148,71 +148,82 @@ public struct ParsedKeybind {
         {"F13", Keyboard.Key.F13},
         {"F14", Keyboard.Key.F14},
         {"F15", Keyboard.Key.F15},
-        {"NUMPAD0", Keyboard.Key.NumpadNum0},
-        {"NUMPAD1", Keyboard.Key.NumpadNum1},
-        {"NUMPAD2", Keyboard.Key.NumpadNum2},
-        {"NUMPAD3", Keyboard.Key.NumpadNum3},
-        {"NUMPAD4", Keyboard.Key.NumpadNum4},
-        {"NUMPAD5", Keyboard.Key.NumpadNum5},
-        {"NUMPAD6", Keyboard.Key.NumpadNum6},
-        {"NUMPAD7", Keyboard.Key.NumpadNum7},
-        {"NUMPAD8", Keyboard.Key.NumpadNum8},
-        {"NUMPAD9", Keyboard.Key.NumpadNum9},
-        {"NORTH", Keyboard.Key.Up},
-        {"SOUTH", Keyboard.Key.Down},
-        {"EAST", Keyboard.Key.Right},
-        {"WEST", Keyboard.Key.Left},
-        {"NORTHWEST", Keyboard.Key.Home},
-        {"SOUTHWEST", Keyboard.Key.End},
-        {"NORTHEAST", Keyboard.Key.PageUp},
-        {"SOUTHEAST", Keyboard.Key.PageDown},
-        //{"CENTER", Keyboard.Key.Clear},
-        {"RETURN", Keyboard.Key.Return},
-        {"ESCAPE", Keyboard.Key.Escape},
-        {"TAB", Keyboard.Key.Tab},
-        {"SPACE", Keyboard.Key.Space},
-        {"BACK", Keyboard.Key.BackSpace},
-        {"INSERT", Keyboard.Key.Insert},
-        {"DELETE", Keyboard.Key.Delete},
-        {"PAUSE", Keyboard.Key.Pause},
-        //{"SNAPSHOT", Keyboard.Key.PrintScreen},
-        {"LWIN", Keyboard.Key.LSystem},
-        {"RWIN", Keyboard.Key.RSystem},
-        //{"APPS", Keyboard.Key.Apps},
-        {"MULTIPLY", Keyboard.Key.NumpadMultiply},
-        {"ADD", Keyboard.Key.NumpadAdd},
-        {"SUBTRACT", Keyboard.Key.NumpadSubtract},
-        {"DIVIDE", Keyboard.Key.NumpadDivide},
+        {"Numpad0", Keyboard.Key.NumpadNum0},
+        {"Numpad1", Keyboard.Key.NumpadNum1},
+        {"Numpad2", Keyboard.Key.NumpadNum2},
+        {"Numpad3", Keyboard.Key.NumpadNum3},
+        {"Numpad4", Keyboard.Key.NumpadNum4},
+        {"Numpad5", Keyboard.Key.NumpadNum5},
+        {"Numpad6", Keyboard.Key.NumpadNum6},
+        {"Numpad7", Keyboard.Key.NumpadNum7},
+        {"Numpad8", Keyboard.Key.NumpadNum8},
+        {"Numpad9", Keyboard.Key.NumpadNum9},
+        {"North", Keyboard.Key.Up},
+        {"South", Keyboard.Key.Down},
+        {"East", Keyboard.Key.Right},
+        {"West", Keyboard.Key.Left},
+        {"Northwest", Keyboard.Key.Home},
+        {"Southwest", Keyboard.Key.End},
+        {"Northeast", Keyboard.Key.PageUp},
+        {"Southeast", Keyboard.Key.PageDown},
+        //{"Center", Keyboard.Key.Clear},
+        {"Return", Keyboard.Key.Return},
+        {"Escape", Keyboard.Key.Escape},
+        {"Tab", Keyboard.Key.Tab},
+        {"Space", Keyboard.Key.Space},
+        {"Back", Keyboard.Key.BackSpace},
+        {"Insert", Keyboard.Key.Insert},
+        {"Delete", Keyboard.Key.Delete},
+        {"Pause", Keyboard.Key.Pause},
+        //{"Snapshot", Keyboard.Key.PrintScreen},
+        {"LWin", Keyboard.Key.LSystem},
+        {"RWin", Keyboard.Key.RSystem},
+        //{"Apps", Keyboard.Key.Apps},
+        {"Multiply", Keyboard.Key.NumpadMultiply},
+        {"Add", Keyboard.Key.NumpadAdd},
+        {"Subtract", Keyboard.Key.NumpadSubtract},
+        {"Divide", Keyboard.Key.NumpadDivide},
+        {"Decimal", Keyboard.Key.NumpadDecimal},
         {";", Keyboard.Key.SemiColon}, // undocumented but works in BYOND
+        {"'", Keyboard.Key.Apostrophe},
         {",", Keyboard.Key.Comma},
         {".", Keyboard.Key.Period},
         {"`", Keyboard.Key.Tilde},
-        //TODO: Right shift/ctrl/alt
-        {"SHIFT", Keyboard.Key.Shift},
-        {"CTRL", Keyboard.Key.Control},
-        {"ALT", Keyboard.Key.Alt},
+        {"[", Keyboard.Key.LBracket},
+        {"]", Keyboard.Key.RBracket},
+        {"\\", Keyboard.Key.BackSlash},
+        {"/", Keyboard.Key.Slash},
+        {"-", Keyboard.Key.Minus},
+        {"=", Keyboard.Key.Equal},
+        {"Shift", Keyboard.Key.Shift},
+        {"Ctrl", Keyboard.Key.Control},
+        {"Alt", Keyboard.Key.Alt},
+        {"Scroll", Keyboard.Key.ScrollLock},
+        {"Capslock", Keyboard.Key.CapsLock},
     };
 
-    private static Dictionary<Key, string>? keyToKeyName;
+    private static Dictionary<Key, string>? _keyToKeyName;
 
-    public static Key KeyNameToKey(string key) {
+    public static Key GetKey(string keyName) {
         // BYOND's CENTER is numpad 5 with NumLock off, which we can't tell apart from NUMPAD5.
-        // It's kept out of keyNameToKey so that NumpadNum5 is still named NUMPAD5.
-        if (key == "CENTER")
+        // It's kept out of KeyNameToKey so that NumpadNum5 is still named Numpad5.
+        if (keyName.Equals("CENTER", StringComparison.OrdinalIgnoreCase))
             return Keyboard.Key.NumpadNum5;
 
-        return keyNameToKey.GetValueOrDefault(key, Keyboard.Key.Unknown);
+        return KeyNameToKey.GetValueOrDefault(keyName, Keyboard.Key.Unknown);
     }
 
     public static string? KeyToKeyName(Key key) {
-        if (keyToKeyName == null) {
-            keyToKeyName = new Dictionary<Key, string>();
-            foreach (KeyValuePair<string, Key> entry in keyNameToKey) {
-                keyToKeyName[entry.Value] = entry.Key;
+        if (_keyToKeyName == null) {
+            _keyToKeyName = new Dictionary<Key, string>();
+            foreach (KeyValuePair<string, Key> entry in KeyNameToKey) {
+                _keyToKeyName[entry.Value] = entry.Key;
             }
+
+            _keyToKeyName[Keyboard.Key.NumpadEnter] = "Return"; // Byond maps both to just "Return"...
         }
 
-        return keyToKeyName.GetValueOrDefault(key);
+        return _keyToKeyName.GetValueOrDefault(key);
     }
 
     /// <summary>
@@ -222,7 +233,7 @@ public struct ParsedKeybind {
     /// </summary>
     public static bool Types(Key key, bool ctrlOrAlt, bool up) {
         return key switch {
-            Keyboard.Key.BackSpace or Keyboard.Key.Delete or Keyboard.Key.Return => !up,
+            Keyboard.Key.BackSpace or Keyboard.Key.Delete or Keyboard.Key.Return or Keyboard.Key.NumpadEnter => !up,
             Keyboard.Key.Shift or Keyboard.Key.Control or Keyboard.Key.Alt => true,
             Keyboard.Key.Space => !ctrlOrAlt && !up,
             _ when IsCharacter(key) => !ctrlOrAlt,
@@ -232,7 +243,9 @@ public struct ParsedKeybind {
 
     public static bool IsCharacter(Key key) {
         return key is (>= Keyboard.Key.A and <= Keyboard.Key.Z) or (>= Keyboard.Key.Num0 and <= Keyboard.Key.Num9) or
-            Keyboard.Key.SemiColon or Keyboard.Key.Comma or Keyboard.Key.Period or Keyboard.Key.Tilde;
+            Keyboard.Key.SemiColon or Keyboard.Key.Comma or Keyboard.Key.Period or Keyboard.Key.Tilde or
+            Keyboard.Key.Slash or Keyboard.Key.BackSlash or Keyboard.Key.LBracket or Keyboard.Key.RBracket or
+            Keyboard.Key.Apostrophe or Keyboard.Key.Equal or Keyboard.Key.Minus;
     }
 
     public static ParsedKeybind Parse(string keybind) {
@@ -241,7 +254,7 @@ public struct ParsedKeybind {
         bool foundKey = false;
         string[] parts = keybind.ToUpperInvariant().Split('+');
         foreach (string part in parts) {
-            switch (part) {
+            switch (part.ToUpperInvariant()) {
                 case "UP":
                     parsed.Up = true;
                     break;
@@ -261,7 +274,7 @@ public struct ParsedKeybind {
                     if (part == "ANY") {
                         parsed.IsAny = true;
                     } else {
-                        parsed.Key = KeyNameToKey(part);
+                        parsed.Key = GetKey(part);
                         parsed.IsCenter = part == "CENTER"; // With NumLock on, its key types a 5
                         if (parsed.Key == Keyboard.Key.Unknown) {
                             throw new Exception($"Invalid keybind part: {part}");
@@ -279,15 +292,21 @@ public struct ParsedKeybind {
 
         // If we haven't found a key and the first part is a modifier, treat it as the keybind instead of a modifier
         if (!foundKey) {
-            if (parts[0] == "SHIFT") {
-                parsed.Key = KeyNameToKey(parts[0]);
-                parsed.Shift = false;
-            } else if (parts[0] == "CTRL") {
-                parsed.Key = KeyNameToKey(parts[0]);
-                parsed.Ctrl = false;
-            } else if (parts[0] == "ALT") {
-                parsed.Key = KeyNameToKey(parts[0]);
-                parsed.Alt = false;
+            string key = parts[0];
+
+            switch (key.ToUpperInvariant()) {
+                case "SHIFT":
+                    parsed.Key = GetKey(key);
+                    parsed.Shift = false;
+                    break;
+                case "CTRL":
+                    parsed.Key = GetKey(key);
+                    parsed.Ctrl = false;
+                    break;
+                case "ALT":
+                    parsed.Key = GetKey(key);
+                    parsed.Alt = false;
+                    break;
             }
         }
 

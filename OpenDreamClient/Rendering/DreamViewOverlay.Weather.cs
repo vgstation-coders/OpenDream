@@ -276,9 +276,9 @@ internal sealed partial class DreamViewOverlay {
     private DreamPlane? FindPlaneAboveWeather() {
         var lighting = _lightmapPlane;
         if (lighting == int.MaxValue)
-            lighting = FindLightingPlane(_clientMobSystem.Mob);
+            lighting = FindLightingPlane(_clientMobSystem.Mob).Plane;
 
-        // The 3D view goes below the lighting too, or on top of everything if that doesn't multiply
+        // The 3D view goes below the lighting too, or on top of everything if there's none
         if (View3D.IsActive && View3D.World.InsertBefore > lighting)
             lighting = View3D.World.InsertBefore;
 

@@ -45,7 +45,8 @@ internal sealed class TileLighting(IView3DOverlay overlay, View3DTiles tiles, Tu
         }
 
         light = AddClientColor(light, sprite);
-        return new Color(Math.Clamp(light.R, LeastLight.R, 1), Math.Clamp(light.G, LeastLight.G, 1), Math.Clamp(light.B, LeastLight.B, 1));
+        var least = tiles.ShowsUnlit ? Color.Black : LeastLight;
+        return new Color(Math.Clamp(light.R, least.R, 1), Math.Clamp(light.G, least.G, 1), Math.Clamp(light.B, least.B, 1));
     }
 
     /// <summary>

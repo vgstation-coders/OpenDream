@@ -272,6 +272,8 @@ namespace OpenDreamRuntime.Procs {
                         });
                     } else if (destination.TryGetValueAsDreamObject<DreamObjectClient>(out var client)) {
                         client.ClientVerbs.Add(val);
+                    } else if (!destination.IsNull) {
+                        throw new DMException("Invalid location in new/verb(location).");
                     }
 
                     state.Push(val);

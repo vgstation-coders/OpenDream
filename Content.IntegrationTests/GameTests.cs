@@ -13,13 +13,13 @@ using Robust.Shared.GameObjects;
 namespace Content.IntegrationTests;
 
 /// <summary>
-/// Tests of a server and a client connected to it. They share one server, as a process can't start a second.
+/// Tests of a server and a client connected to it
 /// </summary>
 [TestFixture]
-[Parallelizable(ParallelScope.Self)]
+[Parallelizable(ParallelScope.Self)] // The tests share one server, as a process can't start a second
 public sealed partial class GameTests : ContentIntegrationTest {
-    private ClientIntegrationInstance _client = default!;
-    private ServerIntegrationInstance _server = default!;
+    private ClientIntegrationInstance _client;
+    private ServerIntegrationInstance _server;
 
     [OneTimeSetUp]
     public async Task Connect() {
