@@ -233,7 +233,7 @@ public struct ParsedKeybind {
     /// </summary>
     public static bool Types(Key key, bool ctrlOrAlt, bool up) {
         return key switch {
-            Keyboard.Key.BackSpace or Keyboard.Key.Delete or Keyboard.Key.Return => !up,
+            Keyboard.Key.BackSpace or Keyboard.Key.Delete or Keyboard.Key.Return or Keyboard.Key.NumpadEnter => !up,
             Keyboard.Key.Shift or Keyboard.Key.Control or Keyboard.Key.Alt => true,
             Keyboard.Key.Space => !ctrlOrAlt && !up,
             _ when IsCharacter(key) => !ctrlOrAlt,
@@ -243,7 +243,9 @@ public struct ParsedKeybind {
 
     public static bool IsCharacter(Key key) {
         return key is (>= Keyboard.Key.A and <= Keyboard.Key.Z) or (>= Keyboard.Key.Num0 and <= Keyboard.Key.Num9) or
-            Keyboard.Key.SemiColon or Keyboard.Key.Comma or Keyboard.Key.Period or Keyboard.Key.Tilde;
+            Keyboard.Key.SemiColon or Keyboard.Key.Comma or Keyboard.Key.Period or Keyboard.Key.Tilde or
+            Keyboard.Key.Slash or Keyboard.Key.BackSlash or Keyboard.Key.LBracket or Keyboard.Key.RBracket or
+            Keyboard.Key.Apostrophe or Keyboard.Key.Equal or Keyboard.Key.Minus;
     }
 
     public static ParsedKeybind Parse(string keybind) {
