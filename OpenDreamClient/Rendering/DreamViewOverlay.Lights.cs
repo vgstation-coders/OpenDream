@@ -231,6 +231,8 @@ internal sealed partial class DreamViewOverlay {
         _lightInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.Light).InstanceUnique();
         _lightmapInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.Lightmap).InstanceUnique();
 
+        InitGlow();
+
         _cvars.OnValueChanged(OpenDreamCVars.LightShadows, value => {
             _lightShadows = value;
             _lightSettingsDirty = true;
@@ -258,7 +260,7 @@ internal sealed partial class DreamViewOverlay {
         _lightsChanged = false;
         // Not only once the game's lighting has been seen: that may all be on tiles that are only seen by this light
         var wanted = _lightmapSpritesSeen || _entityManager.Count<DreamLightsComponent>() > 0 ||
-                     _entityManager.HasComponent<DreamSkiesComponent>(gridUid);
+                     _entityManager.HasComponent<DreamSkiesComponent>(gridUid) || WantsGlow;
         _lightmapSpritesSeen = false;
         if (!wanted) {
             _tileInfoDirty |= wasActive; // Tiles may have been seen by the light there was
@@ -299,7 +301,8 @@ internal sealed partial class DreamViewOverlay {
     /// <param name="eyePosition">World position of the eye's centre, mid-glide included</param>
     /// <param name="tiles">The tiles around the view</param>
     /// <param name="seeTurfs">The eye sees every turf, whatever is in the way</param>
-    private void UpdateLightmap(DrawingHandleWorld handle, Vector2 eyePosition, ViewAlgorithm.Tile?[,] tiles, bool seeTurfs) {
+    /// <param name="seeVis">The most invisible things the player sees</param>
+    private void UpdateLightmap(DrawingHandleWorld handle, Vector2 eyePosition, ViewAlgorithm.Tile?[,] tiles, bool seeTurfs, sbyte seeVis) {
         if (!_lightmapActive)
             return;
 
@@ -307,10 +310,11 @@ internal sealed partial class DreamViewOverlay {
 
         if (_lightsChanged)
             DrawLights(handle);
+        var glowChanged = UpdateGlow(handle, seeVis);
 
         // Tiles are drawn around whole coordinates, so a tile's corner is half a tile from them
         FindWallLight(tiles, eyePosition - _lightmapOrigin + new Vector2(0.5f), seeTurfs);
-        if (_lightsChanged || !SameVertices(_wallLightVertices, _lastWallLightVertices))
+        if (_lightsChanged || glowChanged || !SameVertices(_wallLightVertices, _lastWallLightVertices))
             DrawLightmap(handle);
 
         (_wallLightVertices, _lastWallLightVertices) = (_lastWallLightVertices, _wallLightVertices);
@@ -375,6 +379,11 @@ internal sealed partial class DreamViewOverlay {
         }
 
         light = Vector3.Max(light, Vector3.Zero); // Lights can have negative power
+        if (AnyGlows) {
+            light += GlowAt(point);
+            light /= Math.Max(1, Math.Max(light.X, Math.Max(light.Y, light.Z))); // Keeps the color, as lightmap.swsl does
+        }
+
         return new Color(light.X, light.Y, light.Z);
     }
 
@@ -937,6 +946,8 @@ internal sealed partial class DreamViewOverlay {
         _lightmapInstance.SetParameter("shadowLight", _shadowLightRenderTarget!.Texture);
         _lightmapInstance.SetParameter("shownCorners", _shownCornersTexture!);
         _lightmapInstance.SetParameter("hasShadows", _lightShadows);
+        _lightmapInstance.SetParameter("hasGlow", AnyGlows);
+        _lightmapInstance.SetParameter("glow", AnyGlows ? _glowRenderTarget!.Texture : Texture.Black);
 
         handle.RenderInRenderTarget(_lightmapRenderTarget!, () => {
             handle.UseShader(_lightmapInstance);

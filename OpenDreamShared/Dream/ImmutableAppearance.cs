@@ -69,6 +69,11 @@ public sealed class ImmutableAppearance : IEquatable<ImmutableAppearance>, IEqua
     /// <summary> The Transform property of this appearance, in [a,d,b,e,c,f] order</summary>
     [ViewVariables] public readonly float[] Transform = MutableAppearance.Default.Transform;
 
+    /// <summary>
+    /// Lights up what's around it (OPENDREAM_GLOW)
+    /// </summary>
+    public bool Glows => (AppearanceFlags & AppearanceFlags.Glow) != 0;
+
     // PixelOffset2 behaves the same as PixelOffset in top-down mode, so this is used
     public Vector2i TotalPixelOffset => PixelOffset + PixelOffset2;
 

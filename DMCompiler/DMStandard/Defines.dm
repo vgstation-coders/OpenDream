@@ -144,6 +144,7 @@
 #define PASS_MOUSE 		(1<<10)
 #define TILE_MOVER		(1<<11)
 #define OPENDREAM_LIGHTMAP	(1<<20) // Not in BYOND: shows the lights made with opendream_light() on its tile, for players with those on
+#define OPENDREAM_GLOW	(1<<21) // Not in BYOND: lights up what's around it in its own colors, like a laser beam. Players see it, but DM code doesn't.
 
 //Undocumented matrix defines (see https://www.byond.com/forum/post/1881375)
 #define MATRIX_COPY 0
