@@ -50,14 +50,17 @@ internal sealed partial class DreamViewOverlay {
     private const float CloudPace = 0.4f;
 
     private ShaderInstance _weatherInstance = default!;
-    private WeatherNoise? _weatherNoise;
 
     /// <summary>
-    /// The clouds, or null until <see cref="_cloudShapesTask"/> is done. There are no shadows until then.
+    /// Makes the noise and the clouds once, for every map control
+    /// </summary>
+    private static Task<(Rgba32[] Noise, CloudShapes Clouds, Rgba32[] CloudPixels)>? _weatherShapesTask;
+
+    /// <summary>
+    /// The clouds, or null until <see cref="_weatherShapesTask"/> is done. There's no weather to see until then.
     /// </summary>
     private CloudShapes? _cloudShapes;
-    private Task<CloudShapes>? _cloudShapesTask;
-    private OwnedTexture? _cloudShapesTexture;
+    private OwnedTexture? _cloudShapesTexture, _weatherNoiseTexture;
     private bool _weatherFlashes;
 
     /// <summary>
@@ -105,23 +108,33 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Has the clouds made. That takes long enough to be seen, so it isn't done while a frame waits for it.
+    /// Has the noise and the clouds made. That takes long enough to be seen, so it isn't done while a frame waits for it.
     /// </summary>
-    private void InitClouds() {
-        _cloudShapesTask ??= Task.Run(() => new CloudShapes());
-        if (!_cloudShapesTask.IsCompleted)
+    private void InitWeatherShapes() {
+        _weatherShapesTask ??= Task.Run(() => {
+            var clouds = new CloudShapes();
+            return (WeatherNoise.MakePixels(), clouds, clouds.MakePixels());
+        });
+        if (!_weatherShapesTask.IsCompleted)
             return;
 
-        var size = new Vector2i(CloudShapes.Size, CloudShapes.Size);
-
 #pragma warning disable RA0004 // It's completed, so this doesn't wait
-        _cloudShapes = _cloudShapesTask.Result;
+        (var noise, _cloudShapes, var cloudPixels) = _weatherShapesTask.Result;
 #pragma warning restore RA0004
-        _cloudShapesTexture = _clyde.CreateBlankTexture<Rgba32>(size, "Cloud Shapes", new TextureLoadParameters {
-            Srgb = false,
-            SampleParameters = new TextureSampleParameters { Filter = true, WrapMode = TextureWrapMode.Repeat }
-        });
-        _cloudShapesTexture.SetSubImage(Vector2i.Zero, size, _cloudShapes.MakePixels());
+        _weatherNoiseTexture = CreateTexture("Weather Noise", WeatherNoise.Size, noise);
+        _cloudShapesTexture = CreateTexture("Cloud Shapes", CloudShapes.Size, cloudPixels);
+        return;
+
+        OwnedTexture CreateTexture(string name, int width, Rgba32[] pixels) {
+            var size = new Vector2i(width, width);
+            var texture = _clyde.CreateBlankTexture<Rgba32>(size, name, new TextureLoadParameters {
+                Srgb = false,
+                SampleParameters = new TextureSampleParameters { Filter = true, WrapMode = TextureWrapMode.Repeat }
+            });
+
+            texture.SetSubImage(Vector2i.Zero, size, pixels);
+            return texture;
+        }
     }
 
     /// <summary>
@@ -144,9 +157,8 @@ internal sealed partial class DreamViewOverlay {
             _weather = weather.LookAt(now);
             _weatherDrift = weather.DriftAt(now);
             _lightning = weather.LightningBrightnessAt(now, _weatherFlashes);
-            _weatherNoise ??= new WeatherNoise(_clyde);
             if (_cloudShapes == null)
-                InitClouds();
+                InitWeatherShapes();
         } else {
             _weather = default;
             _lightning = 0;
@@ -255,7 +267,7 @@ internal sealed partial class DreamViewOverlay {
             _weatherTilesTexture.SetSubImage(Vector2i.Zero, size, _weatherTiles);
     }
 
-    private bool HasWeather => _lightmapActive && _weather.Falls;
+    private bool HasWeather => _lightmapActive && _weather.Falls && _weatherNoiseTexture != null;
 
     /// <summary>
     /// The plane rain and snow are drawn just below, or null if they go above all of them. That's the one with the lighting,
@@ -314,7 +326,7 @@ internal sealed partial class DreamViewOverlay {
                 Wrap((middle.Y * parallax - drift.Y * blown + speed * time) / cell, WeatherNoise.Size));
         }
 
-        _weatherInstance.SetParameter("noise", _weatherNoise!.Texture);
+        _weatherInstance.SetParameter("noise", _weatherNoiseTexture!);
         _weatherInstance.SetParameter("tiles", _weatherTilesTexture!);
         _weatherInstance.SetParameter("tilesOrigin", (Vector2)_lightmapOrigin);
         _weatherInstance.SetParameter("tilesSize", (Vector2)_lightmapTiles);

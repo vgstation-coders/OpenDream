@@ -1,5 +1,3 @@
-using Robust.Client.Graphics;
-using Robust.Shared.Graphics;
 using SixLabors.ImageSharp.PixelFormats;
 
 namespace OpenDreamClient.Rendering;
@@ -9,7 +7,7 @@ namespace OpenDreamClient.Rendering;
 /// Its red is smooth, for gusts and haze, and has as many pixels of any value as of any other. Its other colors are different for
 /// every pixel.
 /// </summary>
-internal sealed class WeatherNoise {
+internal static class WeatherNoise {
     /// <summary>
     /// As in weather_noise.swsl
     /// </summary>
@@ -23,9 +21,10 @@ internal sealed class WeatherNoise {
         new(-1, 0), new(-0.7071f, -0.7071f), new(0, -1), new(0.7071f, -0.7071f)
     ];
 
-    public Texture Texture { get; }
-
-    public WeatherNoise(IClyde clyde) {
+    /// <summary>
+    /// The texture's pixels. They take long enough to make to be seen, so that isn't done while a frame waits for it.
+    /// </summary>
+    public static Rgba32[] MakePixels() {
         var smooth = MakeSmooth();
 
         var state = 0x9E3779B9u;
@@ -37,12 +36,7 @@ internal sealed class WeatherNoise {
             }
         }
 
-        var texture = clyde.CreateBlankTexture<Rgba32>(new(Size, Size), "Weather Noise", new TextureLoadParameters {
-            Srgb = false,
-            SampleParameters = new TextureSampleParameters { Filter = true, WrapMode = TextureWrapMode.Repeat }
-        });
-        texture.SetSubImage(Vector2i.Zero, new(Size, Size), pixels);
-        Texture = texture;
+        return pixels;
     }
 
     private static float[] MakeSmooth() {
