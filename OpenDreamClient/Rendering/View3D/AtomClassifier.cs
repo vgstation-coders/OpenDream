@@ -10,7 +10,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// atom to be known.
 /// </summary>
 internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesManager rules, View3DTiles tiles,
-    View3DSight sight, ModelIcons icons, ModelLayout models, CardShadows shadows, UnderFloor underFloor) {
+    View3DSight sight, ModelIcons icons, ModelLayout models, CardShadows shadows, UnderFloor underFloor, WaterTiles water) {
     /// <summary>
     /// What's known about the atom being classified
     /// </summary>
@@ -73,7 +73,7 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesMa
     /// <param name="outOfSight">The atom's tile isn't drawn, but the player's sight flags let them see the atom anyway</param>
     public void Classify(int firstSprite, Vector2 atomBase, Vector2i tile, bool isTurf, bool opaque, bool outOfSight) {
         var sprites = overlay.Sprites;
-        if (firstSprite >= sprites.Count)
+        if (firstSprite >= sprites.Count || !water.Take(firstSprite, atomBase, tile, isTurf))
             return;
 
         var sprite = sprites[^1];
@@ -146,7 +146,7 @@ internal sealed class AtomClassifier(IView3DOverlay overlay, ClientView3DRulesMa
             atom.Kind = View3DKind.Grating;
         } else if (atom.IsTurf) {
             atom.Kind = View3DKind.Flat;
-        } else if (LiesFlat(sprite.Plane, sprite.Layer) || rules.Current.Flat.Match(sprite)) {
+        } else if (LiesFlat(sprite.Plane, sprite.Layer) || rules.Current.Flat.Match(sprite) || water.IsPlainSurface(sprite)) {
             atom.IsOnWall = IsOnWall(atom);
             atom.Kind = atom.IsOnWall ? View3DKind.Block : View3DKind.Flat;
         } else {

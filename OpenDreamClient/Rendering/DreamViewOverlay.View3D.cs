@@ -27,6 +27,13 @@ internal sealed partial class DreamViewOverlay : IView3DOverlay {
     private int _drawScale = 1;
 
     /// <summary>
+    /// The shader that fills a sprite's shape with the light on it
+    /// </summary>
+    private readonly ShaderInstance _silhouetteInstance;
+
+    private readonly List<RendererMetaData> _reflected = new();
+
+    /// <summary>
     /// The tiles whose visibility is worked out and whose turfs are drawn: the view, or what the 3D camera sees
     /// </summary>
     private ViewRange _tileViewRange;
@@ -145,6 +152,12 @@ internal sealed partial class DreamViewOverlay : IView3DOverlay {
                 drawMatrix = View3D.MoveCard(drawMatrix, sprite, renderTargetSize);
         }
 
+        if (project3D && View3D.IsActive && !_fillingClickMap && sprite.View3D.IsWading) {
+            handle.UseShader(shader ?? IconInstance);
+            if (View3D.TryDrawWading(handle, texture, size, drawMatrix, color, sprite, renderTargetSize, isPicture: shader != _silhouetteInstance))
+                return;
+        }
+
         if (_drawScale != 1)
             drawMatrix *= Matrix3x2.CreateScale(_drawScale);
 
@@ -167,6 +180,34 @@ internal sealed partial class DreamViewOverlay : IView3DOverlay {
 
         handle.SetTransform(drawMatrix);
         handle.DrawTextureRect(texture, Box2.FromDimensions(Vector2.Zero, size), color);
+    }
+
+    /// <summary>
+    /// Has the 3D view's water show what's below it, and what it reflects, which is drawn here. Comes before the plane the water
+    /// is on.
+    /// </summary>
+    /// <param name="handle">Draws onto the planes below</param>
+    /// <param name="worldAABB">The part of the map the 2D view shows</param>
+    /// <param name="scene">The planes below</param>
+    private void PrepareWater(DrawingHandleWorld handle, Box2 worldAABB, IRenderTexture scene) {
+        if (!View3D.FindReflected(_reflected))
+            return;
+
+        var target = _renderTargetPool.Rent(scene.Size);
+        _renderTargetPool.ReturnAtEndOfFrame(target);
+        handle.RenderInRenderTarget(target, () => {
+            _drawScale = ViewScale;
+            View3D.BeginReflections();
+            foreach (var sprite in _reflected) {
+                if (!sprite.OnlyInShadow && !sprite.HasRenderSource)
+                    DrawIcon(handle, target.Size / ViewScale, sprite, -worldAABB.BottomLeft, project3D: true);
+            }
+
+            View3D.EndReflections();
+            _drawScale = 1;
+        }, new Color());
+
+        View3D.SetWaterPictures(scene.Texture, target.Texture);
     }
 
     /// <summary>

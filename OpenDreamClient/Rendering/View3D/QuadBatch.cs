@@ -30,6 +30,11 @@ internal sealed class QuadBatch(IView3DOverlay overlay, View3DCamera camera) {
     private Vector2i _targetSize;
 
     /// <summary>
+    /// Quads are drawn as the water reflects them: upside down, below its surface
+    /// </summary>
+    public bool IsMirrored;
+
+    /// <summary>
     /// Sets what's drawn onto
     /// </summary>
     /// <param name="handle">Draws onto the current render target</param>
@@ -83,9 +88,15 @@ internal sealed class QuadBatch(IView3DOverlay overlay, View3DCamera camera) {
     }
 
     public void Queue(Texture source, ShaderInstance? shader, Color[] colors, Vector3[] corners, Vector2[] uvs) {
+        if (IsMirrored && corners[0].Z > WaterDrawer.Level && corners[0].Z == corners[2].Z && corners[1].Z == corners[2].Z)
+            return; // The top of something, which can't be seen from the water
+
         var projected = _projected;
         for (var i = 0; i < 4; i++) {
-            if (!camera.Project(corners[i], out var point, out _))
+            var corner = corners[i];
+            if (IsMirrored)
+                corner.Z = WaterDrawer.Mirror(corner.Z);
+            if (!camera.Project(corner, out var point, out _))
                 return;
 
             projected[i] = camera.MapToTarget(point, _targetSize) * overlay.DrawScale;
