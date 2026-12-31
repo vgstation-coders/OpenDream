@@ -1044,12 +1044,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         // Visible turf sprites
         var seeTurfs = (sight & SightFlags.SeeTurfs) != 0;
+        var glows = _lightmapActive && AnyGlows;
         foreach (var tile in tiles) {
             if (tile == null || blind)
                 continue;
 
             Vector2i tilePos = eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY);
-            if (seeTurfs || tile.IsVisible)
+            if (glows && (seeTurfs || tile.IsVisible))
                 AddHalo(tilePos, _mapSystem.GridTileToWorld(gridUid, grid, tilePos).Position - Vector2.One, shadowMasked: !seeTurfs);
             if (!seeTurfs && !IsTileDrawn(tile))
                 continue;

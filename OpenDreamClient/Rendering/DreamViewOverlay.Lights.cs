@@ -316,7 +316,7 @@ internal sealed partial class DreamViewOverlay {
         FindWallLight(tiles, eyePosition - _lightmapOrigin + new Vector2(0.5f), seeTurfs);
         if (_lightsChanged || glowChanged || !SameVertices(_wallLightVertices, _lastWallLightVertices)) {
             DrawLightmapTo(handle, _lightmapRenderTarget!, _lightmapInstance, AnyGlows ? _groundGlowRenderTarget : null, isHalo: false);
-            if (AnyGlows)
+            if (AnyGlows && _secondaryMap == null)
                 DrawHalo(handle);
         }
 
@@ -382,8 +382,10 @@ internal sealed partial class DreamViewOverlay {
         }
 
         light = Vector3.Max(light, Vector3.Zero); // Lights can have negative power
-        if (AnyGlows)
-            light = Vector3.Min(light + GlowAt(point), Vector3.One);
+        if (AnyGlows) {
+            light += GlowAt(point);
+            light /= Math.Max(1, Math.Max(light.X, Math.Max(light.Y, light.Z))); // Keeps the color, as lightmap.swsl does
+        }
 
         return new Color(light.X, light.Y, light.Z);
     }

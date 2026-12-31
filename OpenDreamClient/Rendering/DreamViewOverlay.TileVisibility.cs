@@ -29,6 +29,7 @@ internal partial class DreamViewOverlay {
         if ((view.Sight & SightFlags.SeeTurfs) != 0)
             return true;
 
+        UpdateSightLines(view);
         var offset = point - EyeTileCorner(view);
         return IsTileDrawn(new Vector2i((int)MathF.Floor(offset.X), (int)MathF.Floor(offset.Y))) && !IsInShadow(view, point);
     }
@@ -37,7 +38,18 @@ internal partial class DreamViewOverlay {
     /// Whether the player sees a movable at a point on the map that its icon covers
     /// </summary>
     public bool SeesMovableAt(EntityUid movable, Vector2 point) {
-        if (_lastView is not { } view || (view.Sight & SightFlags.Blind) != 0)
+        if (_lastView is not { } view)
+            return false;
+
+        UpdateSightLines(view);
+        return SeesMovableAt(view, movable, point);
+    }
+
+    /// <summary>
+    /// The same, for many at once: <see cref="UpdateSightLines"/> goes before them
+    /// </summary>
+    private bool SeesMovableAt(View view, EntityUid movable, Vector2 point) {
+        if ((view.Sight & SightFlags.Blind) != 0)
             return false;
         if (SightSeesEverywhere(movable, view.Mob, view.Sight))
             return true;
@@ -47,14 +59,22 @@ internal partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Whether a point is hidden by the shadow mask, see DreamViewOverlay.Shadows.cs
+    /// Has <see cref="IsInShadow(View, Vector2)"/> go by what the player sees now
+    /// </summary>
+    private void UpdateSightLines(View view) {
+        if (_shadowMaskActive && _tileInfo != null)
+            _sightLines.Update(_tileInfo, _tileViewRange.Center + Vector2i.One, view.EyePosition - EyeTileCorner(view));
+    }
+
+    /// <summary>
+    /// Whether a point is hidden by the shadow mask, see DreamViewOverlay.Shadows.cs. <see cref="UpdateSightLines"/> goes
+    /// before it.
     /// </summary>
     private bool IsInShadow(View view, Vector2 point) {
         if (!_shadowMaskActive || _tileInfo == null)
             return false;
 
-        var corner = EyeTileCorner(view);
-        var offset = point - corner;
+        var offset = point - EyeTileCorner(view);
         var index = new Vector2i((int)MathF.Floor(offset.X), (int)MathF.Floor(offset.Y)) + _tileViewRange.Center + Vector2i.One;
         if (index.X < 0 || index.Y < 0 || index.X >= _tileInfo.GetLength(0) || index.Y >= _tileInfo.GetLength(1) ||
             _tileInfo[index.X, index.Y] is not { } tile)
@@ -64,7 +84,6 @@ internal partial class DreamViewOverlay {
         if (!IsTileLit(tile))
             return true;
 
-        _sightLines.Update(_tileInfo, _tileViewRange.Center + Vector2i.One, view.EyePosition - corner);
         return !_sightLines.Sees(offset);
     }
 

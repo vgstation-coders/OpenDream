@@ -147,6 +147,14 @@ internal sealed partial class DreamViewOverlay {
             if (_visTurfLightTiles.GetLength(0) != size.X + 2 || _visTurfLightTiles.GetLength(1) != size.Y + 2)
                 _visTurfLightTiles = new ViewAlgorithm.Tile?[size.X + 2, size.Y + 2];
 
+            _visTurfTiles.Clear();
+            if (WantsGlow) { // Which of what glows the camera sees
+                foreach (var turf in appearance.VisTurfs) {
+                    if (turf.Z == appearance.VisTurfs[0].Z)
+                        _visTurfTiles.Add(new Vector2i(turf.X, turf.Y));
+                }
+            }
+
             // The camera is about in the middle of the turfs it sees, and sees all of them
             var eyePosition = new Vector2(lowestTile.X + highestTile.X, lowestTile.Y + highestTile.Y) / 2f;
             UpdateTileLight(gridUid, grid, lowestTile + _tileViewRange.Center);
