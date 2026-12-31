@@ -835,7 +835,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         var shader = IsDrawingCoverage ? GetSpriteShader(sprite, isRendered: true) : GetBlendAndColorShader(sprite, isRendered: true, isGroup: true);
         shader = AddPlaneColor(shader, sprite);
-        handle.UseShader(clientColor?.GetShader(shader, sprite.ColorMatrixToApply, sprite.PlaneAlpha, ref color) ?? shader);
+        handle.UseShader(clientColor?.GetShader(shader, sprite.ColorMatrixToApply, ref color, sprite.PlaneAlpha) ?? shader);
         handle.SetTransform(matrix);
         handle.DrawTextureRect(image.Texture, Box2.FromDimensions(Vector2.Zero, size), color);
     }
