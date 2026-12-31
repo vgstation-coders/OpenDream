@@ -85,12 +85,15 @@ public sealed partial class GameTests {
             });
         }
     }
+
     /// <summary>
-    /// The 3D view stands things up just below the lighting plane, also while that adds its light: vgstation13's night vision
-    /// goggles do that. If it isn't found, the light is stood up with them, over the ground. See Tests/plane_master_hides.dm.
+    /// The 3D view stands things up just below the lighting plane, also while that adds or subtracts its light: vgstation13's
+    /// night vision goggles and mushroom people do that. If it isn't found, the light is stood up with them, over the ground.
+    /// A plane master on another map control isn't it. See Tests/plane_master_hides.dm.
     /// </summary>
     [TestCase(BlendMode.Default, BlendMode.Multiply)]
     [TestCase(BlendMode.Default, BlendMode.Add)]
+    [TestCase(BlendMode.Default, BlendMode.Subtract)]
     [TestCase(BlendMode.Add, BlendMode.Multiply, Description = "A lower plane that adds isn't it, if one multiplies")]
     public async Task View3DFindsLightingPlane(BlendMode lowerPlane, BlendMode lightingPlane) {
         var config = _client.ResolveDependency<IConfigurationManager>();

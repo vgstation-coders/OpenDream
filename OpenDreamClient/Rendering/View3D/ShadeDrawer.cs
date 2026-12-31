@@ -31,6 +31,19 @@ internal sealed class ShadeDrawer(IView3DOverlay overlay, QuadBatch batch, View3
     }
 
     /// <summary>
+    /// Takes the light off ground that's out of sight. For when light isn't multiplied, so it'd show on what covers the ground.
+    /// </summary>
+    public void DrawOnLight() {
+        if (!sight.IsActive || sight.SeesTurfs)
+            return;
+
+        foreach (var shade in sight.Lines.Shades) {
+            if (IsNeeded(shade))
+                QueueOutline(shade, isFog: false);
+        }
+    }
+
+    /// <summary>
     /// Stops clicks on ground that's out of sight
     /// </summary>
     public void BlockClicks() {
@@ -72,7 +85,7 @@ internal sealed class ShadeDrawer(IView3DOverlay overlay, QuadBatch batch, View3
         var isLit = lighting.LightAt(tile) != null; // Otherwise there's only what the player can see in the dark
 
         for (var i = 0; i < 4; i++)
-            _light[i] = isDark ? fogDrawer.LightOn(TileLighting.LeastLight) : isLit ? lighting.LightAtCorner(tile + new Vector2i(i & 1, i >> 1)) : Color.Black;
+            _light[i] = fogDrawer.LightOn(isDark ? TileLighting.LeastLight : isLit ? lighting.LightAtCorner(tile + new Vector2i(i & 1, i >> 1)) : Color.Black);
     }
 
     /// <param name="shade">The part of a tile to cover</param>

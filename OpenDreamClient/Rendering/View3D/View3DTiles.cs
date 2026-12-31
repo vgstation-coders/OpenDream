@@ -118,16 +118,21 @@ internal sealed class View3DTiles {
 
     /// <summary>
     /// The lowest plane above the player's mob whose plane master multiplies onto what's below it (the lighting plane), or
-    /// adds to it if none multiplies. Map atoms on it or above lie on the ground as light. <see cref="int.MaxValue"/> if
-    /// there's none.
+    /// adds or subtracts if none multiplies. Map atoms on it or above lie on the ground as light.
+    /// <see cref="int.MaxValue"/> if there's none.
     /// </summary>
     public int LightingPlane = int.MaxValue;
 
     /// <summary>
-    /// The lighting plane adds to what's below it, as with night vision goggles in vgstation13: what has no light on it shows
-    /// in its own colors, instead of black
+    /// How the lighting plane is blended with what's below it, if there's one: multiplied, added or subtracted
     /// </summary>
-    public bool LightingAdds;
+    public BlendMode LightingBlend = BlendMode.Multiply;
+
+    /// <summary>
+    /// What has no light on it shows in its own colors, instead of black: light is added, as with night vision goggles in
+    /// vgstation13, or subtracted
+    /// </summary>
+    public bool ShowsUnlit => LightingBlend != BlendMode.Multiply;
 
     /// <summary>The tile the player's eye is on</summary>
     public Vector2i EyeTile { get; private set; }

@@ -166,17 +166,19 @@ internal sealed class FogDrawer(IView3DOverlay overlay, QuadBatch batch, ClientV
     }
 
     /// <summary>
-    /// The light to put on fog and dark floor. None if light is added: they'd only be brighter.
+    /// The light to put on what hides the ground. None if light isn't multiplied, as it shows without any then.
     /// </summary>
     public Color LightOn(Color light) {
-        return tiles.LightingAdds ? Color.Black : light;
+        return tiles.ShowsUnlit ? Color.Black : light;
     }
 
     /// <summary>
     /// The color to draw something in for it to look like this once it's lit
     /// </summary>
     public Color Unlit(Color shown, Color light) {
-        if (tiles.LightingAdds) {
+        if (tiles.LightingBlend == BlendMode.Subtract) // LightOn() leaves nothing to subtract
+            return shown;
+        if (tiles.LightingBlend == BlendMode.Add) {
             return new Color(
                 Math.Max(0, shown.R - light.R - _vision.R),
                 Math.Max(0, shown.G - light.G - _vision.G),
