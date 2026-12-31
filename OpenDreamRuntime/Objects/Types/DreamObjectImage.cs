@@ -9,7 +9,7 @@ namespace OpenDreamRuntime.Objects.Types;
 public sealed class DreamObjectImage : DreamObject {
     public EntityUid Entity = EntityUid.Invalid;
     public readonly DMISpriteComponent? SpriteComponent;
-    private DreamObject? _loc; // Not a reference that keeps the loc alive, as in BYOND
+    private DreamObject? _loc; // BYOND doesn't count this as a reference, so neither do we
     private DreamList _overlays;
     private DreamList _underlays;
     private readonly DreamList _visContents;
@@ -384,20 +384,16 @@ public sealed class DreamObjectImage : DreamObject {
                         filterObject.DecRef();
                     } else { // It's a list of filters
                         foreach (var filter in valueList.Enumerate()) {
-                            if (filter.TryGetValueAsDreamObject<DreamObjectFilter>(out _)) {
-                                _filters.Add(filter); // Not made here, so not released here
-                                continue;
+                            if (filter.TryGetValueAsDreamList(out var filterValues)) {
+                                var fromList = DreamObjectFilter.TryCreateFilter(ObjectTree, filterValues);
+                                if (fromList == null)
+                                    continue;
+
+                                _filters.Add(new(fromList));
+                                fromList.DecRef();
+                            } else if (filter.TryGetValueAsDreamObject<DreamObjectFilter>(out var filterObject)) {
+                                _filters.Add(new(filterObject)); // TODO: BYOND copies the filter (ref() returns different values)
                             }
-
-                            if (!filter.TryGetValueAsDreamList(out var filterValues))
-                                continue;
-
-                            var filterObject = DreamObjectFilter.TryCreateFilter(ObjectTree, filterValues);
-                            if (filterObject == null)
-                                continue;
-
-                            _filters.Add(new(filterObject));
-                            filterObject.DecRef(); // Release the one made here, now that it is added
                         }
                     }
                 } else if (!value.IsNull) {

@@ -29,6 +29,11 @@ internal sealed class GroundDrawer(IView3DOverlay overlay, View3DTiles tiles, Wo
     private int _nextFog;
 
     /// <summary>
+    /// The light still has to be taken off ground that's out of sight
+    /// </summary>
+    private bool _shadesLight;
+
+    /// <summary>
     /// Forgets the last frame's sprites
     /// </summary>
     public void Clear() {
@@ -42,6 +47,7 @@ internal sealed class GroundDrawer(IView3DOverlay overlay, View3DTiles tiles, Wo
     public void Begin(DreamPlane plane) {
         holes.DrawSides(plane);
         _nextFog = 0;
+        _shadesLight = false;
         if (plane == world.Plane)
             _pass = PlanePass.World;
         else if (tiles.LightingPlane != int.MaxValue && overlay.Planes.GetValueOrDefault(tiles.LightingPlane) == plane)
@@ -56,8 +62,10 @@ internal sealed class GroundDrawer(IView3DOverlay overlay, View3DTiles tiles, Wo
             fogDrawer.FindVision();
         } else {
             standing.Restart();
-            if (!overlay.IsDrawingCoverage) // It's the same as for the plane itself
+            if (!overlay.IsDrawingCoverage) { // It's the same as for the plane itself
                 standing.Collect(world.Plane!.Sprites);
+                _shadesLight = tiles.ShowsUnlit; // Without light, the ground is covered no less
+            }
         }
 
         fogDrawer.DrawUnder(_pass);
@@ -87,6 +95,7 @@ internal sealed class GroundDrawer(IView3DOverlay overlay, View3DTiles tiles, Wo
         if (_pass == PlanePass.None || sprite is { IsScreen: false, View3D: { StandsUp: false, Seen: View3DSeen.Normally } })
             return;
 
+        ShadeLight();
         while (_pass == PlanePass.Light && standing.Next is { } next && (sprite.IsScreen || WorldPlane.DrawOrder(next, sprite) <= 0)) {
             DrawFogBehind(next);
             standing.DrawNext(handle, renderTargetSize);
@@ -99,6 +108,7 @@ internal sealed class GroundDrawer(IView3DOverlay overlay, View3DTiles tiles, Wo
     /// Draws what's left to draw, after a plane's sprites
     /// </summary>
     public void End(DrawingHandleWorld handle, Vector2i renderTargetSize) {
+        ShadeLight();
         while (_pass == PlanePass.Light && standing.Next is { } next) {
             DrawFogBehind(next);
             standing.DrawNext(handle, renderTargetSize);
@@ -112,6 +122,17 @@ internal sealed class GroundDrawer(IView3DOverlay overlay, View3DTiles tiles, Wo
         }
 
         _pass = PlanePass.None;
+    }
+
+    /// <summary>
+    /// Draws the cover over ground that's out of sight onto the lighting plane, once: after the lighting that lies flat
+    /// </summary>
+    private void ShadeLight() {
+        if (!_shadesLight)
+            return;
+
+        _shadesLight = false;
+        shade.DrawOnLight();
     }
 
     private void DrawFogBehind(RendererMetaData sprite) {
