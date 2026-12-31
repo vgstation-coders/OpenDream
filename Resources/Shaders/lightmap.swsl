@@ -12,6 +12,10 @@ uniform sampler2D shadowLight;
 // lights with negative power.
 uniform sampler2D shownCorners;
 uniform bool hasShadows; // Otherwise that's all the light there is
+// OPENDREAM_GLOW: the light of what glows. It goes over the rest, and isn't limited to what BYOND would show.
+uniform sampler2D glow;
+uniform bool hasGlow;
+uniform bool isHalo; // This draws the halo over the lighting, instead of the lightmap
 
 // How far from a wall the light on it is taken, in tiles
 const highp float INSET = 0.08;
@@ -62,7 +66,20 @@ highp vec3 lightAt(highp vec2 point) {
     return max(max(texture2D(TEXTURE, at).rgb, texture2D(shadowLight, at).rgb), 0.0);
 }
 
-void fragment() {
+// The more there is, the less any more of it adds, so many beams together keep their color
+highp vec3 glowAt(highp vec2 point) {
+    highp vec3 light = max(texture2D(glow, here + (point - inTile) * tileSize).rgb, 0.0);
+    highp float brightest = max(light.r, max(light.g, light.b));
+
+    return brightest <= 0.0001 ? vec3(0.0) : light * ((1.0 - exp(-brightest)) / brightest);
+}
+
+highp vec3 takeFrom(highp vec2 point, bool glows) {
+    return glows ? glowAt(point) : lightAt(point);
+}
+
+// The light on a floor, or on the sides of a wall that the player sees
+highp vec3 shownLight(bool glows) {
     highp vec3 light;
 
     if (sides.x + sides.y + sides.z + sides.w > 0.0) {
@@ -74,20 +91,38 @@ void fragment() {
         highp vec4 cornerWeight = corners * (nearCorner * nearCorner + 0.0001);
         highp vec2 along = clamp(inTile, 0.02, 0.98);
 
-        light = lightAt(vec2(along.x, -INSET)) * weight.x +
-                lightAt(vec2(along.x, 1.0 + INSET)) * weight.y +
-                lightAt(vec2(-INSET, along.y)) * weight.z +
-                lightAt(vec2(1.0 + INSET, along.y)) * weight.w +
-                lightAt(vec2(-INSET, -INSET)) * cornerWeight.x +
-                lightAt(vec2(1.0 + INSET, -INSET)) * cornerWeight.y +
-                lightAt(vec2(-INSET, 1.0 + INSET)) * cornerWeight.z +
-                lightAt(vec2(1.0 + INSET, 1.0 + INSET)) * cornerWeight.w;
+        light = takeFrom(vec2(along.x, -INSET), glows) * weight.x +
+                takeFrom(vec2(along.x, 1.0 + INSET), glows) * weight.y +
+                takeFrom(vec2(-INSET, along.y), glows) * weight.z +
+                takeFrom(vec2(1.0 + INSET, along.y), glows) * weight.w +
+                takeFrom(vec2(-INSET, -INSET), glows) * cornerWeight.x +
+                takeFrom(vec2(1.0 + INSET, -INSET), glows) * cornerWeight.y +
+                takeFrom(vec2(-INSET, 1.0 + INSET), glows) * cornerWeight.z +
+                takeFrom(vec2(1.0 + INSET, 1.0 + INSET), glows) * cornerWeight.w;
         light /= dot(weight + cornerWeight, vec4(1.0));
     } else {
-        light = lightAt(inTile);
+        light = takeFrom(inTile, glows);
     }
 
-    light = max(min(light + HALF_STEP, mostAt(here)), 0.0);
+    return light;
+}
+
+void fragment() {
+    if (isHalo) {
+        highp vec3 halo = shownLight(true);
+        highp float brightest = max(halo.r, max(halo.g, halo.b));
+
+        // Seen through where it's faint, rather than added, so it never washes out what's bright
+        COLOR = zFromSrgb(vec4(halo / max(brightest, 0.0001), brightest));
+        return;
+    }
+
+    highp vec3 light = max(min(shownLight(false) + HALF_STEP, mostAt(here)), 0.0);
+    if (hasGlow) {
+        light += shownLight(true);
+        // No more than full brightness, keeping the color, as the lights do
+        light /= max(1.0, max(light.r, max(light.g, light.b)));
+    }
 
     COLOR = zFromSrgb(vec4(light, 1.0));
 }

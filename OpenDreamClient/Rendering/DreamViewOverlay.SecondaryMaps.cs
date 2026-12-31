@@ -75,7 +75,7 @@ internal sealed partial class DreamViewOverlay {
 
         try {
             RefreshRenderTargets(viewportSize, viewportSize);
-            UpdateSecondaryLightmap(worldHandle, view);
+            UpdateSecondaryLightmap(worldHandle, view, seeVis);
             CollectSecondaryMapSprites(view, worldAABB, seeVis);
             ClearPlanes();
             ProcessSprites(worldHandle, viewportSize, worldAABB);
@@ -134,7 +134,7 @@ internal sealed partial class DreamViewOverlay {
     /// Lights the turfs a camera shows as the default map's are lit (OD-native lighting): a lightmap over the turfs in the
     /// first of the map's screen objects that has some
     /// </summary>
-    private void UpdateSecondaryLightmap(DrawingHandleWorld handle, SecondaryMapView view) {
+    private void UpdateSecondaryLightmap(DrawingHandleWorld handle, SecondaryMapView view, sbyte seeVis) {
         foreach (EntityUid uid in _screenOverlaySystem.ScreenObjects) {
             if (!_spriteQuery.TryGetComponent(uid, out var sprite) || sprite.ScreenLocation?.MapControl is not { } mapControl ||
                 !mapControl.Equals(view.MapId, StringComparison.OrdinalIgnoreCase) ||
@@ -150,7 +150,7 @@ internal sealed partial class DreamViewOverlay {
             // The camera is about in the middle of the turfs it sees, and sees all of them
             var eyePosition = new Vector2(lowestTile.X + highestTile.X, lowestTile.Y + highestTile.Y) / 2f;
             UpdateTileLight(gridUid, grid, lowestTile + _tileViewRange.Center);
-            UpdateLightmap(handle, eyePosition, _visTurfLightTiles, seeTurfs: true);
+            UpdateLightmap(handle, eyePosition, _visTurfLightTiles, seeTurfs: true, seeVis);
             return;
         }
 

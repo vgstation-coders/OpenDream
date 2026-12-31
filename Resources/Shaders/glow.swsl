@@ -1,0 +1,57 @@
+preset raw;
+// As in light.swsl, the light comes out negative
+blend_mode subtract;
+
+// OPENDREAM_GLOW: each quad is the light of a sprite that glows. TEXTURE is white where a tile stops light, a pixel each.
+const highp float REACH = 3.0; // As GlowReach
+
+uniform highp vec2 wallsSize; // In tiles
+uniform highp vec4 falloff; // How strong the light is and how fast it fades, twice
+
+varying highp vec2 position;
+varying highp vec2 middle;
+varying highp vec2 axis; // From there to the end of the sprite
+varying highp vec3 glowColor;
+varying highp float nearWalls;
+
+void vertex() {
+    position = VERTEX;
+    middle = tCoord2;
+    axis = tCoord;
+    glowColor = modulate.rgb;
+    nearWalls = modulate.a;
+    VERTEX = apply_mvp(VERTEX);
+}
+
+bool isWall(highp vec2 point) {
+    return texture2D(TEXTURE, (floor(point) + 0.5) / wallsSize).r > 0.5;
+}
+
+// The light here of one point of the sprite
+highp float lightFrom(highp vec2 source) {
+    highp vec2 toSource = source - position;
+    highp float squared = dot(toSource, toSource);
+    if (squared >= REACH * REACH)
+        return 0.0;
+
+    if (nearWalls > 0.5) {
+        for (int i = 1; i <= 10; i++) {
+            if (isWall(position + toSource * (float(i) * 0.1)))
+                return 0.0;
+        }
+    }
+
+    highp float strength = falloff.x * exp(-squared * falloff.y) + falloff.z * exp(-squared * falloff.w);
+
+    return strength * (1.0 - smoothstep(0.7, 1.0, sqrt(squared) / REACH));
+}
+
+void fragment() {
+    // A few points along it, so that its shadows are soft and there are no gaps in a line of them
+    highp float light = (lightFrom(middle - axis * 0.75) + lightFrom(middle - axis * 0.25) +
+                         lightFrom(middle + axis * 0.25) + lightFrom(middle + axis * 0.75)) * 0.25;
+    if (light <= 0.0)
+        discard;
+
+    COLOR = vec4(-glowColor * light, 1.0);
+}

@@ -859,6 +859,15 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     : lightArgs[1].ToLowerInvariant() is "on" or "1" or "true");
                 break;
 
+            case not null when fullCommand.StartsWith(".glow"):
+                // Not a BYOND command: has laser beams and the like light up what's around them, or not
+                string[] glowArgs = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var glows = glowArgs.Length < 2
+                    ? _configurationManager.GetCVar(OpenDreamCVars.Glow) <= 0
+                    : glowArgs[1].ToLowerInvariant() is "on" or "1" or "true";
+                _configurationManager.SetCVar(OpenDreamCVars.Glow, glows ? OpenDreamCVars.Glow.DefaultValue : 0f);
+                break;
+
             case not null when fullCommand.StartsWith(".view3d"):
                 // Not a BYOND command: draws the map through OpenDream's tilted 3D camera, or turns it
                 string[] view3DArgs = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

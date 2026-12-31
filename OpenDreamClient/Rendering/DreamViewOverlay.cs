@@ -134,6 +134,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             BlendInsetOverlay = "blend_inset_overlay",
             KeepTogether = "keep_together",
             Light = "light",
+            Glow = "glow",
             Lightmap = "lightmap",
             PlaneColorMatrix = "plane_color_matrix",
             PlaneCoverage = "plane_coverage",
@@ -302,7 +303,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         else if (View3D.IsActive)
             View3D.Sight.Update(pixelShadows, (sight & SightFlags.SeeTurfs) != 0, tiles, EyeTileCorner(_lastView), eyeCoords.Position);
 
-        UpdateLightmap(worldHandle, eyeCoords.Position, tiles, (sight & SightFlags.SeeTurfs) != 0);
+        UpdateLightmap(worldHandle, eyeCoords.Position, tiles, (sight & SightFlags.SeeTurfs) != 0, seeVis);
 
         CollectVisibleSprites(tiles, gridUid, grid, eyeTile, mob, seeVis, sight, worldAABB, lookupAABB);
         ApplyClientColor();
@@ -1046,10 +1047,13 @@ internal sealed partial class DreamViewOverlay : Overlay {
         foreach (var tile in tiles) {
             if (tile == null || blind)
                 continue;
+
+            Vector2i tilePos = eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY);
+            if (seeTurfs || tile.IsVisible)
+                AddHalo(tilePos, _mapSystem.GridTileToWorld(gridUid, grid, tilePos).Position - Vector2.One, shadowMasked: !seeTurfs);
             if (!seeTurfs && !IsTileDrawn(tile))
                 continue;
 
-            Vector2i tilePos = eyeTile.GridIndices + (tile.DeltaX, tile.DeltaY);
             TileRef tileRef = _mapSystem.GetTileRef(gridUid, grid, tilePos);
             MapCoordinates worldPos = _mapSystem.GridTileToWorld(gridUid, grid, tilePos);
             var flick = _appearanceSystem.GetTurfFlick(tilePos.X, tilePos.Y, (int) worldPos.MapId);
