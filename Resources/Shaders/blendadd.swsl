@@ -3,6 +3,7 @@ blend_mode add;
 
 #include "/Shaders/rendered_colors.swsl"
 #include "/Shaders/sprite_edge.swsl"
+#include "/Shaders/plane_color.swsl"
 
 uniform lowp mat4 colorMatrix;
 uniform lowp vec4 offsetVector; // The final row of the 4x5 matrix it kinda is
@@ -36,10 +37,12 @@ void fragment() {
     highp vec4 atomColor = zToSrgb(MODULATE);
 
     // A matrix can make a color brighter than full. BYOND limits it before the alpha.
-    highp vec3 added = clamp(COLOR.rgb * atomColor.rgb, 0.0, 1.0);
+    highp vec4 added = clamp(COLOR * atomColor, 0.0, 1.0);
+    if (hasPlaneColor)
+        added = withPlaneColor(added, vec4(0.0)); // What's behind has the added color already
 
     // The engine adds rgb * alpha to the color, but alpha * alpha to the alpha
-    highp float root = sqrt(clamp(COLOR.a * atomColor.a, 0.0, 1.0));
-    COLOR = vec4(added * root, root);
+    highp float root = sqrt(added.a);
+    COLOR = vec4(added.rgb * root, root);
     MODULATE = vec4(1.0);
 }

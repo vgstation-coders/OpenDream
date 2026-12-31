@@ -54,15 +54,14 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     }
 
     /// <summary>
-    /// Fades one of this plane's sprites that's drawn somewhere else as the plane master fades the plane, and lets the mouse
-    /// through it if the plane master does
+    /// Colors and fades one of this plane's sprites that's drawn somewhere else as the plane master does the plane, and lets
+    /// the mouse through it if the plane master does
     /// </summary>
-    public void ApplyMasterTo(RendererMetaData sprite) {
-        if (Master == null)
-            return;
-
-        sprite.AlphaToApply *= Master.AlphaToApply * Master.ColorToApply.A;
-        if (Master.MouseOpacity == MouseOpacity.Transparent)
+    /// <param name="sprite">The sprite</param>
+    /// <param name="masterColor">The colors of <see cref="Master"/>, or null if there's none</param>
+    public void ApplyMasterTo(RendererMetaData sprite, PlaneColor? masterColor) {
+        masterColor?.ApplyTo(sprite);
+        if (Master?.MouseOpacity == MouseOpacity.Transparent)
             sprite.MouseOpacity = MouseOpacity.Transparent;
     }
 

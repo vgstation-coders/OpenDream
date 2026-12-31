@@ -33,6 +33,11 @@ internal sealed class WorldPlane(IView3DOverlay overlay, View3DTiles tiles, ICly
     public int InsertBefore { get; private set; } = int.MaxValue;
 
     /// <summary>
+    /// The colors of this frame's plane masters, and of the last frame's
+    /// </summary>
+    private List<PlaneColor> _colors = new(), _lastColors = new();
+
+    /// <summary>
     /// Readies the plane for this frame, and works out where it goes among the planes
     /// </summary>
     /// <param name="size">The planes' render target size</param>
@@ -75,15 +80,40 @@ internal sealed class WorldPlane(IView3DOverlay overlay, View3DTiles tiles, ICly
 
     /// <summary>
     /// Puts the sprites in order, once all of them and the plane masters are there. The master of the plane a sprite would be
-    /// on in 2D can still hide it: vgstation13 hides ghosts that way.
+    /// on in 2D still colors it, as vgstation13 has client.color do, and can hide it: that's how it hides ghosts.
     /// </summary>
     public void Finish() {
+        (_lastColors, _colors) = (_colors, _lastColors);
+        _colors.Clear();
+
+        int? planeIndex = null;
+        DreamPlane? plane = null;
+        PlaneColor? color = null;
         foreach (var sprite in Plane!.Sprites) {
-            if (overlay.Planes.TryGetValue(sprite.Plane, out var plane))
-                plane.ApplyMasterTo(sprite);
+            if (planeIndex != sprite.Plane) {
+                planeIndex = sprite.Plane;
+                plane = overlay.Planes.GetValueOrDefault(sprite.Plane);
+                color = plane?.Master is { } master ? FindColor(master) : null;
+            }
+
+            plane?.ApplyMasterTo(sprite, color);
         }
 
         Plane.Sprites.Sort(DrawOrder);
+    }
+
+    /// <summary>
+    /// The colors of a plane master. Those that look the same share them, also with the last frame's, and so their sprites'
+    /// shaders.
+    /// </summary>
+    private PlaneColor FindColor(RendererMetaData master) {
+        var color = _colors.Find(color => color.IsOf(master));
+        if (color == null) {
+            color = _lastColors.Find(color => color.IsOf(master)) ?? new PlaneColor(master);
+            _colors.Add(color);
+        }
+
+        return color;
     }
 
     /// <summary>
@@ -92,6 +122,8 @@ internal sealed class WorldPlane(IView3DOverlay overlay, View3DTiles tiles, ICly
     public void Dispose() {
         Plane?.Dispose();
         Plane = null;
+        _colors.Clear();
+        _lastColors.Clear();
     }
 
     private IRenderTexture CreateTarget(Vector2i size) {
