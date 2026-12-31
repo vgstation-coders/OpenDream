@@ -63,6 +63,9 @@ internal sealed partial class DreamViewOverlay {
 
             for (var i = plane.Sprites.Count - 1; i >= 0; i--) {
                 var sprite = plane.Sprites[i];
+                if (sprite.OnlyInShadow) // Line-of-sight shadows don't cut text off
+                    continue;
+
                 var isText = !string.IsNullOrWhiteSpace(sprite.Maptext);
                 if (sprite.AlphaToApply > 0) {
                     if (GetDrawnBox(sprite, viewSize, worldAABB) is not { } box)
@@ -135,6 +138,8 @@ internal sealed partial class DreamViewOverlay {
         Vector2i size;
         if (!string.IsNullOrWhiteSpace(sprite.Maptext))
             size = MaptextBoxSize(sprite);
+        else if (sprite.BlacknessSize is { } blacknessSize)
+            size = blacknessSize;
         else if (sprite.TextureOverride != null) // Such as the icon VIS_INHERIT_ICON takes from what it's on
             size = sprite.TextureOverride.Size;
         else if ((sprite.Flick?.Icon ?? sprite.MainIcon?.DMI) is { } dmi)

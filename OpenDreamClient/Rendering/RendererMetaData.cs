@@ -130,6 +130,17 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public bool ShadowMasked;
 
     /// <summary>
+    /// Only drawn where the line-of-sight shadow mask hides the map (opendream.pixel_shadows)
+    /// </summary>
+    public bool OnlyInShadow;
+
+    /// <summary>
+    /// This is the blackness over tiles the player can't see (SEE_BLACKNESS), and how much it covers in icon pixels. It has no
+    /// icon.
+    /// </summary>
+    public Vector2i? BlacknessSize;
+
+    /// <summary>
     /// This maptext is drawn over the finished view, at the resolution of the screen, instead of onto its plane
     /// </summary>
     public bool DrawnOnScreen;
@@ -242,6 +253,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         WithoutParticles = null;
         WithoutFilters = false;
         ShadowMasked = false;
+        OnlyInShadow = false;
+        BlacknessSize = null;
         DrawnOnScreen = false;
         ShowsLightmap = false;
         PlaneCoverage = null;

@@ -68,7 +68,9 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     /// <summary>
     /// Clears this plane's render target, then draws all the plane's icons onto it
     /// </summary>
-    /// <param name="skipShadowMasked">Leave out the map sprites line-of-sight shadows can hide (opendream.pixel_shadows)</param>
+    /// <param name="skipShadowMasked">
+    /// Draw what shows in line-of-sight shadows (opendream.pixel_shadows): leave out the map sprites they hide
+    /// </param>
     public void Draw(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB, bool skipShadowMasked = false) {
         var hasColorMatrix = Master != null && Enabled && !Master.ColorMatrixToApply.Equals(ColorMatrix.Identity);
 
@@ -160,7 +162,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         var (start, count) = sprites.GetOffsetAndLength(Sprites.Count);
         for (var i = start; i < start + count; i++) {
             var sprite = Sprites[i];
-            if (skipShadowMasked && sprite.ShadowMasked)
+            if (skipShadowMasked ? sprite.ShadowMasked : sprite.OnlyInShadow)
                 continue;
 
             if (overlay.View3D.IsActive)
