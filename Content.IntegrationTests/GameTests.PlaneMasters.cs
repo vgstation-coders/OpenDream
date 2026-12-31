@@ -8,6 +8,7 @@ using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamShared;
+using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
 using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
@@ -82,6 +83,51 @@ public sealed partial class GameTests {
                     Assert.That(found, Is.EqualTo(clickable), $"Clickable with mouse_opacity {mouseOpacity}");
                 });
             });
+        }
+    }
+
+    /// <summary>
+    /// The 3D view stands things up just below the lighting plane, also while that adds or subtracts its light: vgstation13's
+    /// night vision goggles and mushroom people do that. If it isn't found, the light is stood up with them, over the ground.
+    /// A plane master on another map control isn't it. See Tests/plane_master_hides.dm.
+    /// </summary>
+    [TestCase(BlendMode.Default, BlendMode.Multiply)]
+    [TestCase(BlendMode.Default, BlendMode.Add)]
+    [TestCase(BlendMode.Default, BlendMode.Subtract)]
+    [TestCase(BlendMode.Add, BlendMode.Multiply, Description = "A lower plane that adds isn't it, if one multiplies")]
+    public async Task View3DFindsLightingPlane(BlendMode lowerPlane, BlendMode lightingPlane) {
+        var config = _client.ResolveDependency<IConfigurationManager>();
+        DreamObjectMob viewer = null, helper = null;
+        await _server.WaitAssertion(() => {
+            var connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session != null);
+
+            Assert.That(_server.ResolveDependency<IDreamMapManager>().TryGetTurfAt((3, 3), 1, out var turf));
+            viewer = (DreamObjectMob)CreateMovable("/mob/test", turf);
+            connection.Mob = viewer;
+            connection.Eye = viewer;
+
+            helper = (DreamObjectMob)CreateMovable("/mob/on_hidden_plane", turf);
+            helper.SpawnProc("add_plane_masters", viewer, new DreamValue(viewer)).Dispose();
+            helper.SpawnProc("set_blend_modes", null, new DreamValue((int)lowerPlane), new DreamValue((int)lightingPlane)).Dispose();
+        });
+        await _client.WaitPost(() => config.SetCVar(OpenDreamCVars.View3D, true));
+
+        try {
+            await RunTicksSync(_client, _server, 10);
+            await _client.WaitAssertion(() => {
+                var overlay = _client.ResolveDependency<IOverlayManager>().GetOverlay<DreamViewOverlay>();
+
+                DrawView();
+                Assert.That(overlay.View3D.IsActive);
+                Assert.That(overlay.View3D.World.InsertBefore, Is.EqualTo(15), "The plane that what stands up goes below");
+            });
+        } finally {
+            await _client.WaitPost(() => config.SetCVar(OpenDreamCVars.View3D, false));
+            await _server.WaitPost(() => {
+                helper.SpawnProc("remove_plane_masters", viewer, new DreamValue(viewer)).Dispose();
+                helper.Delete();
+            });
+            await RunTicksSync(_client, _server, 5);
         }
     }
 }

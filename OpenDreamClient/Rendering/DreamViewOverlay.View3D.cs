@@ -59,29 +59,38 @@ internal sealed partial class DreamViewOverlay : IView3DOverlay {
     /// <summary>
     /// Finds the lighting plane, so the map atoms on it can be laid on the ground. It's above the player's mob, or the
     /// mob wouldn't be lit: lower planes that multiply (vgstation13's space parallax) only darken what's under the map.
+    /// Its plane master multiplies. If none does, it adds or subtracts: vgstation13's night vision goggles have the light
+    /// added, and the inverted eyes of its mushroom people subtracted.
     /// </summary>
-    /// <returns>The plane, or int.MaxValue if there's none</returns>
-    private int FindLightingPlane(EntityUid? mob) {
-        var lightingPlane = int.MaxValue;
+    /// <returns>The plane, or int.MaxValue if there's none, and how it's blended with what's below</returns>
+    private (int Plane, BlendMode Blend) FindLightingPlane(EntityUid? mob) {
+        int multiplied = int.MaxValue, other = int.MaxValue;
+        var otherBlend = BlendMode.Multiply;
         var above = int.MinValue;
         if (_spriteQuery.TryGetComponent(mob, out var mobSprite) && mobSprite.Icon.Appearance is { } mobAppearance)
             above = ResolvePlane(mobAppearance.Plane);
 
         foreach (var uid in _screenOverlaySystem.ScreenObjects) {
-            if (!_spriteQuery.TryGetComponent(uid, out var sprite))
-                continue;
+            if (!_spriteQuery.TryGetComponent(uid, out var sprite) || sprite.ScreenLocation is not { MapControl: null })
+                continue; // Other map controls, such as a camera's, have plane masters of their own
 
             var appearance = sprite.Icon.Appearance;
-            if (appearance == null || (appearance.AppearanceFlags & AppearanceFlags.PlaneMaster) == 0 ||
-                appearance.BlendMode != BlendMode.Multiply)
+            if (appearance == null || (appearance.AppearanceFlags & AppearanceFlags.PlaneMaster) == 0)
                 continue;
 
             var plane = ResolvePlane(appearance.Plane);
-            if (plane > above)
-                lightingPlane = Math.Min(lightingPlane, plane);
+            if (plane <= above)
+                continue;
+
+            if (appearance.BlendMode == BlendMode.Multiply) {
+                multiplied = Math.Min(multiplied, plane);
+            } else if (appearance.BlendMode is BlendMode.Add or BlendMode.Subtract && plane < other) {
+                other = plane;
+                otherBlend = appearance.BlendMode;
+            }
         }
 
-        return lightingPlane;
+        return multiplied != int.MaxValue ? (multiplied, BlendMode.Multiply) : (other, otherBlend);
     }
 
     /// <summary>
