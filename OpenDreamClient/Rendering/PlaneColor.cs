@@ -63,6 +63,7 @@ internal sealed class PlaneColor {
     /// </summary>
     public void ApplyTo(RendererMetaData sprite) {
         sprite.AlphaToApply *= _alpha;
+        sprite.PlaneAlpha = _alpha;
 
         // BLEND_MULTIPLY only scales what's behind it, which has this already
         if (_plain == Color.White || sprite.BlendMode == BlendMode.Multiply)

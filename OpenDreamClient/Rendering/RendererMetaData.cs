@@ -48,6 +48,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// </summary>
     public PlaneColor? PlaneColor;
 
+    /// <summary>
+    /// The part of <see cref="AlphaToApply"/> that's from its plane master, so what comes after <see cref="ClientColor"/>
+    /// </summary>
+    public float PlaneAlpha;
+
     public Matrix3x2 TransformToApply;
     public Vector2 RenderPosOffset;
     public string? RenderSource;
@@ -209,6 +214,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         AlphaToApply = 1.0f;
         ClientColor = null;
         PlaneColor = null;
+        PlaneAlpha = 1.0f;
         TransformToApply = Matrix3x2.Identity;
         RenderPosOffset = Vector2.Zero;
         RenderSource = "";
