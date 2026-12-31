@@ -18,7 +18,7 @@ namespace Content.IntegrationTests;
 public sealed partial class GameTests {
     /// <summary>
     /// A plane master hides what's on its plane from the eye and the mouse, also what the 3D view stands up on a plane of its
-    /// own. That's how vgstation13 hides ghosts. See Tests/plane_master_hides.dm.
+    /// own. That's how vgstation13 hides ghosts. It also adds a client.color once more. See Tests/plane_master_hides.dm.
     /// </summary>
     [Test]
     public async Task PlaneMasterHidesItsPlane([Values] bool view3D) {
@@ -47,16 +47,28 @@ public sealed partial class GameTests {
             await AssertShows(51, 1, 0.2f, true);
             await AssertShows(255, 0, 1f, false);
             await AssertShows(255, 1, 1f, true);
+
+            await SetClientColor("plain");
+            await AssertShows(255, 1, 1f, true, 0.2f * 0.2f);
+            await SetClientColor("alpha to color");
+            await AssertShows(0, 0, 0f, false);
+            await SetClientColor("none");
+            await AssertShows(255, 1, 1f, true);
         } finally {
             await _client.WaitPost(() => config.SetCVar(OpenDreamCVars.View3D, false));
             await _server.WaitPost(() => {
+                hidden.SpawnProc("set_client_color", null, new DreamValue(viewer), new DreamValue("none")).Dispose();
                 hidden.SpawnProc("remove_plane_masters", viewer, new DreamValue(viewer)).Dispose();
                 hidden.Delete();
             });
             await RunTicksSync(_client, _server, 5);
         }
 
-        async Task AssertShows(int alpha, int mouseOpacity, float opacity, bool clickable) {
+        Task SetClientColor(string kind) {
+            return _server.WaitPost(() => hidden.SpawnProc("set_client_color", null, new DreamValue(viewer), new DreamValue(kind)).Dispose());
+        }
+
+        async Task AssertShows(int alpha, int mouseOpacity, float opacity, bool clickable, float? red = null) {
             await _server.WaitPost(() => hidden.SpawnProc("set_plane", null, new DreamValue(alpha), new DreamValue(mouseOpacity)).Dispose());
             await RunTicksSync(_client, _server, 10);
             await _client.WaitAssertion(() => {
@@ -69,7 +81,8 @@ public sealed partial class GameTests {
                 // Of the sprite on whichever plane it's drawn onto, and then of that plane
                 var planes = overlay.Planes.Values.Append(overlay.View3D.World.Plane).Where(plane => plane != null);
                 var drawn = planes.SelectMany(plane => plane.Sprites.Where(sprite => sprite.Uid == entity)
-                    .Select(sprite => sprite.AlphaToApply * (plane.Master?.AlphaToApply ?? 1f))).ToList();
+                    .Select(sprite => (Opacity: sprite.AlphaToApply * OpacityOf(plane.Master),
+                        Red: sprite.ColorToApply.R * (plane.Master?.ColorToApply.R ?? 1f)))).ToList();
                 Assert.That(drawn, Has.Count.EqualTo(1));
 
                 var found = false;
@@ -79,10 +92,17 @@ public sealed partial class GameTests {
                 }
 
                 Assert.Multiple(() => {
-                    Assert.That(drawn[0], Is.EqualTo(opacity).Within(0.001f), $"Opacity with alpha {alpha}");
+                    Assert.That(drawn[0].Opacity, Is.EqualTo(opacity).Within(0.001f), $"Opacity with alpha {alpha}");
+                    if (red != null)
+                        Assert.That(drawn[0].Red, Is.EqualTo(red).Within(0.001f), "What client.color leaves of red, on the sprite and its plane");
                     Assert.That(found, Is.EqualTo(clickable), $"Clickable with mouse_opacity {mouseOpacity}");
                 });
             });
+        }
+
+        // A client.color can put it in the matrix
+        static float OpacityOf(RendererMetaData master) {
+            return master == null ? 1f : master.AlphaToApply * master.ColorToApply.A * master.ColorMatrixToApply.c44;
         }
     }
 

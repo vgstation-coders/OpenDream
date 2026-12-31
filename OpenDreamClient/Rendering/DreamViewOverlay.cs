@@ -200,6 +200,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         }
 
         instances[BlendMode.Multiply].SetParameter("colorInFull", false);
+        foreach (var blendMode in (BlendMode[])[BlendMode.Default, BlendMode.Overlay, BlendMode.Add, BlendMode.Subtract])
+            instances[blendMode].SetParameter("hasPlaneColor", false); // Or it would stay as the last sprite had it
         return instances;
     }
 
@@ -781,7 +783,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         Vector2 pixelPosition, Color colorToApply, bool project3D) {
         pixelPosition = ToWholePixel(pixelPosition, renderTargetSize);
 
-        var shader = GetSpriteShader(iconMetaData, iconMetaData.DrawnIsRendered);
+        var shader = AddPlaneColor(GetSpriteShader(iconMetaData, iconMetaData.DrawnIsRendered), iconMetaData);
         var drawMatrix = CalculateDrawingMatrix(iconMetaData.TransformToApply, pixelPosition, frame.Size, renderTargetSize);
         if (_drawnLayers != null && iconMetaData.DrawnTexture is { } clickable) {
             AddDrawnLayer(iconMetaData, clickable, clickable == frame ? drawMatrix : CalculateDrawingMatrix(iconMetaData.TransformToApply,
@@ -816,11 +818,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
         // edges, or if where one is over another would show. And a client.color is applied after the particles' own colors.
         const int maxImageSize = 4096;
         var clientColor = GetClientColorMatrix(sprite);
-        var isPlain = (!cutOff && color.A >= 1 && clientColor == null && sprite.BlendMode is BlendMode.Default or BlendMode.Overlay &&
+        var isPlain = (!cutOff && color.A >= 1 && clientColor == null && sprite.PlaneColor == null && sprite.BlendMode is BlendMode.Default or BlendMode.Overlay &&
                        sprite.ColorMatrixToApply.Equals(ColorMatrix.Identity)) ||
                       size.X > maxImageSize || size.Y > maxImageSize; // Not every graphics card has room for that
         if (isPlain) {
-            handle.UseShader(GetSpriteShader(sprite, isRendered: false));
+            handle.UseShader(AddPlaneColor(GetSpriteShader(sprite, isRendered: false), sprite));
             particles.Draw(handle, matrix, color);
             return;
         }
@@ -833,7 +835,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         _renderTargetPool.ReturnAtEndOfFrame(image);
 
         var shader = IsDrawingCoverage ? GetSpriteShader(sprite, isRendered: true) : GetBlendAndColorShader(sprite, isRendered: true, isGroup: true);
-        handle.UseShader(clientColor?.GetShader(shader, sprite.ColorMatrixToApply, ref color) ?? shader);
+        shader = AddPlaneColor(shader, sprite);
+        handle.UseShader(clientColor?.GetShader(shader, sprite.ColorMatrixToApply, ref color, sprite.PlaneAlpha) ?? shader);
         handle.SetTransform(matrix);
         handle.DrawTextureRect(image.Texture, Box2.FromDimensions(Vector2.Zero, size), color);
     }

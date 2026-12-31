@@ -1,0 +1,11 @@
+// The color of a sprite's plane master, for sprites that are drawn somewhere else than on their plane (PlaneColor.cs). On the
+// plane it'd be applied to what's drawn there already, so after everything else and to colors that are limited to 0 and 1.
+uniform bool hasPlaneColor;
+uniform highp mat4 planeColorMatrix;
+uniform highp vec4 planeColorOffset; // The final row of the 4x5 matrix
+
+// The color is in sRGB, without its alpha. Where nothing's drawn it stays that way, also if the matrix would fill the plane.
+highp vec4 withPlaneColor(highp vec4 color, highp vec4 offset) {
+    color = clamp(color, 0.0, 1.0);
+    return color.a > 0.0 ? clamp(color * planeColorMatrix + offset, 0.0, 1.0) : vec4(0.0);
+}

@@ -55,6 +55,14 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
+    /// Adds a sprite's <see cref="RendererMetaData.PlaneColor"/> to the shader it's drawn with. A KEEP_TOGETHER group only
+    /// gets it once it's finished. What's covered of a plane has no colors.
+    /// </summary>
+    private ShaderInstance AddPlaneColor(ShaderInstance shader, RendererMetaData sprite) {
+        return sprite.PlaneColor == null || sprite.WithoutFilters || IsDrawingCoverage ? shader : sprite.PlaneColor.GetShader(shader);
+    }
+
+    /// <summary>
     /// Whether something drawn on a plane makes it less transparent. BLEND_MULTIPLY and BLEND_SUBTRACT only change the
     /// colors that are already there.
     /// </summary>

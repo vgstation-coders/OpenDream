@@ -42,6 +42,17 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// </summary>
     public ClientColorMatrix? ClientColor;
 
+    /// <summary>
+    /// What this has to be drawn with to look like its plane master would make it, as it isn't on its own plane. It's already
+    /// in <see cref="ColorToApply"/> instead if it can be.
+    /// </summary>
+    public PlaneColor? PlaneColor;
+
+    /// <summary>
+    /// The part of <see cref="AlphaToApply"/> that's from its plane master, so what comes after <see cref="ClientColor"/>
+    /// </summary>
+    public float PlaneAlpha;
+
     public Matrix3x2 TransformToApply;
     public Vector2 RenderPosOffset;
     public string? RenderSource;
@@ -202,6 +213,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         ColorMatrixToApply = ColorMatrix.Identity;
         AlphaToApply = 1.0f;
         ClientColor = null;
+        PlaneColor = null;
+        PlaneAlpha = 1.0f;
         TransformToApply = Matrix3x2.Identity;
         RenderPosOffset = Vector2.Zero;
         RenderSource = "";

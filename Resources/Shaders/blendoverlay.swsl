@@ -2,6 +2,7 @@ light_mode unshaded;
 
 #include "/Shaders/rendered_colors.swsl"
 #include "/Shaders/sprite_edge.swsl"
+#include "/Shaders/plane_color.swsl"
 
 uniform lowp mat4 colorMatrix;
 uniform lowp vec4 offsetVector; // The final row of the 4x5 matrix it kinda is
@@ -32,4 +33,9 @@ void fragment() {
                 oldColor[3] * colorMatrix[3][3];
     COLOR += offsetVector;
     MODULATE = zToSrgb(MODULATE);
+
+    if (hasPlaneColor) {
+        COLOR = withPlaneColor(COLOR * MODULATE, planeColorOffset);
+        MODULATE = vec4(1.0);
+    }
 }

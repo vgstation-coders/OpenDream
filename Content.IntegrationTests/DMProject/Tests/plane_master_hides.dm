@@ -31,6 +31,15 @@
 	plane_master.alpha = alpha
 	plane_master.mouse_opacity = mouse_opacity
 
+/mob/on_hidden_plane/proc/set_client_color(mob/viewer, kind)
+	switch(kind)
+		if("none")
+			viewer.client.color = "#ffffffff"
+		if("plain")
+			viewer.client.color = "#33ff33"
+		if("alpha to color") // As vgstation13 has for giant spiders
+			viewer.client.color = list(1,0,0,0, 0,0.2,0,0, 0,0.2,0.2,0, 0,0,-0.1,1, 0,0,0,0)
+
 /mob/on_hidden_plane/proc/set_blend_modes(ghosts, lighting)
 	var/obj/ghost_master = plane_masters[1]
 	var/obj/lighting_master = plane_masters[2]
