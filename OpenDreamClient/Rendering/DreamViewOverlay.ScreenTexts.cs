@@ -135,6 +135,8 @@ internal sealed partial class DreamViewOverlay {
         Vector2i size;
         if (!string.IsNullOrWhiteSpace(sprite.Maptext))
             size = MaptextBoxSize(sprite);
+        else if (sprite.BlacknessSize is { } blacknessSize)
+            size = blacknessSize;
         else if (sprite.TextureOverride != null) // Such as the icon VIS_INHERIT_ICON takes from what it's on
             size = sprite.TextureOverride.Size;
         else if ((sprite.Flick?.Icon ?? sprite.MainIcon?.DMI) is { } dmi)

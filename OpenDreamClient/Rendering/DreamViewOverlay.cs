@@ -719,6 +719,11 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <param name="positionOffset">Added to the sprite's position, in tiles</param>
     /// <param name="project3D">Drawn onto a plane, so through the 3D view's camera if it's on</param>
     public void DrawIcon(DrawingHandleWorld handle, Vector2i renderTargetSize, RendererMetaData iconMetaData, Vector2 positionOffset, bool project3D = false) {
+        if (iconMetaData.BlacknessSize is { } blacknessSize) {
+            DrawBlackness(handle, renderTargetSize, iconMetaData, blacknessSize, positionOffset, project3D);
+            return;
+        }
+
         DreamIcon? icon = iconMetaData.MainIcon;
         if (icon == null)
             return;
@@ -1134,6 +1139,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         if (View3D.IsActive)
             View3D.Arrange(EyeTileCorner(_lastView!), seesAll: seeTurfs || blind);
+
+        CollectBlackness(tiles, sight);
 
         using (_prof.Group("sort sprites")) {
             Sprites.Sort();
