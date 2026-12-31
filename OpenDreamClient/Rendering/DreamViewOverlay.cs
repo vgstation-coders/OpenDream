@@ -139,7 +139,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             PlaneCoverage = "plane_coverage",
             RenderedToScreen = "rendered_to_screen",
             ShadowComposite = "shadow_composite",
-            Silhouette = "silhouette";
+            Silhouette = "silhouette",
+            Weather = "weather";
     }
 
     public DreamViewOverlay(RenderTargetPool renderTargetPool) {
@@ -175,6 +176,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         InitPlaneColors();
         InitShadows();
         InitLights();
+        InitWeather();
         View3D = new(this, _view3DRules, _cvars, _configurationManager, _dreamResources, _gameTiming, _clyde, _textureMasks,
             _protoManager.Index<ShaderPrototype>(OdShaderId.Silhouette).InstanceUnique(), () => DirtyTileVisibility());
 
@@ -303,6 +305,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             View3D.Sight.Update(pixelShadows, (sight & SightFlags.SeeTurfs) != 0, tiles, EyeTileCorner(_lastView), eyeCoords.Position);
 
         UpdateLightmap(worldHandle, eyeCoords.Position, tiles, (sight & SightFlags.SeeTurfs) != 0);
+        UpdateWeatherTiles((tile, x, y) => (sight & SightFlags.SeeTurfs) != 0 || (tiles[x, y] is { } seen && IsTileDrawn(seen)));
 
         CollectVisibleSprites(tiles, gridUid, grid, eyeTile, mob, seeVis, sight, worldAABB, lookupAABB);
         ApplyClientColor();
@@ -980,8 +983,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <param name="skipShadowMasked">Leave out the map sprites line-of-sight shadows can hide (opendream.pixel_shadows)</param>
     private void DrawPlanes(DrawingHandleWorld handle, Box2 worldAABB, IRenderTexture target, bool skipShadowMasked = false) {
         using (var _ = _prof.Group("draw planes map")) {
+            var hasWeather = HasWeather;
+            var aboveWeather = hasWeather ? FindPlaneAboveWeather() : null;
+
             handle.RenderInRenderTarget(target, () => {
                 foreach (var plane in PlanesInOrder()) {
+                    if (hasWeather && plane == aboveWeather)
+                        DrawWeather(handle, worldAABB, target.Size);
+
                     if (plane != View3D.World.Plane && plane.BlendsWithScene) {
                         plane.DrawOntoScene(this, handle, worldAABB, target, skipShadowMasked);
                         continue;
@@ -1000,6 +1009,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
                         DrawPlaneTexture(handle, plane.RenderTarget.Texture, target.Size);
                     }
                 }
+
+                if (hasWeather && aboveWeather == null)
+                    DrawWeather(handle, worldAABB, target.Size);
             }, Color.Black);
         }
     }

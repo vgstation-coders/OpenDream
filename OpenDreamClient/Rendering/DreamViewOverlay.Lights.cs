@@ -260,7 +260,10 @@ internal sealed partial class DreamViewOverlay {
         var wanted = _lightmapSpritesSeen || _entityManager.Count<DreamLightsComponent>() > 0 ||
                      _entityManager.HasComponent<DreamSkiesComponent>(gridUid);
         _lightmapSpritesSeen = false;
+        _lightmapPlane = int.MaxValue;
         if (!wanted) {
+            _weatherSky = -1;
+            _weather = default;
             _tileInfoDirty |= wasActive; // Tiles may have been seen by the light there was
             return;
         }
@@ -282,6 +285,7 @@ internal sealed partial class DreamViewOverlay {
             redraw |= FindLightWalls(gridUid, grid);
 
         redraw |= FindSkies(gridUid);
+        redraw |= FindWeather(eyeTile);
         redraw |= FindLights(gridUid);
         if (redraw) {
             FindTileLight();
@@ -305,12 +309,14 @@ internal sealed partial class DreamViewOverlay {
 
         using var _ = _prof.Group("lightmap");
 
-        if (_lightsChanged)
+        if (_lightsChanged) {
             DrawLights(handle);
+            DrawUnderWeather(handle);
+        }
 
         // Tiles are drawn around whole coordinates, so a tile's corner is half a tile from them
         FindWallLight(tiles, eyePosition - _lightmapOrigin + new Vector2(0.5f), seeTurfs);
-        if (_lightsChanged || !SameVertices(_wallLightVertices, _lastWallLightVertices))
+        if (FindLightmapWeather() || _lightsChanged || !SameVertices(_wallLightVertices, _lastWallLightVertices))
             DrawLightmap(handle);
 
         (_wallLightVertices, _lastWallLightVertices) = (_lastWallLightVertices, _wallLightVertices);
@@ -341,6 +347,7 @@ internal sealed partial class DreamViewOverlay {
             if ((sprite.AppearanceFlags & AppearanceFlags.Lightmap) == 0)
                 continue;
 
+            _lightmapPlane = Math.Min(_lightmapPlane, sprite.Plane);
             sprite.TextureOverride = _lightmapTextures[position.Y * _lightmapTiles.X + position.X];
             sprite.ColorMatrixToApply = ColorMatrix.Identity;
             sprite.ColorToApply = Color.White;
@@ -361,6 +368,12 @@ internal sealed partial class DreamViewOverlay {
 
         var inTile = point - tile;
         var light = LightGrid.SmoothedCorners(_shownCorners, _lightmapTiles.X, index, inTile);
+        var skyLight = _skyLight[tile.Y * _lightWalls.Width + tile.X];
+        var (clouds, drift, lightning) = _lightmapWeather;
+        var underWeather = _underWeather[tile.Y * _lightWalls.Width + tile.X];
+        var shade = clouds > 0 && underWeather != Vector3.Zero
+            ? skyLight * _cloudShapes!.Shade(position + new Vector2(0.5f), drift, clouds)
+            : Vector3.Zero;
         if (_lightShadows) {
             var shining = Vector3.Zero;
             foreach (var shown in _shownLights) {
@@ -371,10 +384,13 @@ internal sealed partial class DreamViewOverlay {
             var corners = _shadowLight.AsSpan(_lightWalls.SampleAt(tile), 4);
             var shadow = (corners[0] + corners[1] + corners[2] + corners[3]) / 4;
 
-            light = Vector3.Min(light, Vector3.Max(shining, shadow) + _skyLight[tile.Y * _lightWalls.Width + tile.X]);
+            light = Vector3.Min(light, Vector3.Max(shining, shadow) + skyLight - shade);
+        } else {
+            light -= shade;
         }
 
         light = Vector3.Max(light, Vector3.Zero); // Lights can have negative power
+        light = Vector3.Min(light + underWeather * LightningColor * lightning, Vector3.One);
         return new Color(light.X, light.Y, light.Z);
     }
 
@@ -399,11 +415,13 @@ internal sealed partial class DreamViewOverlay {
 
         _lightSumRenderTarget?.Dispose();
         _shadowLightRenderTarget?.Dispose();
+        _underWeatherRenderTarget?.Dispose();
         _lightmapRenderTarget?.Dispose();
         // Smoothed, for walls taking light from between pixels and for the 3D view. In 2D each pixel is one of an icon's.
         var smooth = new TextureSampleParameters { Filter = true };
         _lightSumRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba16F), smooth, "Light Sum");
         _shadowLightRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba16F), smooth, "Shadow Light");
+        _underWeatherRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba16F), smooth, "Under Weather");
         _lightmapRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba8Srgb), smooth, "Lightmap");
 
         _lightmapTextures = new AtlasTexture[_lightmapTiles.X * _lightmapTiles.Y];
@@ -436,6 +454,7 @@ internal sealed partial class DreamViewOverlay {
             _bounceSource = new Vector3[size.X * size.Y];
             _shadowLight = new Vector3[size.X * size.Y * 4];
             _outdoors = new bool[size.X * size.Y];
+            _underWeather = new Vector3[size.X * size.Y];
             _lastOutdoors = new bool[size.X * size.Y];
         }
 
@@ -512,6 +531,7 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private void FindSkyLight() {
         Array.Clear(_skyLight);
+        Array.Clear(_underWeather);
         _anySkyLight = false;
         if (_skies.Count == 0)
             return;
@@ -532,6 +552,8 @@ internal sealed partial class DreamViewOverlay {
                     var light = Vector3.Max(_skies[i].Light, Vector3.Zero);
                     _skyLight[index] = light;
                     _anySkyLight |= light != Vector3.Zero;
+                    if (i == _weatherSky)
+                        _underWeather[index] = Vector3.One;
                     break;
                 }
             }
@@ -823,22 +845,21 @@ internal sealed partial class DreamViewOverlay {
             }
         }
 
-        DrawTo(_lightSumRenderTarget!, _lightVertices);
-        DrawTo(_shadowLightRenderTarget!, _shadowLightVertices);
-        return;
+        DrawLightVertices(handle, _lightSumRenderTarget!, _lightVertices);
+        DrawLightVertices(handle, _shadowLightRenderTarget!, _shadowLightVertices);
+    }
 
-        void DrawTo(IRenderTexture target, List<DrawVertexUV2DColor> vertices) {
-            _lightInstance.SetParameter("softness", _lightSoftness);
-            handle.RenderInRenderTarget(target, () => {
-                if (vertices.Count == 0)
-                    return;
+    private void DrawLightVertices(DrawingHandleWorld handle, IRenderTexture target, List<DrawVertexUV2DColor> vertices) {
+        _lightInstance.SetParameter("softness", _lightSoftness);
+        handle.RenderInRenderTarget(target, () => {
+            if (vertices.Count == 0)
+                return;
 
-                handle.UseShader(_lightInstance);
-                handle.SetTransform(Matrix3x2.CreateScale(IconSize) * CreateRenderTargetFlipMatrix(target.Size, Vector2.Zero));
-                handle.DrawPrimitives(DrawPrimitiveTopology.TriangleList, _lightShadowTexture!, CollectionsMarshal.AsSpan(vertices));
-                handle.UseShader(null);
-            }, Color.Black);
-        }
+            handle.UseShader(_lightInstance);
+            handle.SetTransform(Matrix3x2.CreateScale(IconSize) * CreateRenderTargetFlipMatrix(target.Size, Vector2.Zero));
+            handle.DrawPrimitives(DrawPrimitiveTopology.TriangleList, _lightShadowTexture!, CollectionsMarshal.AsSpan(vertices));
+            handle.UseShader(null);
+        }, Color.Black);
     }
 
     /// <summary>
@@ -937,6 +958,7 @@ internal sealed partial class DreamViewOverlay {
         _lightmapInstance.SetParameter("shadowLight", _shadowLightRenderTarget!.Texture);
         _lightmapInstance.SetParameter("shownCorners", _shownCornersTexture!);
         _lightmapInstance.SetParameter("hasShadows", _lightShadows);
+        SetLightmapWeather();
 
         handle.RenderInRenderTarget(_lightmapRenderTarget!, () => {
             handle.UseShader(_lightmapInstance);

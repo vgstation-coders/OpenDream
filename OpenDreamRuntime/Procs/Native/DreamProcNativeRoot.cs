@@ -1994,6 +1994,68 @@ internal static class DreamProcNativeRoot {
     }
 
     /// <summary>
+    /// Not a BYOND proc: sets the weather that clients draw on the turfs that the sky with a number from opendream_sky() lights.
+    /// Kind is "rain", "snow" or null for neither. Strength is how hard that falls and Clouds how cloudy it is, both from 0 to 1.
+    /// WindX and WindY are how fast the wind blows east and north, in tiles a second. It takes Time to change to this from what
+    /// the weather was. Returns whether there's such a sky.
+    /// </summary>
+    [DreamProc("opendream_weather")]
+    [DreamProcParameter("Sky", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Kind", Type = DreamValueTypeFlag.String)]
+    [DreamProcParameter("Strength", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    [DreamProcParameter("Clouds", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("WindX", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("WindY", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    [DreamProcParameter("Time", Type = DreamValueTypeFlag.Float, DefaultValue = 0)]
+    public static DreamValue NativeProc_opendream_weather(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        bundle.GetArgument(0, "Sky").TryGetValueAsInteger(out var number);
+        var kindValue = bundle.GetArgument(1, "Kind");
+        bundle.GetArgument(2, "Strength").TryGetValueAsFloat(out var strength);
+        bundle.GetArgument(3, "Clouds").TryGetValueAsFloat(out var clouds);
+        bundle.GetArgument(4, "WindX").TryGetValueAsFloat(out var windX);
+        bundle.GetArgument(5, "WindY").TryGetValueAsFloat(out var windY);
+        bundle.GetArgument(6, "Time").TryGetValueAsFloat(out var time);
+
+        if (!float.IsFinite(strength) || !float.IsFinite(clouds) || !float.IsFinite(windX) || !float.IsFinite(windY))
+            throw new Exception($"Bad weather: strength {strength}, clouds {clouds}, wind {windX}, {windY}");
+
+        strength = Math.Clamp(strength, 0, 1);
+        var look = new WeatherLook(0, 0, Math.Clamp(clouds, 0, 1), new Vector2(windX, windY));
+        if (!kindValue.IsNull) {
+            look = (kindValue.TryGetValueAsString(out var kind) ? kind : null) switch {
+                "rain" => look with { Rain = strength },
+                "snow" => look with { Snow = strength },
+                _ => throw new Exception($"Bad kind of weather {kindValue}, it has to be \"rain\", \"snow\" or null")
+            };
+        }
+
+        if (!IoCManager.Resolve<IEntitySystemManager>().TryGetEntitySystem(out ServerDreamLightsSystem? lightsSystem))
+            return DreamValue.False;
+
+        var fade = float.IsFinite(time) && time > 0 ? TimeSpan.FromSeconds(time / 10) : TimeSpan.Zero;
+        return lightsSystem.SetWeather(number, look, fade) ? DreamValue.True : DreamValue.False;
+    }
+
+    /// <summary>
+    /// Not a BYOND proc: lightning lights up the turfs under the sky with a number from opendream_sky() for a moment, on
+    /// clients only. Power is how bright it is, from 0 to 1. Returns whether there's such a sky.
+    /// </summary>
+    [DreamProc("opendream_lightning")]
+    [DreamProcParameter("Sky", Type = DreamValueTypeFlag.Float)]
+    [DreamProcParameter("Power", Type = DreamValueTypeFlag.Float, DefaultValue = 1)]
+    public static DreamValue NativeProc_opendream_lightning(NativeProc.Bundle bundle, DreamObject? src, DreamObject? usr) {
+        bundle.GetArgument(0, "Sky").TryGetValueAsInteger(out var number);
+        bundle.GetArgument(1, "Power").TryGetValueAsFloat(out var power);
+        if (!float.IsFinite(power))
+            throw new Exception($"Bad lightning power {power}");
+
+        if (!IoCManager.Resolve<IEntitySystemManager>().TryGetEntitySystem(out ServerDreamLightsSystem? lightsSystem))
+            return DreamValue.False;
+
+        return lightsSystem.StrikeLightning(number, Math.Clamp(power, 0, 1)) ? DreamValue.True : DreamValue.False;
+    }
+
+    /// <summary>
     /// Not a BYOND proc: how bright the lights made with opendream_light() and the skies made with opendream_sky() make a
     /// turf, on average. 1 is as bright as clients can draw it, but lights add up to more than that, as in vgstation13's
     /// lighting in BYOND. For a movable, the turf it's on. Null for anything not on a turf.

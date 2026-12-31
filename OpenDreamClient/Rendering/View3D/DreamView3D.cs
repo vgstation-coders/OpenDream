@@ -78,6 +78,11 @@ internal sealed class DreamView3D {
     private readonly View3DSettings _settings;
     private readonly ClientView3DRulesManager _rules;
     private readonly View3DCamera _camera = new();
+
+    /// <summary>
+    /// The camera, for drawing something that covers the ground
+    /// </summary>
+    public DreamViewOverlay.GroundCamera GroundCamera => _camera.Ground;
     private readonly View3DTiles _tiles = new();
     private readonly TurfMatcher _openTurfs;
     private readonly TurfMatcher _bareFloors;

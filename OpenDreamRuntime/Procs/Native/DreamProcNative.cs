@@ -83,6 +83,8 @@ internal static class DreamProcNative {
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_opendream_multi_tile_move);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_opendream_newly_touched);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_opendream_sky);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_opendream_weather);
+        objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_opendream_lightning);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_orange);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_oview);
         objectTree.SetGlobalNativeProc(DreamProcNativeRoot.NativeProc_oviewers);

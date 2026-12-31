@@ -2,6 +2,7 @@ preset raw;
 blend_mode none;
 
 #include "/Shaders/light_corners.swsl"
+#include "/Shaders/clouds.swsl"
 
 // opendream_light(): makes the lightmap from all the light added up (TEXTURE), or the light in the shadows where that's
 // brighter. Floors show the light on them. Walls show the light on the floor along the sides the player can see, so light on
@@ -12,6 +13,17 @@ uniform sampler2D shadowLight;
 // lights with negative power.
 uniform sampler2D shownCorners;
 uniform bool hasShadows; // Otherwise that's all the light there is
+
+// opendream_weather() and opendream_lightning(). The shadows of clouds take some of the sky's light away. Lightning adds light.
+uniform sampler2D underWeather; // How much of the sky's light gets to each place, from 0 to 1
+uniform highp vec3 skyLight;
+uniform highp vec3 lightning;
+uniform highp vec2 cloudGrowths;
+uniform highp float mostShade; // 0 when there are no clouds
+uniform highp float thinning;
+uniform highp float evenness;
+uniform highp vec2 drift;
+uniform highp vec2 origin; // The tile in the lightmap's bottom-left corner
 
 // How far from a wall the light on it is taken, in tiles
 const highp float INSET = 0.08;
@@ -54,16 +66,18 @@ highp vec3 mostAt(highp vec2 at) {
            mostOnCorner(corner + pixel) * weight.w;
 }
 
-highp vec3 lightAt(highp vec2 point) {
+// The last number is how much of the sky's light there is
+highp vec4 lightAt(highp vec2 point) {
     highp vec2 at = here + (point - inTile) * tileSize;
+    highp float sky = texture2D(underWeather, at).r;
     if (!hasShadows)
-        return mostAt(at);
+        return vec4(mostAt(at), sky);
 
-    return max(max(texture2D(TEXTURE, at).rgb, texture2D(shadowLight, at).rgb), 0.0);
+    return vec4(max(max(texture2D(TEXTURE, at).rgb, texture2D(shadowLight, at).rgb), 0.0), sky);
 }
 
 void fragment() {
-    highp vec3 light;
+    highp vec4 light;
 
     if (sides.x + sides.y + sides.z + sides.w > 0.0) {
         highp vec4 corners = step(1.5, sides);
@@ -87,7 +101,10 @@ void fragment() {
         light = lightAt(inTile);
     }
 
-    light = max(min(light + HALF_STEP, mostAt(here)), 0.0);
+    if (mostShade > 0.0)
+        light.rgb -= skyLight * light.a * cloudShade(origin + here / tileSize, drift, cloudGrowths, mostShade, thinning, evenness);
 
-    COLOR = zFromSrgb(vec4(light, 1.0));
+    light.rgb = max(min(light.rgb + HALF_STEP, mostAt(here)), 0.0);
+
+    COLOR = zFromSrgb(vec4(min(light.rgb + lightning * light.a, 1.0), 1.0));
 }

@@ -74,7 +74,7 @@ public sealed partial class ServerDreamLightsSystem {
                 onLevel.Add(sky);
             }
 
-            sky.Value = new(low, high, fade > TimeSpan.Zero ? old.LightAt(now) : light, light, now, now + fade);
+            sky.Value = new(low, high, fade > TimeSpan.Zero ? old.LightAt(now) : light, light, now, now + fade) { Weather = old.Weather };
         }
 
         sky.Light = sky.Value.LightAt(now);
@@ -96,6 +96,46 @@ public sealed partial class ServerDreamLightsSystem {
         _skiesOn[sky.Z].Remove(sky);
         SkyChanged(sky);
         UpdateSkiesComponent(sky.Z);
+    }
+
+    /// <summary>
+    /// Changes the weather under a sky. DM code doesn't see it, only clients do.
+    /// </summary>
+    /// <param name="number">The sky</param>
+    /// <param name="look">What it's to look like</param>
+    /// <param name="fade">How long it takes to change to that from what it looks like now</param>
+    /// <returns>False if there's no such sky</returns>
+    public bool SetWeather(int number, WeatherLook look, TimeSpan fade) {
+        if (!_skies.TryGetValue(number, out var sky))
+            return false;
+
+        var now = _timing.CurTime;
+        var old = sky.Value.Weather;
+        if (old.To == look && (old.FadeEnd <= now || fade > TimeSpan.Zero))
+            return true;
+
+        sky.Value = sky.Value with {
+            Weather = old with {
+                From = fade > TimeSpan.Zero ? old.LookAt(now) : look, To = look, FadeStart = now, FadeEnd = now + fade, Drift = old.DriftAt(now)
+            }
+        };
+        UpdateSkiesComponent(sky.Z);
+        return true;
+    }
+
+    /// <summary>
+    /// Has lightning light up the sky for a moment
+    /// </summary>
+    /// <param name="number">The sky</param>
+    /// <param name="power">How bright it is, from 0 to 1</param>
+    /// <returns>False if there's no such sky</returns>
+    public bool StrikeLightning(int number, float power) {
+        if (!_skies.TryGetValue(number, out var sky))
+            return false;
+
+        sky.Value = sky.Value with { Weather = sky.Value.Weather with { LightningAt = _timing.CurTime, LightningPower = power } };
+        UpdateSkiesComponent(sky.Z);
+        return true;
     }
 
     /// <summary>

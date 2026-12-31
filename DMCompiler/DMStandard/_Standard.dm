@@ -81,6 +81,8 @@ proc/opendream_lumcount(Loc) as num|null // Not in BYOND
 proc/opendream_multi_tile_move(Mover, NewLoc) as /list|null // Not in BYOND
 proc/opendream_newly_touched(Mover, From, To, NotAskedByEnter = 0) as /list|null // Not in BYOND
 proc/opendream_sky(Sky, Start, End, Color, Power = 1, Time = 0) as num|null // Not in BYOND
+proc/opendream_weather(Sky, Kind, Strength = 1, Clouds = 0, WindX = 0, WindY = 0, Time = 0) as num // Not in BYOND
+proc/opendream_lightning(Sky, Power = 1) as num // Not in BYOND
 proc/orange(Dist = 5, Center = usr) as /list|null // NOTE: Not sure if return types have BYOND parity
 proc/oview(Dist = 5, Center = usr) as /list
 proc/oviewers(Depth = 5, Center = usr) as /list
