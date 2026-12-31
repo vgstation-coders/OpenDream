@@ -36,11 +36,14 @@ internal sealed partial class DreamViewOverlay {
             sprite.IsPlaneMaster && sprite.Plane == View3D.LightingPlane && sprite.BlendMode == BlendMode.Add);
         // From the array's first tile, which is one outside of the view
         var corner = EyeTileCorner(_lastView!) - (Vector2)(_tileViewRange.Center + Vector2i.One);
+        // As the eye moves left or down, a view that's an even number of tiles shows half a tile past the array's last
+        var width = tiles.GetLength(0) + 1 - _tileViewRange.Width % 2;
+        var height = tiles.GetLength(1) + 1 - _tileViewRange.Height % 2;
 
-        for (var y = 0; y < tiles.GetLength(1); y++) {
+        for (var y = 0; y < height; y++) {
             var start = 0;
-            for (var x = 1; x <= tiles.GetLength(0); x++) {
-                if (x < tiles.GetLength(0) && IsBlack(x, y) == IsBlack(start, y) && x - start < BlacknessMaxLength)
+            for (var x = 1; x <= width; x++) {
+                if (x < width && IsBlack(x, y) == IsBlack(start, y) && x - start < BlacknessMaxLength)
                     continue;
 
                 AddBlackness(corner + new Vector2(start, y), x - start, IsBlack(start, y), lightIsAdded);
@@ -51,7 +54,8 @@ internal sealed partial class DreamViewOverlay {
         return;
 
         // Tiles off the edge of the map are too
-        bool IsBlack(int x, int y) => blind || tiles[x, y] is not { } tile || !IsTileDrawn(tile);
+        bool IsBlack(int x, int y) => blind || x >= tiles.GetLength(0) || y >= tiles.GetLength(1) ||
+                                      tiles[x, y] is not { } tile || !IsTileDrawn(tile);
     }
 
     /// <param name="position">The bottom-left corner of the first tile</param>
@@ -70,8 +74,9 @@ internal sealed partial class DreamViewOverlay {
         }
 
         // It's on the ground, under what stands on the tiles in front of it, and the fog goes over it. Plane 0 is no good for
-        // that: its plane master may have it drawn above the lighting. Below that, added light would still show.
-        AddTo3D(-1);
+        // that: its plane master may have it drawn above the lighting. Below that, added light would still show. And what
+        // stands up is drawn just below the lighting, which some games have on a negative plane.
+        AddTo3D(Math.Min(-1, View3D.LightingPlane - 1));
         if (lightIsAdded)
             AddTo3D(View3D.LightingPlane);
 

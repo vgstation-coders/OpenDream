@@ -63,6 +63,9 @@ internal sealed partial class DreamViewOverlay {
 
             for (var i = plane.Sprites.Count - 1; i >= 0; i--) {
                 var sprite = plane.Sprites[i];
+                if (sprite.OnlyInShadow) // Line-of-sight shadows don't cut text off
+                    continue;
+
                 var isText = !string.IsNullOrWhiteSpace(sprite.Maptext);
                 if (sprite.AlphaToApply > 0) {
                     if (GetDrawnBox(sprite, viewSize, worldAABB) is not { } box)

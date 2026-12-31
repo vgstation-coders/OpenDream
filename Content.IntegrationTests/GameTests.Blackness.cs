@@ -8,8 +8,10 @@ using OpenDreamRuntime;
 using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Objects;
 using OpenDreamRuntime.Objects.Types;
+using OpenDreamShared;
 using OpenDreamShared.Rendering;
 using Robust.Client.Graphics;
+using Robust.Shared.Configuration;
 using Robust.Shared.Maths;
 
 namespace Content.IntegrationTests;
@@ -76,6 +78,54 @@ public sealed partial class GameTests {
             });
         } finally {
             await _server.WaitPost(() => wall.Delete());
+            await RunTicksSync(_client, _server, 5);
+        }
+    }
+
+    /// <summary>
+    /// In the 3D view the blackness lies on the ground. Everything that stands up is drawn after it, just below the lighting,
+    /// which some games have on a negative plane.
+    /// </summary>
+    [TestCase(15)]
+    [TestCase(-10)]
+    public async Task BlacknessIsUnderWhatStandsUp(int lightingPlane) {
+        var config = _client.ResolveDependency<IConfigurationManager>();
+        DreamConnection connection = null;
+        DreamObjectMovable lighting = null;
+        await _server.WaitAssertion(() => {
+            connection = _server.ResolveDependency<DreamManager>().Connections.Single(c => c.Session != null);
+
+            Assert.That(_server.ResolveDependency<IDreamMapManager>().TryGetTurfAt((3, 3), 1, out var turf));
+            var viewer = (DreamObjectMob)CreateMovable("/mob/test", turf);
+            viewer.SetVariable("sight", new DreamValue((int)SightFlags.SeeBlackness));
+            viewer.SetVariable("plane", new DreamValue(lightingPlane - 1)); // Only what's above it can be its lighting
+            connection.Mob = viewer;
+            connection.Eye = viewer;
+
+            lighting = CreateMovable("/obj/test_plane_master/lighting", null);
+            lighting.SetVariable("plane", new DreamValue(lightingPlane));
+            connection.Client!.Screen.Add(new DreamValue(lighting));
+        });
+        await _client.WaitPost(() => config.SetCVar(OpenDreamCVars.View3D, true));
+
+        try {
+            await RunTicksSync(_client, _server, 10);
+            await _client.WaitAssertion(() => {
+                DrawView();
+                var overlay = _client.ResolveDependency<IOverlayManager>().GetOverlay<DreamViewOverlay>();
+                var planes = overlay.Sprites.Where(sprite => sprite.BlacknessSize != null).Select(sprite => sprite.Plane).ToList();
+
+                Assert.Multiple(() => {
+                    Assert.That(overlay.View3D.World.InsertBefore, Is.EqualTo(lightingPlane), "What stands up is drawn before this plane");
+                    Assert.That(planes, Is.Not.Empty.And.All.LessThan(lightingPlane), "The blackness is on these planes");
+                });
+            });
+        } finally {
+            await _client.WaitPost(() => config.SetCVar(OpenDreamCVars.View3D, false));
+            await _server.WaitPost(() => {
+                connection.Client!.Screen.Remove(new DreamValue(lighting));
+                lighting.Delete();
+            });
             await RunTicksSync(_client, _server, 5);
         }
     }
