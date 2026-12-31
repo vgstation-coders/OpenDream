@@ -305,7 +305,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             View3D.Sight.Update(pixelShadows, (sight & SightFlags.SeeTurfs) != 0, tiles, EyeTileCorner(_lastView), eyeCoords.Position);
 
         UpdateLightmap(worldHandle, eyeCoords.Position, tiles, (sight & SightFlags.SeeTurfs) != 0);
-        UpdateWeatherTiles((tile, x, y) => (sight & SightFlags.SeeTurfs) != 0 || (tiles[x, y] is { } seen && IsTileDrawn(seen)));
+        UpdateWeatherTiles((_, x, y) => (sight & SightFlags.Blind) == 0 &&
+                                        ((sight & SightFlags.SeeTurfs) != 0 || (tiles[x, y] is { } seen && IsTileDrawn(seen))));
 
         CollectVisibleSprites(tiles, gridUid, grid, eyeTile, mob, seeVis, sight, worldAABB, lookupAABB);
         ApplyClientColor();
@@ -983,7 +984,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <param name="skipShadowMasked">Leave out the map sprites line-of-sight shadows can hide (opendream.pixel_shadows)</param>
     private void DrawPlanes(DrawingHandleWorld handle, Box2 worldAABB, IRenderTexture target, bool skipShadowMasked = false) {
         using (var _ = _prof.Group("draw planes map")) {
-            var hasWeather = HasWeather;
+            var hasWeather = HasWeather && !skipShadowMasked; // Shadows hide it, like the ground it falls on
             var aboveWeather = hasWeather ? FindPlaneAboveWeather() : null;
 
             handle.RenderInRenderTarget(target, () => {
