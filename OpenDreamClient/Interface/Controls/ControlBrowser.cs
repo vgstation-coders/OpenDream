@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web;
+using OpenDreamClient.Interface.Controls.UI;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.Descriptors;
 using OpenDreamClient.Resources;
@@ -32,6 +33,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         { "jpg", "image/jpeg" },
         { "js", "application/javascript" },
         { "json", "application/json" },
+        { "otf", "font/otf" },
         { "ttf", "font/ttf" },
         { "txt", "text/plain" }
     };
@@ -50,6 +52,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
     private PanelContainer _panel = default!;
     private WebViewControl _webView = default!;
+    private BrowserFindBar _findBar = default!;
 
     /// <summary>
     /// The <see cref="IGameTiming.RealTime"/> when the game or the page itself put this on screen.
@@ -66,12 +69,15 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     protected override Control CreateUIElement() {
         _panel = new BrowserPanel(this) {
             Children = {
-                (_webView = new WebViewControl {AlwaysActive = true})
+                (_webView = new WebViewControl {AlwaysActive = true}),
+                (_findBar = new BrowserFindBar())
             }
         };
 
         _webView.AddResourceRequestHandler(RequestHandler);
         _webView.AddBeforeBrowseHandler(BeforeBrowseHandler);
+        _findBar.Searching += Find;
+        _findBar.Closed += OnFindBarClosed;
         _panel.OnVisibilityChanged += _ => ShownAt = _panel.VisibleInTree ? ShownAt ?? _gameTiming.RealTime : null;
 
         return _panel;
@@ -153,6 +159,21 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         _wasFocused = true; // So the page loses it again if the click that brought the window back went elsewhere
     }
 
+    private void Find(string text, int step) {
+        if (!_isShutDown)
+            _webView.ExecuteJavaScript($"window.opendreamFind && opendreamFind(\"{HttpUtility.JavaScriptStringEncode(text)}\", {step}, {(int)_findBar.Height})");
+    }
+
+    private void OnFindBarClosed(bool byPlayer) {
+        Find(string.Empty, 0);
+        if (!byPlayer)
+            return;
+
+        _webView.GrabKeyboardFocus();
+        _webView.ExecuteJavaScript(RefocusScript);
+        _wasFocused = true;
+    }
+
     private sealed class BrowserPanel(ControlBrowser browser) : PanelContainer {
         protected override void FrameUpdate(FrameEventArgs args) {
             base.FrameUpdate(args);
@@ -208,6 +229,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
         _loadingPage = null;
         _replacedPages.Clear();
+        _findBar.Search();
         if (_waitingForPage == null)
             return;
 
@@ -417,7 +439,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                      "})();</script>";
 
         lock (_screenScriptLock) {
-            _screenScript = script + ByondObjectScript.Replace("{key}", _byondObjectKey);
+            _screenScript = script + ByondObjectScript.Replace("{key}", _byondObjectKey) +
+                BrowserFind.PageScript.Replace("{calls}", $"http://127.0.0.1{ByondObjectPath}{_byondObjectKey}/");
         }
     }
 
@@ -779,7 +802,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         "})();</script>";
 
     /// <summary>
-    /// Does what a page asked for through its BYOND object or a byond:// link, see <see cref="ByondObjectScript"/>
+    /// Does what a page asked for through its BYOND object or a byond:// link, see <see cref="ByondObjectScript"/>,
+    /// or with <see cref="BrowserFind"/>
     /// </summary>
     private void HandleByondObjectCall(string call, string query) {
         if (_isShutDown)
@@ -809,6 +833,15 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 case "topic":
                     _netManager.ClientSendMessage(new MsgTopic { Query = query });
                     break;
+                case BrowserFind.OpenCall:
+                    _findBar.Open();
+                    break;
+                case BrowserFind.FoundCall: {
+                    var parameters = HttpUtility.ParseQueryString(query);
+
+                    _findBar.ShowCount(int.Parse(parameters["index"] ?? "0"), int.Parse(parameters["count"] ?? "0"));
+                    break;
+                }
                 case "link":
                     CallGame(new Uri(HttpUtility.ParseQueryString(query)["url"] ?? string.Empty));
                     break;

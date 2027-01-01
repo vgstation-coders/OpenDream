@@ -34,6 +34,8 @@ public sealed class DummyDreamMapManager : IDreamMapManager {
 
     public void UpdateTileFlags(DreamObjectTurf turf) { }
 
+    public void UpdateOutdoors(DreamObjectTurf turf) { }
+
     public bool IsLit(IDreamMapManager.Cell cell) => cell.Area.IsLit;
 
     public bool IsLightOn(int x, int y, int z) => false;

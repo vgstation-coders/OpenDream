@@ -29,6 +29,11 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public AttachedOrder AttachedAs;
 
     /// <summary>
+    /// This is the client image drawn instead of the atom it's on (image.override)
+    /// </summary>
+    public bool OverridesAtom;
+
+    /// <summary>
     /// The layer of an overlay or underlay among the others on the same thing. It's only set if it's negative (FLOAT_LAYER).
     /// </summary>
     public float FloatLayer;
@@ -178,7 +183,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// <summary>
     /// A screen object that lets the mouse through. The server may have changed that, which the client hasn't heard of yet.
     /// </summary>
-    public bool IsHiddenFromMouse => MouseOpacity == MouseOpacity.Transparent && IsScreen && !IsPlaneMaster && AttachedAs == AttachedOrder.Itself;
+    public bool IsHiddenFromMouse => MouseOpacity == MouseOpacity.Transparent && IsScreen && !IsPlaneMaster && (OverridesAtom || AttachedAs == AttachedOrder.Itself);
 
     /// <summary>The size of an atom's icon that had nothing to draw</summary>
     private Vector2i? _emptyIconSize;
@@ -198,9 +203,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public readonly record struct ClickableArea(Texture? Texture, TextureLayers? Layers, Vector2 Offset, Vector2i? EmptyIconSize);
 
     /// <summary>
-    /// What clicks look at instead, if <see cref="DrawnTexture"/> has particles in it. They can't be clicked.
+    /// What clicks look at instead, if <see cref="DrawnTexture"/> has particles or text in it. They can't be clicked.
     /// </summary>
-    public ClickableArea? WithoutParticles;
+    public ClickableArea? WithoutUnclickable;
 
     public RendererMetaData() {
         Reset();
@@ -219,6 +224,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         AttachedTo = null;
         AttachedDepth = 0;
         AttachedAs = AttachedOrder.Itself;
+        OverridesAtom = false;
         FloatLayer = 0;
         ColorToApply = Color.White;
         ColorMatrixToApply = ColorMatrix.Identity;
@@ -250,7 +256,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Maptext = null;
         MaptextSize = null;
         Particles = null;
-        WithoutParticles = null;
+        WithoutUnclickable = null;
         WithoutFilters = false;
         ShadowMasked = false;
         OnlyInShadow = false;
@@ -283,8 +289,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         DrawnOffset = MainIcon.TextureRenderOffset;
 
         // Not an overlay's or underlay's: the atom it's on catches the mouse
-        var isAtom = AttachedAs is AttachedOrder.Itself or AttachedOrder.VisContent or AttachedOrder.VisUnderlay;
-        _emptyIconSize = texture == null && isAtom && !HasRenderSource ? MainIcon.DMI?.IconSize : null;
+        var isAtom = OverridesAtom || AttachedAs is AttachedOrder.Itself or AttachedOrder.VisContent or AttachedOrder.VisUnderlay;
+        var dmi = MainIcon.DMI ?? (OverridesAtom ? AttachedTo!.MainIcon!.DMI : null);
+        _emptyIconSize = texture == null && isAtom && !HasRenderSource ? dmi?.IconSize : null;
         return texture;
     }
 

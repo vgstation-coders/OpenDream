@@ -1,0 +1,153 @@
+preset raw;
+blend_mode mix;
+
+#include "/Shaders/weather_noise.swsl"
+
+// opendream_weather(): the rain and snow over the turfs with opendream_exposed set. It's drawn onto a render target with sRGB colors. Like
+// sprites, it's made of an icon's pixels, whatever resolution that has.
+const highp float PIXELS = 32.0; // Per tile
+
+// The tiles around the view. Red is whether it falls on each, under this weather's sky, and green whether it shows there.
+uniform sampler2D tiles;
+uniform highp vec2 tilesOrigin;
+uniform highp vec2 tilesSize;
+
+// The camera, as View3DCamera. Looking straight down in 2D.
+uniform highp vec2 target;
+uniform highp vec2 forward;
+uniform highp vec2 tilt; // Its sine and cosine
+uniform highp float distance;
+
+uniform highp float rain;
+uniform highp float snow;
+uniform highp vec2 drift;
+uniform highp float rainSlant; // How far to the side it's blown for how far it falls
+uniform highp float snowStretch; // How long the wind makes flakes look, in pixels
+uniform highp float splashTime;
+uniform highp float swayTime;
+
+// client.color, as it's on the sprites the game would have for this
+uniform highp mat4 colorMatrix;
+uniform highp vec4 offsetVector;
+
+// Where line-of-sight shadows hide the ground in the 3D view, on the same tiles
+uniform sampler2D shades;
+
+// How far each layer has moved, in cells. The first is the nearest to the camera.
+uniform highp vec2[3] rainOrigins;
+uniform highp vec2[3] snowOrigins;
+
+varying highp vec2 offset; // From the middle of the view, in tiles
+
+void vertex() {
+    offset = tCoord;
+    VERTEX = apply_mvp(VERTEX);
+}
+
+highp vec2 right() {
+    return vec2(forward.y, -forward.x);
+}
+
+// The point of the ground that shows here, as View3DCamera.GroundOffset(). The last number is less than 0 if there's none.
+highp vec3 groundAt(highp vec2 point) {
+    highp vec2 toSide = point / distance;
+    highp float down = tilt.y - toSide.y * tilt.x;
+    highp float far = distance * tilt.y / max(down, 0.01);
+    highp vec2 ground = vec2(toSide.x * far, (toSide.y * tilt.y + tilt.x) * far - distance * tilt.x);
+
+    return vec3(target + right() * ground.x + forward * ground.y, down - 0.01);
+}
+
+// A layer of streaks. They're a pixel wide, and brightest at the end they fall towards.
+highp float rainLayer(highp vec2 point, highp vec2 origin, highp vec2 cellSize, highp float amount) {
+    highp vec2 at = vec2(point.x + point.y * rainSlant, point.y) / cellSize + origin;
+    highp float column = floor(at.x);
+    at.y += randomAt(vec2(column, 11.0)).x * 7.0;
+
+    highp vec3 random = randomAt(vec2(column, floor(at.y)));
+    highp vec2 inCell = fract(at);
+    highp float aside = abs(inCell.x - 0.1 - 0.8 * random.y) * cellSize.x * PIXELS;
+    highp float along = (inCell.y - random.z * 0.5) * 2.0;
+
+    return step(random.x, amount) * step(aside, 0.5) * step(0.0, along) * step(along, 1.0) * (1.0 - 0.85 * along);
+}
+
+highp float snowLayer(highp vec2 point, highp vec2 origin, highp float cellSize, highp float size, highp float amount) {
+    highp vec2 at = point / cellSize + origin;
+    highp vec2 cell = floor(at);
+    highp vec3 random = randomAt(cell);
+    highp vec3 more = randomAt(cell + vec2(101.0, 53.0));
+    highp vec2 middle = 0.25 + 0.5 * random.yz;
+    middle.x += 0.12 * sin(swayTime * (1.0 + floor(more.y * 2.0)) + more.z * 6.28318531);
+
+    highp vec2 away = abs(at - cell - middle) * cellSize * PIXELS;
+    highp float half_size = size * (0.6 + 0.6 * more.x);
+
+    return step(random.x, amount) * step(away.x, half_size + snowStretch * 0.5) * step(away.y, half_size) * (0.55 + 0.45 * more.y);
+}
+
+// Small rings where drops land
+highp float splashes(highp vec2 ground, highp float amount) {
+    highp vec2 at = ground / 0.42;
+    highp vec2 cell = floor(at);
+    highp float time = splashTime + randomAt(cell).x;
+    highp float part = fract(time) / 0.4;
+    highp vec3 random = randomAt(cell + floor(time) * vec2(31.0, 57.0));
+    highp vec2 away = (at - cell - 0.25 - 0.5 * random.yz) * 0.42 * PIXELS;
+    highp float ring = abs(length(away * vec2(1.0, 1.7)) - 0.5 - 2.6 * part);
+
+    return step(random.x, amount) * step(part, 1.0) * step(ring, 0.6) * (1.0 - part);
+}
+
+// Something drawn over what's there already
+void over(inout highp vec4 under, highp vec3 color, highp float alpha) {
+    under.a = 1.0 - (1.0 - under.a) * (1.0 - alpha);
+    if (under.a > 0.0)
+        under.rgb = mix(under.rgb, color, alpha / under.a);
+}
+
+void fragment() {
+    highp vec2 point = (floor(offset * PIXELS) + 0.5) / PIXELS;
+    highp vec3 ground = groundAt(point);
+    highp vec2 onTiles = (ground.xy + 0.5 - tilesOrigin) / tilesSize;
+    if (ground.z <= 0.0 || onTiles.x < 0.0 || onTiles.y < 0.0 || onTiles.x >= 1.0 || onTiles.y >= 1.0)
+        discard;
+
+    // It ends softly under the edge of a roof, but never shows on a tile the player doesn't see
+    highp float shown = smoothstep(0.35, 0.5, texture2D(tiles, onTiles).r) *
+                        texture2D(tiles, (floor(onTiles * tilesSize) + 0.5) / tilesSize).g *
+                        (1.0 - texture2D(shades, onTiles).r);
+    if (shown <= 0.0)
+        discard;
+
+    // Gusts: it comes down harder in some places than in others, and that moves along with the wind
+    highp float gust = texture2D(noise, (ground.xy - drift * 2.0) * 1.7 / NOISE_SIZE).r;
+    highp float sheet = texture2D(noise, ((ground.xy - drift * 3.1) * vec2(3.1, 4.3) + vec2(17.0, 131.0)) / NOISE_SIZE).r;
+    highp float strength = 0.65 + 0.7 * gust;
+    highp vec4 color = vec4(0.0);
+
+    // The haze hides at least as much everywhere as vgstation13's sprites do in BYOND, so nobody sees further in bad weather
+    // here: 16% in heavy rain, 31% in a storm, 13% in snow, 68% in heavy snow and 89% in a blizzard. Gusts only add to that.
+    if (rain > 0.0) {
+        highp float amount = rain * strength;
+
+        over(color, vec3(0.44, 0.49, 0.55) * (0.8 + 0.4 * sheet), rain * rain * (0.32 + 0.12 * sheet * gust));
+        over(color, vec3(0.80, 0.87, 0.95), splashes(ground.xy, amount * 0.75) * 0.5);
+        over(color, vec3(0.62, 0.71, 0.82), rainLayer(point, rainOrigins[2], vec2(0.17, 1.3), amount * 0.62) * 0.34);
+        over(color, vec3(0.70, 0.78, 0.88), rainLayer(point, rainOrigins[1], vec2(0.25, 1.9), amount * 0.55) * 0.46);
+        over(color, vec3(0.80, 0.87, 0.95), rainLayer(point, rainOrigins[0], vec2(0.45, 2.8), amount * 0.45) * 0.58);
+    }
+
+    if (snow > 0.0) {
+        highp float amount = snow * strength;
+
+        over(color, vec3(0.76, 0.80, 0.86) * (0.78 + 0.34 * sheet * (0.5 + gust)),
+            smoothstep(0.3, 0.95, snow) * (0.9 + 0.05 * gust) + 0.02 * snow);
+        over(color, vec3(0.86, 0.90, 0.96), snowLayer(point, snowOrigins[2], 0.24, 0.5, amount * 0.75) * 0.7);
+        over(color, vec3(0.94, 0.96, 1.00), snowLayer(point, snowOrigins[1], 0.42, 0.8, amount * 0.75) * 0.85);
+        over(color, vec3(1.00, 1.00, 1.00), snowLayer(point, snowOrigins[0], 0.95, 1.4, amount * 0.6) * 0.9);
+    }
+
+    color = clamp(color * colorMatrix + offsetVector, 0.0, 1.0);
+    COLOR = vec4(color.rgb, color.a * shown);
+}

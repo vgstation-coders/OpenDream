@@ -2384,7 +2384,13 @@ namespace OpenDreamRuntime.Procs {
             if (container is DreamObjectWorld && value.Type != DreamValue.DreamValueType.String) {
                 // "locate(value) in world" only works on type paths. Other values return null.
                 if (value.TryGetValueAsType(out var searchingType)) {
-                    var result = state.Proc.AtomManager.EnumerateAtoms(searchingType).FirstOrDefault();
+                    var atoms = state.Proc.AtomManager.EnumerateAtoms(searchingType);
+
+                    // Unlike a loop over the world, locate(/atom/movable) never finds a mob
+                    if (searchingType == state.Proc.ObjectTree.Movable)
+                        atoms = atoms.Where(static atom => atom is not DreamObjectMob);
+
+                    var result = atoms.FirstOrDefault();
 
                     // BYOND creates an instance of an area type the first time it's located, even if it isn't on the map
                     if (result == null && searchingType.ObjectDefinition.IsSubtypeOf(state.Proc.ObjectTree.Area)) {
@@ -2813,9 +2819,11 @@ namespace OpenDreamRuntime.Procs {
 
             string? control = controlStack.IsNull ? null : controlStack.GetValueAsString();
             // An HTML file is sent as its page, for a browser to show
-            string message = messageStack.TryGetValueAsDreamResource(out var file) && file.IsHtml
+            string? message = messageStack.TryGetValueAsDreamResource(out var file) && file.IsHtml
                 ? file.ReadAsString() ?? string.Empty
                 : messageStack.StringifyWithoutArticle();
+            if (messageStack.IsNull && control != null)
+                message = null; // Clears the control. The default output gets an empty line instead.
             if (!receiverStack.TryGetValueAsDreamObject<DreamObject>(out var receiver))
                 return ProcStatus.Continue;
 

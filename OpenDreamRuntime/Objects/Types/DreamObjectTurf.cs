@@ -25,6 +25,11 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
     public IDreamMapManager.Cell Cell;
     public bool IsDense;
 
+    /// <summary>
+    /// Not BYOND behaviour: the turf's opendream_exposed var. Rain and snow fall on it (opendream_weather()).
+    /// </summary>
+    public bool IsExposed { get; private set; }
+
     private bool _isBeingReplaced;
 
     public DreamObjectTurf(DreamObjectDefinition objectDefinition, int x, int y, int z) : base(objectDefinition) {
@@ -128,6 +133,9 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
             case "density":
                 value = IsDense ? DreamValue.True : DreamValue.False;
                 return true;
+            case "opendream_exposed":
+                value = IsExposed ? DreamValue.True : DreamValue.False;
+                return true;
             case "contents":
                 Contents.IncRef();
                 value = new(Contents);
@@ -160,6 +168,15 @@ public sealed class DreamObjectTurf : DreamObjectAtom {
             case "density":
                 IsDense = value.IsTruthy();
                 break;
+            case "opendream_exposed": {
+                var wasExposed = IsExposed;
+
+                IsExposed = value.IsTruthy();
+                if (IsExposed != wasExposed)
+                    DreamMapManager.UpdateTileFlags(this);
+
+                break;
+            }
             case "contents":
                 Contents.Cut();
 

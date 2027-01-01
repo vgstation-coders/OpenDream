@@ -178,6 +178,9 @@ internal sealed partial class DreamViewOverlay {
     /// Notes down a sprite drawn onto <see cref="_drawnLayers"/>
     /// </summary>
     private void AddDrawnLayer(RendererMetaData sprite, Texture texture, Matrix3x2 drawMatrix, float alpha) {
+        if (!string.IsNullOrWhiteSpace(sprite.Maptext)) // Clicks go through text
+            return;
+
         switch (sprite.BlendMode) {
             case BlendMode.Default or BlendMode.Overlay or BlendMode.Add:
                 if (alpha > 0)

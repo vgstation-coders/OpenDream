@@ -86,6 +86,37 @@ public sealed partial class View3DRules {
     [DataField("clear_floors")] public List<AtomRule> ClearFloors = new();
 
     /// <summary>
+    /// Turfs with water, which is drawn with waves, reflections and depth. What stands on them stands in it.
+    /// </summary>
+    [DataField("water")] public List<AtomRule> Water = new();
+
+    /// <summary>
+    /// The turfs of <see cref="Water"/> where it's deeper
+    /// </summary>
+    [DataField("deep_water")] public List<AtomRule> DeepWater = new();
+
+    /// <summary>
+    /// The sprites the game draws the surface of water with, over what's in it: movables, overlays and vis_contents. They're left
+    /// out, but the water has their color.
+    /// </summary>
+    [DataField("water_surfaces")] public List<AtomRule> WaterSurfaces = new();
+
+    /// <summary>
+    /// How far down those who stand in water go, in tiles
+    /// </summary>
+    [DataField("water_depth")] public float WaterDepth = 0.2f;
+
+    /// <summary>
+    /// How far down those who stand in deep water go, in tiles
+    /// </summary>
+    [DataField("deep_water_depth")] public float DeepWaterDepth = 0.45f;
+
+    /// <summary>
+    /// What's on a higher plane than this is above water rather than in it, such as ghosts
+    /// </summary>
+    [DataField("wade_plane")] public int WadePlane = int.MaxValue;
+
+    /// <summary>
     /// Turfs drawn as walls though they're see-through
     /// </summary>
     [DataField("clear_walls")] public List<AtomRule> ClearWalls = new();

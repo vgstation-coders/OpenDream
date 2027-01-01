@@ -81,10 +81,17 @@ internal sealed class DreamView3D {
     private readonly View3DSettings _settings;
     private readonly ClientView3DRulesManager _rules;
     private readonly View3DCamera _camera = new();
+
+    /// <summary>
+    /// The camera, for drawing something that covers the ground
+    /// </summary>
+    public DreamViewOverlay.GroundCamera GroundCamera => _camera.Ground;
     private readonly View3DTiles _tiles = new();
     private readonly TurfMatcher _openTurfs;
     private readonly TurfMatcher _bareFloors;
     private readonly TurfMatcher _clearFloors;
+    private readonly TurfMatcher _waterTurfs;
+    private readonly TurfMatcher _deepWaterTurfs;
 
     private readonly ModelIcons _icons;
     private readonly ModelLayout _models;
@@ -108,6 +115,8 @@ internal sealed class DreamView3D {
     private readonly DoorDrawer _doorDrawer;
     private readonly TableDrawer _tableDrawer;
     private readonly FlapDrawer _flapDrawer;
+    private readonly WaterTiles _waterTiles;
+    private readonly WaterDrawer _water;
 
     /// <param name="overlay">Draws the map</param>
     /// <param name="rules">Has what the game says about itself</param>
@@ -118,10 +127,11 @@ internal sealed class DreamView3D {
     /// <param name="clyde">Makes render targets and textures</param>
     /// <param name="textureMasks">Told which pixels of the textures made can be clicked</param>
     /// <param name="silhouette">A shader that fills a sprite's shape with a color</param>
+    /// <param name="water">water.swsl</param>
     /// <param name="onViewChanged">The camera may see other tiles now</param>
     public DreamView3D(IView3DOverlay overlay, ClientView3DRulesManager rules, ConfigurationMultiSubscriptionBuilder cvars,
         IConfigurationManager configuration, IDreamResourceManager resources, IGameTiming timing, IClyde clyde,
-        TextureMasks textureMasks, ShaderInstance silhouette, Action onViewChanged) {
+        TextureMasks textureMasks, ShaderInstance silhouette, ShaderInstance water, Action onViewChanged) {
         _overlay = overlay;
         _rules = rules;
         _configuration = configuration;
@@ -132,6 +142,8 @@ internal sealed class DreamView3D {
         _openTurfs = new(overlay, _rules, list => list.OpenTurfs);
         _bareFloors = new(overlay, _rules, list => list.BareFloors);
         _clearFloors = new(overlay, _rules, list => list.ClearFloors);
+        _waterTurfs = new(overlay, _rules, list => list.Water);
+        _deepWaterTurfs = new(overlay, _rules, list => list.DeepWater);
         Sight = new(_tiles);
         World = new(overlay, _tiles, clyde);
 
@@ -139,11 +151,13 @@ internal sealed class DreamView3D {
         _models = new(overlay, _rules, _tiles, _icons);
         var shadows = new CardShadows(_batch, _camera, _settings, _tiles, clyde);
         var underFloor = new UnderFloor(_camera, _rules, _settings, _tiles, _bareFloors, _clearFloors);
-        _classifier = new(overlay, _rules, _tiles, Sight, _icons, _models, shadows, underFloor);
+        _waterTiles = new(overlay, _rules, _settings, _tiles, _waterTurfs, _deepWaterTurfs, clyde);
+        _water = new(overlay, _batch, _camera, _rules, _tiles, _waterTiles, clyde, timing, water);
+        _classifier = new(overlay, _rules, _tiles, Sight, _icons, _models, shadows, underFloor, _waterTiles);
 
         var lighting = new TileLighting(overlay, _tiles, _openTurfs);
         _fog = new(overlay, _camera, _rules, _tiles, Sight, _openTurfs, lighting);
-        _placer = new(overlay, _camera, _rules, _tiles, underFloor);
+        _placer = new(overlay, _camera, _rules, _tiles, underFloor, _water);
 
         _sides = new(_camera, _tiles, _fog);
         var holes = new HoleDrawer(overlay, _batch, _camera, _rules, _tiles);
@@ -163,7 +177,7 @@ internal sealed class DreamView3D {
         var fogDrawer = new FogDrawer(overlay, _batch, _rules, _tiles, _fog, clyde, timing);
         var shade = new ShadeDrawer(overlay, _batch, _settings, _tiles, Sight, _openTurfs, lighting, _fog, fogDrawer);
         var standing = new StandingLight(overlay, _camera, _tiles, lighting, silhouette);
-        _ground = new(overlay, _tiles, World, _fog, fogDrawer, shade, shadows, standing, _modelDrawer, _reliefDrawer, holes);
+        _ground = new(overlay, _tiles, World, _fog, fogDrawer, shade, shadows, standing, _modelDrawer, _reliefDrawer, holes, _water);
     }
 
     /// <summary>
@@ -184,6 +198,7 @@ internal sealed class DreamView3D {
         _tiles.Begin(eyeTile, _camera.TileRange(_overlay.View));
         _icons.Begin();
         _models.Begin();
+        _waterTiles.Begin();
         _fog.Clear();
         ForgetSprites();
     }
@@ -201,6 +216,7 @@ internal sealed class DreamView3D {
         _models.Clear();
         _fog.Clear();
         ForgetSprites();
+        _water.Dispose();
         Sight.Deactivate();
         World.Dispose();
     }
@@ -215,6 +231,7 @@ internal sealed class DreamView3D {
         _reliefShapes.Clear();
         _reliefDrawer.Clear();
         _modelDrawer.Clear();
+        _water.Clear();
         _batch.Clear();
     }
 
@@ -231,6 +248,8 @@ internal sealed class DreamView3D {
         _openTurfs.Begin(map);
         _bareFloors.Begin(map);
         _clearFloors.Begin(map);
+        _waterTurfs.Begin(map);
+        _deepWaterTurfs.Begin(map);
     }
 
     /// <inheritdoc cref="AtomClassifier.Classify"/>
@@ -248,6 +267,54 @@ internal sealed class DreamView3D {
             _fog.Lay(eyeTileCorner);
 
         _placer.Place();
+        _water.Prepare();
+    }
+
+    /// <summary>
+    /// The sprites that are reflected in the water, far to near. None if there's no water in view.
+    /// </summary>
+    /// <param name="reflected">Gets them</param>
+    /// <returns>Whether there's any water in view</returns>
+    public bool FindReflected(List<RendererMetaData> reflected) {
+        reflected.Clear();
+        if (!IsActive || !_waterTiles.IsInView)
+            return false;
+
+        foreach (var sprite in World.Plane!.Sprites) {
+            if (_water.IsReflected(sprite))
+                reflected.Add(sprite);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Has sprites drawn as the water reflects them, until <see cref="EndReflections"/>
+    /// </summary>
+    public void BeginReflections() {
+        _water.BeginReflections();
+        _batch.IsMirrored = true;
+    }
+
+    public void EndReflections() {
+        Flush();
+        _batch.IsMirrored = false;
+        _water.EndReflections();
+    }
+
+    /// <inheritdoc cref="WaterDrawer.SetPictures"/>
+    public void SetWaterPictures(Texture scene, Texture reflections) {
+        _water.SetPictures(scene, reflections);
+    }
+
+    /// <summary>
+    /// Draws a card that stands in water, unless it's one that's drawn like any other
+    /// </summary>
+    /// <inheritdoc cref="WaterDrawer.TryDrawWading"/>
+    public bool TryDrawWading(DrawingHandleWorld handle, Texture texture, Vector2 size, Matrix3x2 drawMatrix, Color color,
+        RendererMetaData sprite, Vector2i renderTargetSize, bool isPicture) {
+        return sprite.View3D.IsWading &&
+               _water.TryDrawWading(handle, texture, size, drawMatrix, color, sprite, renderTargetSize, isPicture);
     }
 
     /// <summary>
@@ -404,7 +471,8 @@ internal sealed class DreamView3D {
 
         var from = _camera.MapToTarget(card.Anchor2D, renderTargetSize);
         var to = _camera.MapToTarget(foot, renderTargetSize);
-        return drawMatrix * new Matrix3x2(scale, 0, 0, scale, to.X - scale * from.X, to.Y - scale * from.Y);
+        drawMatrix *= new Matrix3x2(scale, 0, 0, scale, to.X - scale * from.X, to.Y - scale * from.Y);
+        return _water.IsMirroring ? _water.MirrorCard(drawMatrix, sprite, renderTargetSize) : drawMatrix;
     }
 
     /// <summary>

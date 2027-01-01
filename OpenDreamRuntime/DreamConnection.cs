@@ -174,6 +174,10 @@ public sealed partial class DreamConnection {
         // A replay viewer following this player starts their screen and images over
         _replayRecorder.RecordClientReset(session);
 
+        // Before New() and Login(), which can show a page that uses them
+        foreach (var (filename, font) in _resourceManager.Fonts)
+            BrowseResource(font, filename);
+
         Client = new DreamObjectClient(_objectTree.Client.ObjectDefinition, this, _screenOverlaySystem, _clientImagesSystem);
         Client.InitSpawn(new());
         if (Client == null) // It was deleted in New() or Login()
@@ -301,12 +305,16 @@ public sealed partial class DreamConnection {
     /// The client info that <see cref="SendClientInfoUpdate"/> sends
     /// </summary>
     public MsgUpdateClientInfo MakeClientInfo() {
+        using var hubValue = _dreamManager.WorldInstance.GetVariable("hub");
+
         return new() {
             IconSize = _dreamManager.WorldInstance.IconSize,
             View = Client!.View,
             ShowPopupMenus = Client!.ShowPopupMenus,
             CursorResource = Client!.CursorIcon?.Id ?? 0,
-            WorldName = _dreamManager.WorldInstance.Name
+            WorldName = _dreamManager.WorldInstance.Name,
+            Hub = hubValue.TryGetValueAsString(out var hub) ? hub : string.Empty,
+            AllowsPlayerMacros = Client!.AllowsPlayerMacros
         };
     }
 
@@ -528,13 +536,15 @@ public sealed partial class DreamConnection {
         position.TransformOffset = new(rows[6], rows[7], rows[8]);
     }
 
-    public void OutputControl(string message, string? control) {
+    /// <param name="message">The text, or null to clear the control</param>
+    /// <param name="control">The control it goes to, or null for the default output</param>
+    public void OutputControl(string? message, string? control) {
         var msg = new MsgOutput() {
             Value = message,
             Control = control
         };
 
-        _replayRecorder.RecordOutput(Session, message, control);
+        _replayRecorder.RecordOutput(Session, message ?? string.Empty, control);
         Session?.Channel.SendMessage(msg);
     }
 

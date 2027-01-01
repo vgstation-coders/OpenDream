@@ -47,7 +47,7 @@
 
 	var/script as opendream_unimplemented
 	var/color
-	var/control_freak as opendream_unimplemented
+	var/control_freak = 0 as num // Only whether the player can use macros of their own, as there's no Options & Messages window or custom skin to turn off
 	var/mouse_pointer_icon
 	var/preload_rsc = 1 as opendream_unimplemented
 	var/fps = 0 as opendream_unimplemented

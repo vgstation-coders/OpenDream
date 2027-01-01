@@ -76,7 +76,9 @@ internal sealed partial class DreamViewOverlay {
         try {
             RefreshRenderTargets(viewportSize, viewportSize);
             UpdateSecondaryLightmap(worldHandle, view, seeVis);
+            _visTurfTiles.Clear();
             CollectSecondaryMapSprites(view, worldAABB, seeVis);
+            UpdateWeatherTiles((tile, _, _) => _visTurfTiles.Contains(tile));
             ClearPlanes();
             ProcessSprites(worldHandle, viewportSize, worldAABB);
             DrawPlanes(worldHandle, worldAABB, _baseRenderTarget!);
@@ -163,6 +165,7 @@ internal sealed partial class DreamViewOverlay {
         }
 
         _lightmapActive = false;
+        _weather = default;
     }
 
     /// <summary>
@@ -231,6 +234,7 @@ internal sealed partial class DreamViewOverlay {
         MapGridComponent grid, RendererMetaData parent, bool isScreen, ref int tieBreaker, List<RendererMetaData> result, sbyte seeVis) {
         // Where the lowest turf is drawn in the client's view, see CollectVisibleSprites()
         var origin = _mapSystem.GridTileToWorld(gridUid, grid, lowestTile).Position - Vector2.One;
+        _visTurfOffset = origin - parent.Position;
 
         _visTurfTiles.Clear();
         foreach (var turf in visTurfs) {

@@ -733,26 +733,17 @@ internal sealed partial class DreamReplaySystem : EntitySystem {
 
         for (int i = shown.Count - 1; i >= 0; i--)
             output.Output(shown[i], null);
-
-        output.ScrollToEnd();
     }
 
     private void ShowOutputs(int index) {
         var output = _interfaceManager.DefaultOutput;
-        var followNewLines = output?.IsScrolledToEnd ?? false; // Unless the chat was scrolled up to read something
-
-        var shownAny = false;
         for (; _outputCursor < _outputs.Count && _outputs[_outputCursor].Index <= index; _outputCursor++) {
             var text = ChatText(_outputs[_outputCursor].Message);
             if (text == null)
                 continue;
 
             output?.Output(text, null);
-            shownAny = true;
         }
-
-        if (shownAny && followNewLines)
-            output?.ScrollToEnd();
     }
 
     /// <summary>

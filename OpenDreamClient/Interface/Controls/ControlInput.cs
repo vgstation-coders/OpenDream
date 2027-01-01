@@ -237,7 +237,7 @@ internal sealed partial class InputLineEdit : LineEdit {
             return;
 
         if (HasKeyboardFocus() && _interfaceManager.MacroSets.Values.FirstOrDefault(set => set.IsActive) is { } macroSet) {
-            var macro = macroSet.Macros.Values.FirstOrDefault(macro => macro.Binding?.Function == args.Function);
+            var macro = macroSet.FindMacro(args.Function);
             if (macro != null) {
                 // Not marked as handled, as the key can have a +UP macro too
                 if (macro.WorksIn(this)) {

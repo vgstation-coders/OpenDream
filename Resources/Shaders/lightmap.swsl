@@ -2,6 +2,7 @@ preset raw;
 blend_mode none;
 
 #include "/Shaders/light_corners.swsl"
+#include "/Shaders/clouds.swsl"
 
 // opendream_light(): makes the lightmap from all the light added up (TEXTURE), or the light in the shadows where that's
 // brighter. Floors show the light on them. Walls show the light on the floor along the sides the player can see, so light on
@@ -15,6 +16,17 @@ uniform bool hasShadows; // Otherwise that's all the light there is
 // OPENDREAM_GLOW: the light of what glows. It goes over the rest, and isn't limited to what BYOND would show.
 uniform sampler2D glow;
 uniform bool hasGlow;
+
+// opendream_weather() and opendream_lightning(). The shadows of clouds take some of the sky's light away. Lightning adds light.
+uniform sampler2D underWeather; // How much of the sky's light gets to each place, from 0 to 1
+uniform highp vec3 skyLight;
+uniform highp vec3 lightning;
+uniform highp vec2 cloudGrowths;
+uniform highp float mostShade; // 0 when there are no clouds
+uniform highp float thinning;
+uniform highp float evenness;
+uniform highp vec2 drift;
+uniform highp vec2 origin; // The tile in the lightmap's bottom-left corner
 
 // How far from a wall the light on it is taken, in tiles
 const highp float INSET = 0.08;
@@ -37,32 +49,36 @@ void vertex() {
     VERTEX = apply_mvp(VERTEX);
 }
 
-// The most light that can show on a corner, from the left half of shownCorners
-highp vec3 mostOnCorner(highp vec2 at) {
+// The most light that can show on a corner, from the left half of shownCorners. Its alpha is how much of all the light that is.
+highp vec3 onCorner(highp vec2 at, bool all) {
     at.x *= 0.5;
+    highp vec4 most = texture2D(shownCorners, at);
+    most.rgb -= texture2D(shownCorners, at + vec2(0.5, 0.0)).rgb * LEAST;
 
-    return texture2D(shownCorners, at).rgb - texture2D(shownCorners, at + vec2(0.5, 0.0)).rgb * LEAST;
+    return all ? most.rgb / most.a : most.rgb;
 }
 
-// The most light that can show somewhere, which can be less than none
-highp vec3 mostAt(highp vec2 at) {
+// The most light that can show somewhere, which can be less than none. Or all the light there, which can be more than shows.
+highp vec3 fromCorners(highp vec2 at, bool all) {
     highp vec2 tile = floor(at / tileSize);
     highp vec4 weight = cornersAt(at / tileSize - tile);
     highp vec2 pixel = tileSize / (tileSize + 1.0);
     highp vec2 corner = (tile + 0.5) * pixel;
 
-    return mostOnCorner(corner) * weight.x +
-           mostOnCorner(corner + vec2(pixel.x, 0.0)) * weight.y +
-           mostOnCorner(corner + vec2(0.0, pixel.y)) * weight.z +
-           mostOnCorner(corner + pixel) * weight.w;
+    return onCorner(corner, all) * weight.x +
+           onCorner(corner + vec2(pixel.x, 0.0), all) * weight.y +
+           onCorner(corner + vec2(0.0, pixel.y), all) * weight.z +
+           onCorner(corner + pixel, all) * weight.w;
 }
 
-highp vec3 lightAt(highp vec2 point) {
+// The last number is how much of the sky's light there is
+highp vec4 lightAt(highp vec2 point) {
     highp vec2 at = here + (point - inTile) * tileSize;
+    highp float sky = texture2D(underWeather, at).r;
     if (!hasShadows)
-        return mostAt(at);
+        return vec4(fromCorners(at, mostShade > 0.0), sky); // Clouds don't darken what's bright enough without the sky
 
-    return max(max(texture2D(TEXTURE, at).rgb, texture2D(shadowLight, at).rgb), 0.0);
+    return vec4(max(max(texture2D(TEXTURE, at).rgb, texture2D(shadowLight, at).rgb), 0.0), sky);
 }
 
 // The more there is, the less any more of it adds, so many beams together keep their color
@@ -73,13 +89,13 @@ highp vec3 glowAt(highp vec2 point) {
     return brightest <= 0.0001 ? vec3(0.0) : light * ((1.0 - exp(-brightest)) / brightest);
 }
 
-highp vec3 takeFrom(highp vec2 point, bool glows) {
-    return glows ? glowAt(point) : lightAt(point);
+highp vec4 takeFrom(highp vec2 point, bool glows) {
+    return glows ? vec4(glowAt(point), 0.0) : lightAt(point);
 }
 
-// The light on a floor, or on the sides of a wall that the player sees
-highp vec3 shownLight(bool glows) {
-    highp vec3 light;
+// The light on a floor, or on the sides of a wall that the player sees. The last number is as lightAt()'s.
+highp vec4 shownLight(bool glows) {
+    highp vec4 light;
 
     if (sides.x + sides.y + sides.z + sides.w > 0.0) {
         highp vec4 corners = step(1.5, sides);
@@ -107,12 +123,17 @@ highp vec3 shownLight(bool glows) {
 }
 
 void fragment() {
-    highp vec3 light = max(min(shownLight(false) + HALF_STEP, mostAt(here)), 0.0);
+    highp vec4 light = shownLight(false);
+    if (mostShade > 0.0)
+        light.rgb -= skyLight * light.a * cloudShade(origin + here / tileSize, drift, cloudGrowths, mostShade, thinning, evenness);
+
+    light.rgb = max(min(light.rgb + HALF_STEP, fromCorners(here, false)), 0.0);
+    light.rgb = min(light.rgb + lightning * light.a, 1.0);
     if (hasGlow) {
-        light += shownLight(true);
+        light.rgb += shownLight(true).rgb;
         // No more than full brightness, keeping the color, as the lights do
-        light /= max(1.0, max(light.r, max(light.g, light.b)));
+        light.rgb /= max(1.0, max(light.r, max(light.g, light.b)));
     }
 
-    COLOR = zFromSrgb(vec4(light, 1.0));
+    COLOR = zFromSrgb(vec4(light.rgb, 1.0));
 }

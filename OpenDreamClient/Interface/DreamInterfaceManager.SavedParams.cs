@@ -142,9 +142,11 @@ internal sealed partial class DreamInterfaceManager {
     }
 
     /// <summary>
-    /// Records the current values of every element's saved-params and writes them to disk
+    /// Records the current values of every element's saved-params and writes them to disk, and the macro that's being typed
     /// </summary>
     public void SaveAllParams() {
+        _playerMacrosWindow?.SaveCommands();
+
         if (_savedParamsFile is null)
             return;
 

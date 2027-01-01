@@ -44,6 +44,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.light_shadows", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
+    /// Not BYOND behaviour: the lightning of opendream_lightning() flashes. Otherwise it's a dim glow, for players that flashes
+    /// are bad for. Switched with the ".weather-flashes on|off" client command.
+    /// </summary>
+    public static readonly CVarDef<bool> WeatherFlashes =
+        CVarDef.Create("opendream.weather_flashes", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
     /// How big the lights made with opendream_light() are, in tiles from their middle. Bigger lights have softer shadows.
     /// Only moves light around within a tile, so it's left to each player.
     /// </summary>
@@ -74,7 +81,7 @@ public abstract class OpenDreamCVars {
     /// up to the game: see View3DRules.
     /// </summary>
     public static readonly CVarDef<bool> View3D =
-        CVarDef.Create("opendream.view3d", false, CVar.CLIENTONLY);
+        CVarDef.Create("opendream.view3d", false, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// How far the 3D view's camera leans from looking straight down, in degrees
@@ -90,7 +97,7 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// Which way the 3D view's camera looks: 0 north, 1 east, 2 south, 3 west. Turned with ".view3d cw|ccw" or the
-    /// [ and ] keys.
+    /// [ and ] keys. Not archived, so each session starts looking north, as the 2D view does.
     /// </summary>
     public static readonly CVarDef<int> View3DHeading =
         CVarDef.Create("opendream.view3d_heading", 0, CVar.CLIENTONLY);
@@ -134,6 +141,13 @@ public abstract class OpenDreamCVars {
     /// </summary>
     public static readonly CVarDef<bool> View3DUnderFloor =
         CVarDef.Create("opendream.view3d_under_floor", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    /// The 3D view draws water with waves, reflections and depth, instead of the game's sprites lying flat. Which turfs have
+    /// water is up to the game: see View3DRules.
+    /// </summary>
+    public static readonly CVarDef<bool> View3DWater =
+        CVarDef.Create("opendream.view3d_water", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// Apply each game state from the server as soon as it arrives, like BYOND, instead of on RT's steady client clock, which

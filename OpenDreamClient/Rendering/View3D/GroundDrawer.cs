@@ -24,7 +24,7 @@ internal enum PlanePass : byte {
 /// sight, the sides of holes in the floor, and the light on what stands up
 /// </summary>
 internal sealed class GroundDrawer(IView3DOverlay overlay, View3DTiles tiles, WorldPlane world, Fog fog, FogDrawer fogDrawer,
-    ShadeDrawer shade, CardShadows shadows, StandingLight standing, ModelDrawer models, ReliefDrawer reliefs, HoleDrawer holes) {
+    ShadeDrawer shade, CardShadows shadows, StandingLight standing, ModelDrawer models, ReliefDrawer reliefs, HoleDrawer holes, WaterDrawer water) {
     private PlanePass _pass;
     private int _nextFog;
 
@@ -60,6 +60,7 @@ internal sealed class GroundDrawer(IView3DOverlay overlay, View3DTiles tiles, Wo
 
         if (_pass == PlanePass.World) {
             fogDrawer.FindVision();
+            water.Draw();
         } else {
             standing.Restart();
             if (!overlay.IsDrawingCoverage) { // It's the same as for the plane itself

@@ -140,7 +140,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             PlaneCoverage = "plane_coverage",
             RenderedToScreen = "rendered_to_screen",
             ShadowComposite = "shadow_composite",
-            Silhouette = "silhouette";
+            Silhouette = "silhouette",
+            Weather = "weather",
+            Water = "water";
     }
 
     public DreamViewOverlay(RenderTargetPool renderTargetPool) {
@@ -176,8 +178,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
         InitPlaneColors();
         InitShadows();
         InitLights();
+        InitWeather();
+        _silhouetteInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.Silhouette).InstanceUnique();
         View3D = new(this, _view3DRules, _cvars, _configurationManager, _dreamResources, _gameTiming, _clyde, _textureMasks,
-            _protoManager.Index<ShaderPrototype>(OdShaderId.Silhouette).InstanceUnique(), () => DirtyTileVisibility());
+            _silhouetteInstance, _protoManager.Index<ShaderPrototype>(OdShaderId.Water).InstanceUnique(), () => DirtyTileVisibility());
 
         _mapTextTextures = new(new MapTextRenderer(_resourceCache, _configurationManager), _renderTargetPool, _protoManager, IconInstance);
     }
@@ -306,6 +310,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             View3D.Sight.Update(pixelShadows, (sight & SightFlags.SeeTurfs) != 0, tiles, EyeTileCorner(_lastView), eyeCoords.Position);
 
         UpdateLightmap(worldHandle, eyeCoords.Position, tiles, (sight & SightFlags.SeeTurfs) != 0, seeVis);
+        UpdateWeatherTiles((_, x, y) => (sight & SightFlags.Blind) == 0 &&
+                                        ((sight & SightFlags.SeeTurfs) != 0 || (tiles[x, y] is { } seen && IsTileDrawn(seen))));
+        DrawWeatherShades(worldHandle);
 
         CollectVisibleSprites(tiles, gridUid, grid, eyeTile, mob, seeVis, sight, worldAABB, lookupAABB);
         ApplyClientColor();
@@ -351,7 +358,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         bool keepTogether = false,
         Vector3? turfCoords = null,
         ClientAppearanceSystem.Flick? flick = null,
-        AttachedOrder? attachedAs = null
+        AttachedOrder? attachedAs = null,
+        bool overridesAtom = false // A client image drawn instead of the atom it's on
     ) {
         if (icon.Appearance is null) //in the event that appearance hasn't loaded yet
             return;
@@ -376,6 +384,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         current.BlendMode = icon.Appearance.BlendMode;
         current.Flick = flick;
         current.InKeepTogetherGroup = keepTogether;
+        current.OverridesAtom = overridesAtom;
 
         Matrix3x2 iconAppearanceTransformMatrix = CreateTransformMatrix(icon.Appearance.Transform);
 
@@ -447,6 +456,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
             //BYOND also floats a layer of 0 on overlays, underlays and images (but not on vis_contents)
             var isFloatLayer = isVisChild ? effectiveLayer < 0 : effectiveLayer <= 0;
             current.Layer = isFloatLayer ? parentIcon.Layer : effectiveLayer;
+            if (View3D.IsActive && overridesAtom)
+                (current.Plane, current.Layer) = (parentIcon.Plane, parentIcon.Layer); // So it stands where the atom does
+
             if (isFloatLayer || (isVisChild && (current.VisFlags & VisFlags.InheritLayer) != 0))
                 current.IsScreen = parentIcon.IsScreen; // With BACKGROUND_LAYER, it goes behind the map with its parent
             current.AttachTo(parentIcon, attachedAs ?? (isVisChild ? AttachedOrder.VisContent : AttachedOrder.Overlay),
@@ -475,10 +487,31 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         keepTogether |= ((current.AppearanceFlags & AppearanceFlags.KeepTogether) != 0); //KEEP_TOGETHER
 
+        //client images act as an overlay, or as the whole atom if their override is on
+        //notably they cannot be applied to overlays, so don't check for them if this is an under/overlay
+        //note also that we use turfCoords and not current.Position because we want world-coordinates, not screen coordinates. This is only used for turfs.
+        List<NetEntity>? attachedClientImages = null;
+        if (parentIcon == null)
+            _imagesSystem.TryGetClientImages(current.Uid, turfCoords, out attachedClientImages);
+
+        // Then the atom's own icon, overlays, underlays and maptext don't show, and it isn't drawn on its render_target.
+        // Its vis_contents and other images still do.
+        var overridingImage = FindOverridingImage(attachedClientImages);
+        RendererMetaData? overriding = null;
+        if (overridingImage != null && keepTogether) {
+            // There's no group to apply these to any more, and nothing that's on the atom has them by itself
+            keepTogether = false;
+            current.ColorToApply = Color.White;
+            current.ColorMatrixToApply = ColorMatrix.Identity;
+            current.AlphaToApply = 1f;
+            current.TransformToApply = Matrix3x2.Identity;
+            current.BlendMode = BlendMode.Default;
+        }
+
         // If the render-target starts with *, we don't render it to the base render target.
         // If it doesn't we create a placeholder RenderMetaData to position it correctly.
         // Ignore plane masters here, they're handled in DrawPlanes()
-        if (!string.IsNullOrEmpty(current.RenderTarget) && current.RenderTarget[0] != '*' && !current.IsPlaneMaster) {
+        if (!string.IsNullOrEmpty(current.RenderTarget) && current.RenderTarget[0] != '*' && !current.IsPlaneMaster && overridingImage == null) {
             RendererMetaData renderTargetPlaceholder = RentRendererMetaData();
 
             //transform, color, alpha, filters - they should all already have been applied, so we leave them null in the placeholder
@@ -527,7 +560,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         //underlays - colour, alpha, and transform are inherited, but filters aren't
         //underlays are sorted in reverse order to overlays
-        for(int underlayIndex = icon.Underlays.Count-1; underlayIndex >= 0; underlayIndex--) {
+        for(int underlayIndex = icon.Underlays.Count-1; underlayIndex >= 0 && overridingImage == null; underlayIndex--) {
             DreamIcon underlay = icon.Underlays[underlayIndex];
             if (underlay.Appearance == null)
                 continue;
@@ -551,6 +584,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         //overlays - colour, alpha, and transform are inherited, but filters aren't
         foreach (DreamIcon overlay in icon.Overlays) {
+            if (overridingImage != null)
+                break;
             if (overlay.Appearance == null)
                 continue;
 
@@ -568,24 +603,23 @@ internal sealed partial class DreamViewOverlay : Overlay {
             }
         }
 
-        //client images act as either an overlay or replace the main icon
-        //notably they cannot be applied to overlays, so don't check for them if this is an under/overlay
-        //note also that we use turfCoords and not current.Position because we want world-coordinates, not screen coordinates. This is only used for turfs.
-        if(parentIcon == null && _imagesSystem.TryGetClientImages(current.Uid, turfCoords, out List<NetEntity>? attachedClientImages)){
+        if (attachedClientImages != null) {
             foreach(NetEntity ciNetEntity in attachedClientImages) {
                 EntityUid imageEntity = _entityManager.GetEntity(ciNetEntity);
                 if (!_spriteQuery.TryGetComponent(imageEntity, out var sprite))
                     continue;
                 if(sprite.Icon.Appearance == null)
                     continue;
+                if (sprite.Icon.Appearance.Override && sprite.Icon != overridingImage)
+                    continue;
 
-                var imageFlick = _appearanceSystem.GetMovableFlick(imageEntity);
-                if(sprite.Icon.Appearance.Override) {
-                    current.MainIcon = sprite.Icon;
-                    current.Flick = imageFlick; // The atom's own doesn't show, as in BYOND
-                    current.Position += (sprite.Icon.Appearance.TotalPixelOffset / (float)IconSize);
-                } else
-                    ProcessIconComponents(sprite.Icon, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current, flick: imageFlick);
+                var overridesThis = sprite.Icon == overridingImage;
+                ProcessIconComponents(sprite.Icon, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current,
+                    flick: _appearanceSystem.GetMovableFlick(imageEntity), overridesAtom: overridesThis);
+                if (overridesThis) {
+                    overriding = result[^1];
+                    result.RemoveAt(result.Count - 1);
+                }
             }
         }
 
@@ -600,14 +634,14 @@ internal sealed partial class DreamViewOverlay : Overlay {
             ProcessVisTurfs(icon.Appearance.VisTurfs, current, isScreen, ref tieBreaker, result, seeVis);
 
         //maptext is basically just an image of rendered text added as an overlay
-        if(icon.Appearance.Maptext != null){ //if has maptext
+        if(icon.Appearance.Maptext != null && overriding == null){ //if has maptext
             RendererMetaData maptext = RentRendererMetaData();
             maptext.MainIcon = icon;
             maptext.Position = current.Position;
             maptext.Uid = current.Uid;
             maptext.RootUid = current.RootUid;
             maptext.AttachTo(current, AttachedOrder.Maptext);
-            maptext.ClickUid = current.Uid;
+            maptext.ClickUid = current.ClickUid;
             maptext.IsScreen = current.IsScreen;
             tieBreaker++;
             maptext.TieBreaker = tieBreaker;
@@ -615,7 +649,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             maptext.Layer = current.Layer;
             maptext.RenderSource = null;
             maptext.RenderTarget = null;
-            maptext.MouseOpacity = current.MouseOpacity;
+            // Clicks go through text, unless all of the box it's in catches them (mouse_opacity = 2)
+            maptext.MouseOpacity = current.MouseOpacity == MouseOpacity.Opaque ? MouseOpacity.Opaque : MouseOpacity.Transparent;
             maptext.TransformToApply = current.TransformToApply;
             maptext.ColorToApply = current.ColorToApply;
             maptext.ColorMatrixToApply = current.ColorMatrixToApply;
@@ -633,7 +668,12 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
         //query entity for particles component - overlays and images don't have the particles of what they're on or were made from
         if((parentIcon is null || isVisChild) && _particlesManager.TryGetParticleSystem(uid, out var particlesSystem)){
-            current.Particles = particlesSystem;
+            (overriding ?? current).Particles = particlesSystem; // They're drawn with the image, as in BYOND
+        }
+
+        if (overriding != null) {
+            result.Add(overriding); // Last, as the atom's own sprite is
+            return;
         }
 
         //flatten KeepTogetherGroup. Done here so we get implicit recursive iteration down the tree.
@@ -665,6 +705,21 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             ProcessIconComponents(visIcon, current.Position, visContentEntity, isScreen, true, ref visTieBreaker, into, seeVis, current, inGroup, attachedAs: order);
         }
+    }
+
+    /// <summary>
+    /// Finds the image that takes the place of the atom it's on (image.override). If there are more, only the last is drawn.
+    /// </summary>
+    private DreamIcon? FindOverridingImage(List<NetEntity>? images) {
+        if (images == null)
+            return null;
+
+        for (var i = images.Count - 1; i >= 0; i--) {
+            if (_spriteQuery.TryGetComponent(_entityManager.GetEntity(images[i]), out var sprite) && sprite.Icon.Appearance is { Override: true })
+                return sprite.Icon;
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -740,16 +795,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             iconMetaData.KeepTogetherGroup ??= new();
             var isOnlyIcon = iconMetaData.KeepTogetherGroup.Count == 0;
-            var hasParticles = iconMetaData.Particles != null || iconMetaData.KeepTogetherGroup.Exists(sprite => sprite.Particles != null);
+            var hasUnclickable = iconMetaData.Particles != null ||
+                                 iconMetaData.KeepTogetherGroup.Exists(sprite => sprite.Particles != null || !string.IsNullOrWhiteSpace(sprite.Maptext));
             var margin = GetKeepTogetherMargin(iconMetaData);
             iconMetaData.SetRenderedTexture(ProcessKeepTogether(handle, iconMetaData, margin, out var layers), layers);
             iconMetaData.RenderPosOffset -= (Vector2)margin / IconSize; //correct for KT group texture offset
             iconMetaData.Particles = null; // They're in the group's texture
 
-            // They can't be clicked, which filters would make them. So then it's what was there before the filters: the icon,
-            // or the group as its layers have it.
-            if (hasParticles) {
-                iconMetaData.WithoutParticles = isOnlyIcon
+            // Particles and text can't be clicked, which filters would make them. So then it's what was there before the filters:
+            // the icon, or the group as its layers have it.
+            if (hasUnclickable) {
+                iconMetaData.WithoutUnclickable = isOnlyIcon
                     ? iconMetaData.Clickable with { Offset = margin }
                     : new(iconMetaData.TextureOverride, layers, Vector2.Zero, null);
             }
@@ -774,8 +830,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         Color colorToApply = iconMetaData.ColorToApply;
         colorToApply.A *= iconMetaData.AlphaToApply;
 
-        if (iconMetaData.WithoutParticles is { } withoutParticles)
-            iconMetaData.Clickable = withoutParticles;
+        if (iconMetaData.WithoutUnclickable is { } clickable)
+            iconMetaData.Clickable = clickable;
 
         // Without a frame there's nothing of the icon to draw
         if (frame != null)
@@ -989,13 +1045,21 @@ internal sealed partial class DreamViewOverlay : Overlay {
     /// <param name="skipShadowMasked">Leave out the map sprites line-of-sight shadows can hide (opendream.pixel_shadows)</param>
     private void DrawPlanes(DrawingHandleWorld handle, Box2 worldAABB, IRenderTexture target, bool skipShadowMasked = false) {
         using (var _ = _prof.Group("draw planes map")) {
+            var hasWeather = HasWeather && !skipShadowMasked; // Shadows hide it, like the ground it falls on
+            var aboveWeather = hasWeather ? FindPlaneAboveWeather() : null;
+
             handle.RenderInRenderTarget(target, () => {
                 foreach (var plane in PlanesInOrder()) {
+                    if (hasWeather && plane == aboveWeather)
+                        DrawWeather(handle, worldAABB, target.Size);
+
                     if (plane != View3D.World.Plane && plane.BlendsWithScene) {
                         plane.DrawOntoScene(this, handle, worldAABB, target, skipShadowMasked);
                         continue;
                     }
 
+                    if (plane == View3D.World.Plane)
+                        PrepareWater(handle, worldAABB, target);
                     plane.Draw(this, handle, worldAABB, skipShadowMasked);
 
                     if (plane.Master != null) {
@@ -1009,6 +1073,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
                         DrawPlaneTexture(handle, plane.RenderTarget.Texture, target.Size);
                     }
                 }
+
+                if (hasWeather && aboveWeather == null)
+                    DrawWeather(handle, worldAABB, target.Size);
             }, Color.Black);
         }
     }

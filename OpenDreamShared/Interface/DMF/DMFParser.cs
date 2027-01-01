@@ -190,10 +190,10 @@ public sealed class DMFParser(DMFLexer lexer, ISerializationManager serializatio
     private MacroSetDescriptor? MacroSet() {
         if (Check(TokenType.Macro)) {
             Token macroSetIdToken = Current();
-            Consume(TokenType.Value, "Expected a macro set id");
+            bool hasId = Check(TokenType.Value); // The files BYOND keeps a player's own macros in leave it out
             Newline();
 
-            MacroSetDescriptor macroSet = new(macroSetIdToken.Text);
+            MacroSetDescriptor macroSet = new(hasId ? macroSetIdToken.Text : string.Empty);
             while (Macro(macroSet)) { }
 
             return macroSet;

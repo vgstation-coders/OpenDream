@@ -26,6 +26,11 @@ public class DreamResource(int id, string? filePath, string? resourcePath) {
     /// </summary>
     public bool IsSound => Path.GetExtension(ResourcePath)?.ToLowerInvariant() is ".ogg" or ".wav";
 
+    /// <summary>
+    /// Whether it's a font that every player gets, going by its name as BYOND does. Web fonts (.woff) aren't among them.
+    /// </summary>
+    public bool IsFont => Path.GetExtension(ResourcePath)?.ToLowerInvariant() is ".ttf" or ".otf";
+
     public byte[]? ResourceData {
         get {
             if (_resourceDataBacking == null && File.Exists(filePath)) {

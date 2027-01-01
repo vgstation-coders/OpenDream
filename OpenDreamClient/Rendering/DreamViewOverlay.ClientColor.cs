@@ -15,9 +15,15 @@ internal sealed partial class DreamViewOverlay {
     private ClientColorMatrix? _clientColorMatrix;
 
     /// <summary>
+    /// client.color does something this frame
+    /// </summary>
+    private bool _hasClientColor;
+
+    /// <summary>
     /// Adds client.color to the sprites in view
     /// </summary>
     private void ApplyClientColor() {
+        _hasClientColor = false;
         if (_clientColorSystem.Color is not { } clientColor)
             return;
 
@@ -31,6 +37,7 @@ internal sealed partial class DreamViewOverlay {
             _clientColorMatrix = new(ColorMatrix.WithColor(clientColor.ColorMatrix, color));
         }
 
+        _hasClientColor = true;
         foreach (var sprite in Sprites) {
             if ((sprite.AppearanceFlags & AppearanceFlags.NoClientColor) != 0)
                 continue;

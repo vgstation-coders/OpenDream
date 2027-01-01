@@ -53,6 +53,11 @@ public sealed partial class DreamReplayManager {
     /// </summary>
     public bool Active => _loadJob != null || _playback.Replay != null;
 
+    /// <summary>
+    /// A replay is about to load, which changes some of the client's settings to the recording server's
+    /// </summary>
+    public event Action? LoadingStarted;
+
     public void Initialize() {
         _sawmill = _logManager.GetSawmill("opendream.replay");
 
@@ -180,6 +185,8 @@ public sealed partial class DreamReplayManager {
             reader.Dispose();
             return;
         }
+
+        LoadingStarted?.Invoke();
 
         try {
             _resources = new ReplayResources(reader);

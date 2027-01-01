@@ -134,7 +134,7 @@ public sealed class DreamObjectArea : DreamObjectAtom {
                 if (Outdoors != wasOutdoors) {
                     // Send the turfs' new outdoors flag to clients, and work their light out again
                     foreach (var turf in Turfs)
-                        DreamMapManager.UpdateTileFlags(turf);
+                        DreamMapManager.UpdateOutdoors(turf);
                 }
 
                 break;
