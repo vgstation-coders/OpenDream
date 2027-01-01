@@ -1,6 +1,7 @@
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Timing;
 
 namespace OpenDreamClient.Interface.Controls.UI;
 
@@ -16,15 +17,20 @@ internal sealed partial class BrowserFindBar : PanelContainer {
     /// </summary>
     public event Action<string, int>? Searching;
 
-    public event Action? Closed;
+    /// <summary>
+    /// Given whether the player closed it, rather than its page going out of sight
+    /// </summary>
+    public event Action<bool>? Closed;
 
     public readonly LineEdit Input = new() {
-        SetWidth = 150,
+        MinWidth = 30,
+        HorizontalExpand = true,
         PlaceHolder = "Find",
-        SelectAllOnFocus = true
+        SelectAllOnFocus = true,
+        IsValid = text => text.Length <= 1000 // Pages fail to look for very long texts, such as a whole log pasted here
     };
 
-    public readonly Label Count = new() { MinWidth = 70, Align = Label.AlignMode.Center };
+    public readonly Label Count = new() { MinWidth = 40, Margin = new Thickness(4, 0), Align = Label.AlignMode.Center };
     public readonly Button Previous;
     public readonly Button Next;
 
@@ -35,7 +41,7 @@ internal sealed partial class BrowserFindBar : PanelContainer {
         Next = CreateButton("▼");
         var close = CreateButton("×");
         close.ToolTip = "Close (Escape)";
-        close.OnPressed += _ => Close();
+        close.OnPressed += _ => Close(true);
         Previous.OnPressed += _ => Step(-1);
         Next.OnPressed += _ => Step(1);
 
@@ -93,6 +99,30 @@ internal sealed partial class BrowserFindBar : PanelContainer {
         Next.ToolTip = !hasText ? "Nothing to find" : count == 0 ? "No matches" : "Next match (Enter)";
     }
 
+    // As wide as it likes to be, or as its browser is
+    protected override Vector2 MeasureOverride(Vector2 availableSize) {
+        var size = base.MeasureOverride(availableSize);
+        return size with { X = Math.Min(Math.Max(size.X, 310), availableSize.X) };
+    }
+
+    // Windows are used again for other pages: tgui hides its windows, and shows its next interface in them
+    protected override void VisibilityChanged(bool newVisible) {
+        base.VisibilityChanged(newVisible);
+        if (!newVisible)
+            Close(false);
+    }
+
+    protected override void ExitedTree() {
+        base.ExitedTree();
+        Close(false);
+    }
+
+    protected override void FrameUpdate(FrameEventArgs args) {
+        base.FrameUpdate(args);
+        if (Root?.Window is { IsVisible: false })
+            Close(false);
+    }
+
     private Button CreateButton(string text) {
         var button = new Button { Text = text, TextAlign = Label.AlignMode.Center, MinWidth = 24 };
 
@@ -108,9 +138,12 @@ internal sealed partial class BrowserFindBar : PanelContainer {
         return button;
     }
 
-    private void Close() {
+    private void Close(bool byPlayer) {
+        if (!Visible)
+            return;
+
         Visible = false;
-        Closed?.Invoke();
+        Closed?.Invoke(byPlayer);
     }
 
     private void Step(int by) {
@@ -129,7 +162,7 @@ internal sealed partial class BrowserFindBar : PanelContainer {
                 Step(args.Shift ? -1 : 1);
                 break;
             case Keyboard.Key.Escape:
-                Close();
+                Close(true);
                 break;
             case Keyboard.Key.F when args.Control:
                 Open();

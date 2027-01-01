@@ -159,11 +159,14 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
     private void Find(string text, int step) {
         if (!_isShutDown)
-            _webView.ExecuteJavaScript($"window.opendreamFind && opendreamFind(\"{HttpUtility.JavaScriptStringEncode(text)}\", {step})");
+            _webView.ExecuteJavaScript($"window.opendreamFind && opendreamFind(\"{HttpUtility.JavaScriptStringEncode(text)}\", {step}, {(int)_findBar.Height})");
     }
 
-    private void OnFindBarClosed() {
+    private void OnFindBarClosed(bool byPlayer) {
         Find(string.Empty, 0);
+        if (!byPlayer)
+            return;
+
         _webView.GrabKeyboardFocus();
         _webView.ExecuteJavaScript(RefocusScript);
         _wasFocused = true;

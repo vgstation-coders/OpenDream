@@ -16,7 +16,7 @@ internal static class BrowserFind {
     /// <summary>Goes at the top of every page. "{calls}" stands for the address of the page's calls.</summary>
     internal const string PageScript = """
         <script>(function () {
-            var query = null, matches = [], current = -1, sheet = null, observer = null, timer = 0, nextSearchAt = 0;
+            var query = null, matches = [], current = -1, sheet = null, observer = null, timer = 0, nextSearchAt = 0, barHeight = 0;
 
             function call(what) { fetch('{calls}' + what).catch(function () {}); }
 
@@ -116,10 +116,10 @@ internal static class BrowserFind {
                 var range = toRange(matches[current]);
 
                 function scroll(element, box) {
-                    var rect = range.getBoundingClientRect();
+                    var rect = range.getBoundingClientRect(), boxTop = Math.min(Math.max(box.top, barHeight), box.bottom); // Not under the bar
                     element.scrollBy({
                         left: rect.left < box.left || rect.right > box.right ? (rect.left + rect.right - box.left - box.right) / 2 : 0,
-                        top: rect.top < box.top || rect.bottom > box.bottom ? (rect.top + rect.bottom - box.top - box.bottom) / 2 : 0,
+                        top: rect.top < boxTop || rect.bottom > box.bottom ? (rect.top + rect.bottom - boxTop - box.bottom) / 2 : 0,
                         behavior: 'instant'
                     });
                 }
@@ -143,9 +143,10 @@ internal static class BrowserFind {
             }
 
             // by: 1 for the next match, -1 for the one before, or 0 for new text. Without text, it's over.
-            window.opendreamFind = function (text, by) {
+            window.opendreamFind = function (text, by, height) {
                 if (!text) { stop(); return; }
 
+                barHeight = height;
                 var words = text.split(/\s+/).map(function (word) { return word.replace(/[\\^$.*+?()[\]{}|\/]/g, '\\$&'); });
                 query = new RegExp(words.join('\\s+'), 'giu');
                 step(by);

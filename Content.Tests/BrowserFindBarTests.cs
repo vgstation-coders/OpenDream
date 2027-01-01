@@ -18,7 +18,7 @@ public sealed class BrowserFindBarTests : ContentUnitTest {
     public override UnitTestProject Project => UnitTestProject.Client;
 
     private readonly List<(string Text, int Step)> _searches = new();
-    private bool _closed;
+    private bool? _closedByPlayer;
 
     private static Control StateRoot => IoCManager.Resolve<IUserInterfaceManager>().StateRoot;
     private static BrowserFindBar Bar => StateRoot.Children.OfType<BrowserFindBar>().Single();
@@ -39,10 +39,10 @@ public sealed class BrowserFindBarTests : ContentUnitTest {
     [SetUp]
     public void OpenBar() {
         _searches.Clear();
-        _closed = false;
+        _closedByPlayer = null;
         var bar = new BrowserFindBar();
         bar.Searching += (text, step) => _searches.Add((text, step));
-        bar.Closed += () => _closed = true;
+        bar.Closed += byPlayer => _closedByPlayer = byPlayer;
         StateRoot.AddChild(bar);
 
         bar.Open();
@@ -67,8 +67,23 @@ public sealed class BrowserFindBarTests : ContentUnitTest {
     [Test]
     public void EscapeClosesIt() {
         Assert.That(Press(Keyboard.Key.Escape));
-        Assert.That(_closed);
+        Assert.That(_closedByPlayer, Is.True);
         Assert.That(Bar.Visible, Is.False);
+    }
+
+    // tgui shows its next interface in the same window
+    [Test]
+    public void ClosesWhenItsPageIsHidden() {
+        var bar = Bar;
+        StateRoot.RemoveChild(bar);
+        var page = new Control { Children = { bar } };
+        StateRoot.AddChild(page);
+        bar.Open();
+        _closedByPlayer = null;
+
+        page.Visible = false;
+        Assert.That(_closedByPlayer, Is.False);
+        Assert.That(bar.Visible, Is.False);
     }
 
     [Test]
