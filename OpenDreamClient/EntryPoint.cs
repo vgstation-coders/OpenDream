@@ -116,6 +116,7 @@ public sealed partial class EntryPoint : GameClient {
         _netManager.RegisterNetMessage<MsgAllAppearances>(RxAllAppearances);
         _replayManager.Initialize();
         _settingsSaver.Initialize();
+        _replayManager.LoadingStarted += _settingsSaver.Stop;
 
         if (_configurationManager.GetCVar(CVars.DisplayCompat))
             _dreamInterface.OpenAlert(
@@ -145,7 +146,7 @@ public sealed partial class EntryPoint : GameClient {
     public override void Shutdown() {
         // The engine closes the connection without raising a disconnect, so save the skin's params here as well
         _dreamInterface.SaveAllParams();
-        _settingsSaver.Shutdown();
+        _settingsSaver.Stop();
     }
 
     private void RxAllAppearances(MsgAllAppearances message) {

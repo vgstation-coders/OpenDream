@@ -10,6 +10,8 @@ namespace OpenDreamClient;
 /// Only settings with <see cref="CVar.ARCHIVE"/> are saved. Servers can change them too, by having the client run a command
 /// with winset(). That's saved as well: it can't be told apart from a verb doing what the player asked for. A setting that
 /// shouldn't carry over to the next server can't have that flag.
+/// <br/>
+/// Nothing is saved once a replay has been opened, see <see cref="Stop"/>.
 /// </remarks>
 public sealed partial class SettingsSaver {
     [Dependency] private IConfigurationManager _configurationManager = default!;
@@ -30,9 +32,11 @@ public sealed partial class SettingsSaver {
     }
 
     /// <summary>
-    /// Saves what's still waiting to be saved
+    /// Saves what's still waiting to be saved, and nothing that changes after this. For when the client closes, and for
+    /// when it opens a replay: the engine loads the recording server's settings as if they came from the player's settings
+    /// file, so they'd be written to it, over the player's own network settings.
     /// </summary>
-    public void Shutdown() {
+    public void Stop() {
         _configurationManager.OnCVarValueChanged -= OnCVarValueChanged;
 
         if (_timeUntilSave != null)
