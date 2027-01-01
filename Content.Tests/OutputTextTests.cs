@@ -386,12 +386,34 @@ public sealed class OutputTextTests : ContentUnitTest {
         AddLines();
         Assert.That(NewestIsInView(), "It didn't scroll to the lines after it was cleared");
 
+        output.SetSize = new Vector2(300, 50);
+        RunFrames();
+        Assert.That(NewestIsInView(), "It didn't stay at the end when it was resized");
+
+        AddLines();
+        Assert.That(NewestIsInView(), "It didn't scroll to the new lines after it was resized");
+
+        output.Visible = false;
+        AddLines();
+        output.Visible = true;
+        RunFrames();
+        Assert.That(NewestIsInView(), "It didn't scroll to the lines it got while hidden");
+
+        // A turn of the mouse wheel, which scrolls over a few frames, just before the next line
+        scroll.VScrollTarget -= 50;
+        AddLines();
+        Assert.That(NewestIsInView(), Is.False, "It didn't let the player scroll up");
+
         output.Orphan();
         return;
 
         void AddLines() {
             for (var i = 0; i < 20; i++)
                 output.AddMessage(FormattedMessage.FromUnformatted("line"));
+            RunFrames();
+        }
+
+        void RunFrames() {
             for (var i = 0; i < 5; i++)
                 CallManager("FrameUpdate", new FrameEventArgs(0.01f));
         }
