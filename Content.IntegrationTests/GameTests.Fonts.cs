@@ -23,7 +23,7 @@ public sealed partial class GameTests {
                 var path = resources.GetCacheFilePath(filename);
 
                 Assert.That(userData.Exists(path), $"The client doesn't have {filename}");
-                Assert.That(userData.ReadAllText(path), Is.EqualTo(serverResources.LoadResource(resourcePath).ReadAsString()));
+                Assert.That(userData.ReadAllBytes(path), Is.EqualTo(serverResources.LoadResource(resourcePath).ResourceData));
             }
 
             Assert.Multiple(() => {
