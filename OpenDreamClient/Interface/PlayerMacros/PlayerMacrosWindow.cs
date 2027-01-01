@@ -138,7 +138,8 @@ internal sealed partial class PlayerMacrosWindow : OSWindow {
         _scroll.VScrollTarget = float.MaxValue;
     }
 
-    private void SaveCommands() {
+    /// <summary>Saves the command that's being typed, which is otherwise saved once its text box loses the focus</summary>
+    public void SaveCommands() {
         foreach (var row in _rows.Children.Cast<Row>().ToArray())
             row.SaveCommand();
     }
