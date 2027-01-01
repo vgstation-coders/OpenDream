@@ -68,11 +68,12 @@ public sealed class PlayerMacro {
         };
     }
 
-    public bool IsSameAs(PlayerMacro other) {
+    /// <summary>Whether both do the same, no matter which games they're for</summary>
+    public bool DoesSameAs(PlayerMacro other) {
         var sameKey = (Keybind is { } keybind && other.Keybind is { } otherKeybind)
             ? keybind.IsSameKey(otherKeybind)
             : Key.Equals(other.Key, StringComparison.OrdinalIgnoreCase);
 
-        return sameKey && Trigger == other.Trigger && Command == other.Command && ForAllGames == other.ForAllGames;
+        return sameKey && Trigger == other.Trigger && Command == other.Command;
     }
 }

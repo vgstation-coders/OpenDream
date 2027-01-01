@@ -53,12 +53,15 @@ public sealed class PlayerMacroTests : ContentUnitTest {
         // RobustUnitTest leaves it uninitialized
         IoCManager.Resolve<ISerializationManager>().Initialize();
 
-        // It has no user data folder either, and only the engine can give it one
+        ((DummyDreamInterfaceManager)IoCManager.Resolve<IDreamInterfaceManager>()).CommandRun += _ran.Add;
+    }
+
+    [SetUp]
+    public void EmptyUserData() {
+        // There's none in a unit test, and only the engine can set it
         var resourceManager = IoCManager.Resolve<IResourceManager>();
         resourceManager.GetType().GetProperty(nameof(IResourceManager.UserData))!.DeclaringType!
             .GetProperty(nameof(IResourceManager.UserData))!.SetValue(resourceManager, new VirtualWritableDirProvider());
-
-        ((DummyDreamInterfaceManager)IoCManager.Resolve<IDreamInterfaceManager>()).CommandRun += _ran.Add;
     }
 
     [SetUp]
@@ -96,13 +99,15 @@ public sealed class PlayerMacroTests : ContentUnitTest {
     public void ReadsByondFile() {
         var result = Read("macro \r\n\telem \r\n\t\tname = \"CTRL+SHIFT+Q\"\r\n\t\tcommand = \"Rest\\nSay \\\"*spin\"\r\n" +
                           "\telem \r\n\t\tname = \"`+UP\"\r\n\t\tcommand = \"a\\\\b\"\r\n" +
-                          "\telem \r\n\t\tname = \"F9+REP\"\r\n\t\tcommand = \"Me 'hi'\"\r\n", out var macros);
+                          "\telem \r\n\t\tname = \"F9+REP\"\r\n\t\tcommand = \"Me 'hi'\"\r\n" +
+                          "\telem \r\n\t\tname = \"F10\"\r\n", out var macros);
 
         Assert.That(result, Is.EqualTo(PlayerMacroFile.Result.Ok));
         Assert.That(macros.Select(macro => (macro.Key, macro.Trigger, macro.Command)), Is.EqualTo(new[] {
             ("CTRL+SHIFT+Q", MacroTrigger.Press, "Rest\nSay \"*spin"),
             ("`", MacroTrigger.Release, "a\\b"),
-            ("F9", MacroTrigger.Hold, "Me 'hi'")
+            ("F9", MacroTrigger.Hold, "Me 'hi'"),
+            ("F10", MacroTrigger.Press, "") // Without a command
         }));
     }
 
@@ -272,9 +277,27 @@ public sealed class PlayerMacroTests : ContentUnitTest {
         Assert.That(manager.Import(file, out var found, out var added), Is.EqualTo(PlayerMacroFile.Result.Ok));
         Assert.That((found, added), Is.EqualTo((2, 2)));
 
+        manager.Macros[^1].ForAllGames = true; // Still the same macro
         manager.Import(file, out found, out added);
         Assert.That((found, added), Is.EqualTo((2, 0)));
-        Assert.That(manager.Macros.Count(macro => !macro.ForAllGames), Is.EqualTo(2));
+    }
+
+    /// <summary>
+    /// Saving one game's macros leaves the file for all games as it is, as another client may have changed it
+    /// </summary>
+    [Test]
+    public void OtherClientKeepsItsMacros() {
+        var manager = IoCManager.Resolve<PlayerMacroManager>();
+        var otherClient = new PlayerMacroManager();
+        IoCManager.InjectDependencies(otherClient);
+
+        manager.JoinGame("Author.here", "", true);
+        otherClient.JoinGame("Author.there", "", true);
+        otherClient.Add(PlayerMacro.FromName("F8", "theirs", true));
+        manager.Add(PlayerMacro.FromName("F8", "ours", false));
+
+        manager.JoinGame("Author.elsewhere", "", true);
+        Assert.That(manager.Macros.Select(macro => macro.Command), Does.Contain("theirs"));
     }
 
     /// <summary>

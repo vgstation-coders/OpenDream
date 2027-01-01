@@ -29,7 +29,7 @@ internal static class PlayerMacroFile {
 
             macros.AddRange(descriptor.MacroSetDescriptors
                 .SelectMany(macroSet => macroSet.Macros)
-                .Select(macro => PlayerMacro.FromName(macro.Name.AsRaw(), macro.Command.AsRaw(), forAllGames)));
+                .Select(macro => PlayerMacro.FromName(macro.Name.AsRaw(), macro.Command.AsRaw() ?? string.Empty, forAllGames))); // Null if it has none
             return Result.Ok;
         } catch (Exception) { // The parser throws at some of what isn't a skin at all
             macros.Clear();

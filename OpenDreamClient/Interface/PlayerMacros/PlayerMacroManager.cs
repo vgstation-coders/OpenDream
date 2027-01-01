@@ -19,6 +19,7 @@ internal sealed partial class PlayerMacroManager {
 
     private static ISawmill Sawmill => Logger.GetSawmill("opendream.macros");
     private readonly List<PlayerMacro> _macros = new();
+    private readonly Dictionary<ResPath, string> _savedText = new(); // What this client knows to be in each file
     private ResPath? _gameFile;
 
     /// <summary>The ones for this game and for all games, in the order the player made them</summary>
@@ -87,7 +88,7 @@ internal sealed partial class PlayerMacroManager {
         found = macros.Count;
         added = 0;
         foreach (var macro in macros) {
-            if (_macros.Any(other => other.IsSameAs(macro)))
+            if (_macros.Any(other => other.DoesSameAs(macro)))
                 continue;
 
             _macros.Add(macro);
@@ -112,6 +113,13 @@ internal sealed partial class PlayerMacroManager {
     }
 
     private List<PlayerMacro> Load(ResPath file, bool forAllGames) {
+        var macros = Read(file, forAllGames);
+
+        _savedText[file] = PlayerMacroFile.Write(macros);
+        return macros;
+    }
+
+    private List<PlayerMacro> Read(ResPath file, bool forAllGames) {
         try {
             if (!_resourceManager.UserData.Exists(file))
                 return [];
@@ -131,14 +139,18 @@ internal sealed partial class PlayerMacroManager {
         return [];
     }
 
+    /// <summary>
+    /// Only writes the file if these macros changed, as another client may have changed the ones for all games since
+    /// </summary>
     private void Save(ResPath file, bool forAllGames) {
         try {
-            var macros = _macros.Where(macro => macro.ForAllGames == forAllGames).ToArray();
-            if (macros.Length == 0 && !_resourceManager.UserData.Exists(file))
+            var text = PlayerMacroFile.Write(_macros.Where(macro => macro.ForAllGames == forAllGames));
+            if (_savedText.GetValueOrDefault(file) == text)
                 return;
 
             _resourceManager.UserData.CreateDir(file.Directory);
-            _resourceManager.UserData.WriteAllText(file, PlayerMacroFile.Write(macros));
+            _resourceManager.UserData.WriteAllText(file, text);
+            _savedText[file] = text;
         } catch (Exception e) {
             Sawmill.Error($"Couldn't save the macros in {file}: {e}");
         }

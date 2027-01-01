@@ -343,11 +343,10 @@ internal sealed partial class PlayerMacrosWindow : OSWindow {
         }
 
         public void SaveCommand() {
-            var command = _command.Text.Replace("\\n", "\n");
-            if (command == Macro.Command)
+            if (_command.Text == ShowCommand(Macro.Command)) // An imported one can have a \n that isn't between commands
                 return;
 
-            Macro.Command = command;
+            Macro.Command = _command.Text.Replace("\\n", "\n");
             _window._playerMacros.SaveChanges();
         }
 
