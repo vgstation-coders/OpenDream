@@ -66,6 +66,34 @@ public sealed class View3DWaterTests {
             Assert.That(DepthAt(x + 0.01f) - DepthAt(x), Is.InRange(0, 0.02f), $"From {x}");
     }
 
+    [Test]
+    public void ChangesGraduallyBetweenKindsOfWater() {
+        var values = Smooth("~~~~~~######");
+
+        Assert.Multiple(() => {
+            Assert.That(values[0].X, Is.EqualTo(0).Within(0.0001f), "Far from it");
+            Assert.That(values[^1].X, Is.EqualTo(1).Within(0.0001f), "Far on the other side");
+            for (var x = 1; x < values.Length; x++)
+                Assert.That(values[x].X - values[x - 1].X, Is.InRange(-0.0001f, 0.5f), $"To {x}");
+        });
+    }
+
+    [Test]
+    public void LandHasNoPartInTheColorOfWater() {
+        var values = Smooth("..###..");
+
+        Assert.That(values.Select(value => value.X), Is.All.EqualTo(1).Within(0.0001f), "It's only next to land");
+    }
+
+    /// <summary>Smooths a row of deep (#) and shallow (~) water and of land, in the middle of others like it</summary>
+    private static Vector4[] Smooth(string row) {
+        var map = string.Concat(Enumerable.Repeat(row, 5));
+        var values = map.Select(tile => new Vector4(tile switch { '#' => 1, '~' => 0, _ => -100 })).ToArray();
+        WaterField.Smooth(map.Select(tile => tile != '.').ToArray(), values, row.Length);
+
+        return values[(row.Length * 2)..(row.Length * 3)];
+    }
+
     /// <summary>Land left of 0, and water that's 1 deep right of it</summary>
     private static float DepthAt(float x) {
         return WaterField.Interpolate(new Vector2(x, 3.7f), tile => tile.X < 0 ? 0 : 1);

@@ -50,7 +50,7 @@ internal sealed class WaterTiles(IView3DOverlay overlay, ClientView3DRulesManage
     public Vector2i FieldTile { get; private set; }
 
     /// <summary>
-    /// A pixel for each tile. In the bottom half red is water, green how far it is to land and blue whether it's deep. The top
+    /// A pixel for each tile. In the bottom half red is water, green how far it is to land and blue how deep it is. The top
     /// half has the water's color.
     /// </summary>
     public Texture? Field => _texture;
@@ -62,9 +62,17 @@ internal sealed class WaterTiles(IView3DOverlay overlay, ClientView3DRulesManage
     public bool IsInView => Tiles.Count > 0;
 
     private readonly Dictionary<Vector2i, Look> _looks = new();
+
+    /// <summary>
+    /// The colors seen so far of the surface on turfs that look the same, for the tiles that aren't drawn or whose surface
+    /// hasn't loaded yet
+    /// </summary>
+    private readonly Dictionary<int, Color> _turfColors = new();
     private readonly bool[] _isWater = new bool[FieldSize * FieldSize];
     private readonly bool[] _isDeep = new bool[FieldSize * FieldSize];
     private readonly float[] _distances = new float[FieldSize * FieldSize];
+    private readonly Vector4[] _colors = new Vector4[FieldSize * FieldSize];
+    private readonly Vector4[] _depths = new Vector4[FieldSize * FieldSize];
     private readonly Rgba32[] _pixels = new Rgba32[FieldSize * FieldSize * 2];
     private OwnedTexture? _texture;
 
@@ -86,6 +94,7 @@ internal sealed class WaterTiles(IView3DOverlay overlay, ClientView3DRulesManage
         _texture?.Dispose();
         _texture = null;
         _filledFor = null;
+        _turfColors.Clear();
         Begin();
     }
 
@@ -156,6 +165,9 @@ internal sealed class WaterTiles(IView3DOverlay overlay, ClientView3DRulesManage
         if (_filledFor == key && _texture != null)
             return;
 
+        if (_filledFor?.Rules != rules.Current)
+            _turfColors.Clear();
+
         _filledFor = key;
         for (var y = 0; y < FieldSize; y++) {
             for (var x = 0; x < FieldSize; x++) {
@@ -209,49 +221,55 @@ internal sealed class WaterTiles(IView3DOverlay overlay, ClientView3DRulesManage
     }
 
     private void FillPixels() {
-        var usual = _looks.Count > 0 ? FirstLook() : Color.White;
+        foreach (var (tile, look) in _looks) {
+            if (look.IsSurface && water.FindId(tile) is { } turf)
+                _turfColors[turf] = look.Color;
+        }
+
+        var usual = UsualColor();
         for (var y = 0; y < FieldSize; y++) {
             for (var x = 0; x < FieldSize; x++) {
                 var index = y * FieldSize + x;
-                var tile = FieldTile + new Vector2i(x, y);
+                var color = _isWater[index] ? ColorOf(FieldTile + new Vector2i(x, y)) ?? usual : usual;
+
+                _colors[index] = new Vector4(color.R, color.G, color.B, color.A);
+                _depths[index] = new Vector4(_isDeep[index] ? 1 : 0);
+            }
+        }
+
+        WaterField.Smooth(_isWater, _colors, FieldSize);
+        WaterField.Smooth(_isWater, _depths, FieldSize);
+        for (var y = 0; y < FieldSize; y++) {
+            for (var x = 0; x < FieldSize; x++) {
+                var index = y * FieldSize + x;
 
                 // Textures are measured from the top
                 _pixels[(FieldSize * 2 - 1 - y) * FieldSize + x] = new Rgba32(_isWater[index] ? 1f : 0f, _distances[index] / MaxDistance,
-                    _isDeep[index] ? 1f : 0f, 1f);
-
-                var color = LookNear(tile) ?? usual;
-                _pixels[(FieldSize - 1 - y) * FieldSize + x] = new Rgba32(color.R, color.G, color.B, color.A);
+                    _depths[index].X, 1f);
+                _pixels[(FieldSize - 1 - y) * FieldSize + x] = new Rgba32(_colors[index]);
             }
         }
     }
 
-    private Color FirstLook() {
-        foreach (var look in _looks.Values)
+    private Color UsualColor() {
+        var first = Color.White;
+        foreach (var look in _looks.Values) {
+            first = look.Color;
+            if (look.IsSurface)
+                break;
+        }
+
+        return first;
+    }
+
+    private Color? ColorOf(Vector2i tile) {
+        var isDrawn = _looks.TryGetValue(tile, out var look);
+        if (isDrawn && look.IsSurface)
             return look.Color;
+        if (water.FindId(tile) is { } turf && _turfColors.TryGetValue(turf, out var color))
+            return color;
 
-        return Color.White;
-    }
-
-    /// <summary>
-    /// The color of a tile's water, or for land, of the water beside it that its edge fades to
-    /// </summary>
-    private Color? LookNear(Vector2i tile) {
-        if (_looks.TryGetValue(tile, out var own))
-            return own.Color;
-
-        var total = Vector4.Zero;
-        var count = 0;
-        for (var y = -1; y <= 1; y++) {
-            for (var x = -1; x <= 1; x++) {
-                if (!_looks.TryGetValue(tile + new Vector2i(x, y), out var look))
-                    continue;
-
-                total += new Vector4(look.Color.R, look.Color.G, look.Color.B, look.Color.A);
-                count++;
-            }
-        }
-
-        return count == 0 ? null : new Color(total.X / count, total.Y / count, total.Z / count, total.W / count);
+        return isDrawn ? look.Color : null;
     }
 
     private static Color? FindColor(RendererMetaData sprite) {

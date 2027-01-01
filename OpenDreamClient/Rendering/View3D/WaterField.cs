@@ -51,6 +51,49 @@ public static class WaterField {
     }
 
     /// <summary>
+    /// Has the values of tiles of water change gradually from one to the next, over a few tiles. Land doesn't count.
+    /// </summary>
+    /// <param name="isWater">Which tiles have water, row by row</param>
+    /// <param name="values">The values of each tile. Gets the smooth ones, also for land that's near water.</param>
+    /// <param name="width">How many tiles a row has</param>
+    public static void Smooth(bool[] isWater, Vector4[] values, int width) {
+        var height = isWater.Length / width;
+        var weights = new float[isWater.Length];
+        for (var i = 0; i < isWater.Length; i++) {
+            weights[i] = isWater[i] ? 1 : 0;
+            values[i] *= weights[i];
+        }
+
+        Blur(values, weights, width, height, step: 1);
+        Blur(values, weights, width, height, step: width);
+        for (var i = 0; i < values.Length; i++) {
+            if (weights[i] > 0)
+                values[i] /= weights[i];
+        }
+    }
+
+    private static void Blur(Vector4[] values, float[] weights, int width, int height, int step) {
+        ReadOnlySpan<float> kernel = [6, 4, 1]; // From the middle out
+        var oldValues = (Vector4[])values.Clone();
+        var oldWeights = (float[])weights.Clone();
+
+        for (var i = 0; i < values.Length; i++) {
+            var (at, size) = step == 1 ? (i % width, width) : (i / width, height);
+            var value = Vector4.Zero;
+            var weight = 0f;
+            for (var offset = Math.Max(-2, -at); offset <= Math.Min(2, size - 1 - at); offset++) {
+                var share = kernel[Math.Abs(offset)];
+
+                value += oldValues[i + offset * step] * share;
+                weight += oldWeights[i + offset * step] * share;
+            }
+
+            values[i] = value;
+            weights[i] = weight;
+        }
+    }
+
+    /// <summary>
     /// Goes smoothly from the value at the middle of one tile to those of the ones around it
     /// </summary>
     /// <param name="point">The point, in tiles, where whole numbers are the corners of tiles</param>

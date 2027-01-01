@@ -26,6 +26,8 @@ uniform highp vec2[16] rippleStates; // Their age in seconds, and how strong the
 const highp float FIELD_SIZE = 64.0; // As WaterTiles
 const highp float MAX_DISTANCE = 4.0;
 const highp float SHORE = 0.36; // Where between land (0) and water (1) the edge is
+const highp float FRAME_RATE = 8.0;
+const highp vec3 FOAM = vec3(0.70, 0.86, 0.84);
 const highp float RIPPLE_LIFE = 1.8; // As WaterRipples
 
 // Where the line of sight along a direction (to the right, ahead and up) gets to some height
@@ -35,20 +37,71 @@ highp vec2 groundAt(highp vec3 direction, highp float height) {
     return cameraGround + (right * direction.x + cameraForward * direction.y) * ((lens.z * lens.y - height) / -direction.z);
 }
 
+// Where a point of the ground is on the screen, as UV
+highp vec2 screenAt(highp vec2 ground) {
+    highp vec2 away = ground - cameraGround;
+    highp float side = dot(away, vec2(cameraForward.y, -cameraForward.x));
+    highp float ahead = dot(away, cameraForward);
+    highp float up = lens.z * lens.y;
+
+    return vec2(side, ahead * lens.y - up * lens.x) * lens.z / (ahead * lens.x + up * lens.y);
+}
+
 highp vec4 fieldTexel(highp vec2 tile, highp float isColor) {
     return texture2D(field, vec2((tile.x + 0.5) / FIELD_SIZE, ((tile.y + 0.5) / FIELD_SIZE + isColor) * 0.5));
 }
 
 // As WaterField.Interpolate()
-highp vec4 fieldAt(highp vec2 point, highp float isColor) {
+highp vec4 fieldAt(highp vec2 point) {
     highp vec2 corner = floor(point - 0.5);
     highp vec2 part = point - 0.5 - corner;
     part = part * part * (3.0 - 2.0 * part);
 
     return mix(
-        mix(fieldTexel(corner, isColor), fieldTexel(corner + vec2(1.0, 0.0), isColor), part.x),
-        mix(fieldTexel(corner + vec2(0.0, 1.0), isColor), fieldTexel(corner + vec2(1.0, 1.0), isColor), part.x),
+        mix(fieldTexel(corner, 0.0), fieldTexel(corner + vec2(1.0, 0.0), 0.0), part.x),
+        mix(fieldTexel(corner + vec2(0.0, 1.0), 0.0), fieldTexel(corner + vec2(1.0, 1.0), 0.0), part.x),
         part.y);
+}
+
+// The same, but from the nine tiles around it, so that there's no telling where tiles end
+highp vec4 smoothFieldAt(highp vec2 point, highp float isColor) {
+    highp vec2 tile = floor(point);
+    highp vec2 part = point - tile;
+    highp vec2 before = 0.5 * (1.0 - part) * (1.0 - part);
+    highp vec2 after = 0.5 * part * part;
+    highp vec2 middle = 1.0 - before - after;
+
+    return before.y * (fieldTexel(tile + vec2(-1.0, -1.0), isColor) * before.x + fieldTexel(tile + vec2(0.0, -1.0), isColor) * middle.x +
+                       fieldTexel(tile + vec2(1.0, -1.0), isColor) * after.x) +
+           middle.y * (fieldTexel(tile + vec2(-1.0, 0.0), isColor) * before.x + fieldTexel(tile, isColor) * middle.x +
+                       fieldTexel(tile + vec2(1.0, 0.0), isColor) * after.x) +
+           after.y * (fieldTexel(tile + vec2(-1.0, 1.0), isColor) * before.x + fieldTexel(tile + vec2(0.0, 1.0), isColor) * middle.x +
+                      fieldTexel(tile + vec2(1.0, 1.0), isColor) * after.x);
+}
+
+bool isWater(highp vec2 tile) {
+    return fieldTexel(tile, 0.0).r > 0.5;
+}
+
+// For the edge of the water, which goes over the land beside it: the same point across the nearest side of a tile of water, where
+// there's a bottom to show. Other points stay as they are.
+highp vec2 bottomAt(highp vec2 point) {
+    highp vec2 tile = floor(point);
+    if (isWater(tile))
+        return point;
+
+    highp vec2 part = point - tile;
+    highp vec2 away = sign(part - 0.5);
+    highp vec2 across = mix(tile, tile + 1.0, step(0.5, part)) * 2.0 - point;
+    bool x = isWater(tile + vec2(away.x, 0.0));
+    bool y = isWater(tile + vec2(0.0, away.y));
+    highp vec2 near = abs(across - point);
+    if (x && (!y || near.x < near.y))
+        return vec2(across.x, point.y);
+    if (y)
+        return vec2(point.x, across.y);
+
+    return isWater(tile + away) ? across : point;
 }
 
 // The shore isn't straight
@@ -75,10 +128,10 @@ void fragment() {
     highp vec2 point = (floor(groundAt(direction, -lens.w) * iconSize) + 0.5) / iconSize;
     highp vec2 world = point + fieldTile;
 
-    if (fieldAt(rim, 0.0).r + roughness(rim + fieldTile) < SHORE)
+    if (fieldAt(rim).r + roughness(rim + fieldTile) < SHORE)
         discard;
 
-    highp vec4 place = fieldAt(point, 0.0);
+    highp vec4 place = fieldAt(point);
     highp float inside = place.r + roughness(world) - SHORE; // Less than 0 behind the shore
     highp float shoreward = max(place.g * MAX_DISTANCE + roughness(world) - 0.2, 0.0); // About how far the shore is
     if (inside < 0.0) {
@@ -87,78 +140,56 @@ void fragment() {
         highp float wet = clamp(-inside * 6.0, 0.0, 1.0);
         COLOR = vec4(earth * mix(0.38, 0.72, wet), 1.0);
     } else {
-        highp vec4 look = fieldAt(point, 1.0);
-        highp float deep = clamp(smoothstep(0.1, 2.6, shoreward) * 0.55 + place.b * 0.6, 0.0, 1.0);
+        highp vec4 look = smoothFieldAt(point, 1.0);
+        highp float deep = smoothFieldAt(point, 0.0).b;
+        highp float time = floor(TIME * FRAME_RATE) / FRAME_RATE; // It moves in steps, like the game's animated icons
 
         // Two sets of waves going different ways, so there's no telling that either repeats
-        highp vec4 swell = texture2D(waves, world / 9.0 + vec2(TIME * 0.012, TIME * 0.017));
-        highp vec4 chop = texture2D(waves, world.yx / 4.7 + vec2(-TIME * 0.026, TIME * 0.015));
+        highp vec4 swell = texture2D(waves, world / 9.0 + vec2(time * 0.012, time * 0.017));
+        highp vec4 chop = texture2D(waves, world.yx / 4.7 + vec2(-time * 0.026, time * 0.015));
         highp vec2 slope = (swell.rg - 0.5) * 1.1 + (chop.gr - 0.5) * 0.9;
-        highp float height = swell.b + chop.b - 1.0;
 
         highp float ring = 0.0;
         for (int i = 0; i < 16; i++) {
             if (i >= rippleCount)
                 break;
 
-            highp vec2 away = point - rippleMiddles[i];
-            highp float far = length(away);
+            highp float far = length(point - rippleMiddles[i]);
             highp float age = rippleStates[i].x;
-            highp float past = (far - 0.15 - age * 0.75) * 9.0;
-            highp float strength = exp(-past * past) * rippleStates[i].y * (1.0 - age / RIPPLE_LIFE);
-            ring += strength;
-            slope += away / max(far, 0.05) * strength * -past * 0.8;
+            highp float past = abs(far - 0.15 - age * 0.55) * iconSize;
+            ring = max(ring, step(past, 0.8) * rippleStates[i].y * (1.0 - age / RIPPLE_LIFE));
         }
 
-        // What's under the water, bent by the waves
-        highp float bend = min(shoreward, 1.0) * 0.16 * iconSize;
+        // What's under the water, moved by the waves. Whole pixels, here and below, as everything in the game is made of them.
         highp vec2 pixel = TEXTURE_PIXEL_SIZE * drawScale;
-        highp vec3 under = texture2D(TEXTURE, here + slope * bend * pixel).rgb;
-        if (fieldTexel(floor(point), 0.0).r < 0.5) // It goes over land's edge, where grass looks more like the bottom this way
-            under = mix(vec3(dot(under, vec3(0.30, 0.59, 0.11))), under, 0.35) * 0.55;
+        highp vec2 bottom = here + (screenAt(bottomAt(rim)) - screenAt(rim)) * iconSize * pixel;
+        highp vec3 under = texture2D(TEXTURE, bottom + floor(slope * min(shoreward, 1.0) * 2.5 + 0.5) * pixel).rgb;
 
-        highp vec3 bright = look.rgb / max(0.25, max(look.r, max(look.g, look.b)));
-        highp float web = min(texture2D(waves, world / 3.4 + slope * 0.03 + vec2(TIME * 0.021, -TIME * 0.013)).a,
-                              texture2D(waves, world.yx / 2.9 - slope * 0.03 + vec2(-TIME * 0.017, -TIME * 0.022)).a);
-        under *= mix(vec3(1.0), bright * 0.75 + 0.2, 0.35 + deep * 0.6);
-        under += bright * web * (1.0 - deep) * 0.55;
+        // The same colors as in 2D, a bit darker further out
+        highp vec3 water = mix(under, look.rgb, look.a);
+        water *= 1.06 - 0.16 * smoothstep(0.0, 3.5, shoreward) - 0.10 * deep;
 
-        // The water itself
-        highp vec3 body = mix(look.rgb * 0.75 + 0.06, look.rgb * vec3(0.25, 0.42, 0.55), deep);
-        body += bright * height * 0.10;
-        highp float murk = clamp(mix(look.a * 0.55, 0.92, deep), 0.0, 0.95);
-        highp vec3 water = mix(under, body, murk);
-
-        // The sky, more of it the lower the camera looks
-        highp float cloud = texture2D(waves, world / 23.0 + slope * 0.12 + TIME * 0.004).b;
-        highp vec3 sky = mix(vec3(0.36, 0.55, 0.70), vec3(0.86, 0.93, 0.96), smoothstep(0.42, 0.75, cloud));
-        highp float grazing = 1.0 + direction.z / length(direction);
-        highp float shine = clamp(0.10 + grazing * 0.55 + slope.y * 0.55, 0.03, 0.75);
-        water = mix(water, sky, shine * 0.55);
+        // The waves are a few flat shades of that
+        highp float shade = texture2D(waves, world / 6.1 + vec2(time * 0.016, -time * 0.011)).b + chop.b - 1.0;
+        water *= 1.0 + 0.03 * (step(0.13, shade) - step(shade, -0.15));
 
         // Where the tops of waves catch the light: short streaks across the screen, that come and go
-        highp vec2 across = vec2(dot(world, vec2(cameraForward.y, -cameraForward.x)), dot(world, cameraForward) * 3.2);
-        highp float streaks = texture2D(waves, across / 3.1 + vec2(TIME * 0.02, TIME * 0.045)).b;
-        streaks += texture2D(waves, across.yx / 4.3 + vec2(-TIME * 0.05, TIME * 0.03)).b;
-        highp float breeze = texture2D(waves, world / 17.0 + vec2(TIME * 0.006, -TIME * 0.009)).b; // Only here and there
-        highp float glint = smoothstep(1.50, 1.60, streaks + height * 0.15 + ring * 0.4 + min((breeze - 0.6) * 0.8, 0.06));
-        water += (vec3(0.80, 0.92, 0.95) - water) * glint * 0.55;
-        water += bright * ring * 0.35;
+        highp vec2 across = vec2(dot(world, vec2(cameraForward.y, -cameraForward.x)), dot(world, cameraForward) * 5.0);
+        highp float streaks = texture2D(waves, across / 3.1 + vec2(time * 0.02, time * 0.045)).b;
+        streaks += texture2D(waves, across.yx / 4.3 + vec2(-time * 0.05, time * 0.03)).b;
+        water = mix(water, FOAM, step(1.60, streaks) * 0.22);
+        water = mix(water, FOAM, ring * 0.45 * step(0.47, chop.b)); // Broken up by the waves
 
-        // Foam where it laps at the shore, and pieces of it going out
-        highp float lap = 0.05 + 0.05 * sin(TIME * 0.9 + (world.x + world.y) * 0.8);
-        highp float bubbles = chop.b * 0.5 + texture2D(waves, world / 1.7 - TIME * 0.01).b * 0.5;
-        highp float foam = 1.0 - smoothstep(lap, lap + 0.03, inside + (bubbles - 0.5) * 0.45);
-        highp float line = abs(shoreward - 0.55 - 0.14 * sin(TIME * 0.45 + world.x * 0.35 - world.y * 0.5));
-        foam = max(foam * 0.8, (1.0 - smoothstep(0.02, 0.05, line)) * smoothstep(0.52, 0.60, bubbles) * 0.45);
-        water = mix(water, vec3(0.80, 0.93, 0.92), foam);
+        // A line of foam where it laps at the shore
+        highp float lap = 0.05 + 0.04 * sin(time * 0.9 + (world.x + world.y) * 0.8);
+        water = mix(water, FOAM, step(inside + (chop.b - 0.5) * 0.2, lap) * 0.75);
 
         water = withColors(water);
 
         // It already has the colors above
-        highp vec4 reflected = texture2D(reflections, here + slope * vec2(0.10, 0.22) * iconSize * pixel);
+        highp vec4 reflected = texture2D(reflections, here + floor(slope * vec2(2.0, 4.0) + 0.5) * pixel);
         if (reflected.a > 0.0)
-            water = mix(water, reflected.rgb / reflected.a, reflected.a * clamp(0.38 + slope.y * 0.6, 0.12, 0.6) * (1.0 - foam));
+            water = mix(water, reflected.rgb / reflected.a, reflected.a * 0.22);
 
         COLOR = vec4(clamp(water, 0.0, 1.0), 1.0);
     }

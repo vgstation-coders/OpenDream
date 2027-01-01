@@ -31,6 +31,11 @@ internal sealed class TurfMatcher(IView3DOverlay overlay, ClientView3DRulesManag
         _known.Clear();
     }
 
+    /// <summary>
+    /// The appearance of the turf on a tile, or null before there's a map
+    /// </summary>
+    public int? FindId(Vector2i tile) => _map is { } map ? overlay.FindTurfId(map, tile) : null;
+
     public bool Contains(Vector2i tile) {
         var picked = list(rules.Current);
         if (picked.Count == 0 || _map is not { } map)
