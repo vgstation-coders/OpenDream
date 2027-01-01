@@ -583,9 +583,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         if (script.Length == 0)
             return htmlStream;
 
-        script += AutoplayScript;
-        if (BrowserClipboard.IsNeeded)
-            script += BrowserClipboard.PageScript.Replace("{calls}", $"http://127.0.0.1{ByondObjectPath}{_byondObjectKey}/");
+        script += AutoplayScript + BrowserClipboard.PageScript.Replace("{calls}", $"http://127.0.0.1{ByondObjectPath}{_byondObjectKey}/");
 
         string html;
         using (var reader = new StreamReader(htmlStream, Encoding.UTF8))
@@ -721,6 +719,11 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     private readonly string _byondObjectKey = Guid.NewGuid().ToString("N");
 
     /// <summary>
+    /// What has arrived of the text that the player copied in the page, see <see cref="BrowserClipboard"/>
+    /// </summary>
+    private string _copiedText = string.Empty;
+
+    /// <summary>
     /// The BYOND object that BYOND's own browser gives to pages: winset(), winget(), command() and topic().
     /// Its calls are fetched rather than followed as byond:// links, as a second link in a row cancels the first.
     /// The page's own byond:// links are fetched too: RT's browser refuses them since v299.2.4, before we hear of them.
@@ -793,9 +796,16 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 case "winget":
                     HandleEmbeddedWinget(query);
                     break;
-                case BrowserClipboard.Call:
-                    _clipboardManager.SetText(HttpUtility.ParseQueryString(query)["text"] ?? string.Empty);
+                case BrowserClipboard.Call: {
+                    var parameters = HttpUtility.ParseQueryString(query);
+                    if (parameters["first"] == "true")
+                        _copiedText = string.Empty;
+
+                    _copiedText += parameters["text"];
+                    if (parameters["last"] == "true")
+                        _clipboardManager.SetText(_copiedText);
                     break;
+                }
                 case "topic":
                     _netManager.ClientSendMessage(new MsgTopic { Query = query });
                     break;
