@@ -412,6 +412,7 @@ public sealed class InterfaceMacro : InterfaceElement {
     private readonly IInputManager _inputManager;
 
     private readonly bool _isRepeating;
+    private readonly bool _repeatsWithKey; // A +REP macro that runs again each time the held key repeats
     private readonly bool _isRelease;
     private readonly bool _isAny;
 
@@ -435,6 +436,7 @@ public sealed class InterfaceMacro : InterfaceElement {
 
         Keybind = parsedKeybind;
         _isRepeating = parsedKeybind.Rep;
+        _repeatsWithKey = _isRepeating && !IsSingleVerb(Command);
         _isRelease = parsedKeybind.Up;
         _isAny = parsedKeybind.IsAny;
         KeepsTypingFromInput = parsedKeybind.KeepsTypingFromInput;
@@ -450,7 +452,7 @@ public sealed class InterfaceMacro : InterfaceElement {
             return;
         }
 
-        KeyBindingRegistration? binding = CreateMacroBinding(function, parsedKeybind);
+        KeyBindingRegistration? binding = CreateMacroBinding(function, parsedKeybind, _repeatsWithKey);
 
         if (binding == null)
             return;
@@ -502,7 +504,14 @@ public sealed class InterfaceMacro : InterfaceElement {
     /// </summary>
     private void RunCommands(string commands) {
         foreach (var command in SplitCommands(commands))
-            InterfaceManager.RunCommand(command, _isRepeating);
+            InterfaceManager.RunCommand(command, _isRepeating && !_repeatsWithKey);
+    }
+
+    /// <summary>
+    /// Whether the server can repeat it by itself, every tick. It can't with arguments, or with more than one command.
+    /// </summary>
+    private static bool IsSingleVerb(string? commands) {
+        return string.IsNullOrWhiteSpace(commands) || commands.Trim().IndexOfAny([' ', '\t', '\n']) == -1;
     }
 
     private static IEnumerable<string> SplitCommands(string commands) {
@@ -554,6 +563,13 @@ public sealed class InterfaceMacro : InterfaceElement {
         if (_isRelease)
             return;
 
+        if (_isHeld && _repeatsWithKey) {
+            // Those with a dot are mostly the client's own, such as .screenshot, which once is enough for
+            foreach (var command in SplitCommands(Command).Where(command => !command.StartsWith('.')))
+                InterfaceManager.RunCommand(command);
+            return;
+        }
+
         _isHeld = _isRepeating;
         RunCommands(Command);
     }
@@ -564,6 +580,9 @@ public sealed class InterfaceMacro : InterfaceElement {
 
         if (_isRepeating) {
             _isHeld = false;
+            if (_repeatsWithKey)
+                return;
+
             foreach (var command in SplitCommands(Command))
                 InterfaceManager.StopRepeatingCommand(command);
         } else if (_isRelease && !_wasTyped) {
@@ -571,7 +590,7 @@ public sealed class InterfaceMacro : InterfaceElement {
         }
     }
 
-    private static KeyBindingRegistration? CreateMacroBinding(BoundKeyFunction function, ParsedKeybind keybind) {
+    private static KeyBindingRegistration? CreateMacroBinding(BoundKeyFunction function, ParsedKeybind keybind, bool canRepeat) {
         if (keybind.Key == null) {
             Logger.GetSawmill("opendream.macro").Warning($"Invalid keybind: {keybind}");
             return null;
@@ -583,6 +602,7 @@ public sealed class InterfaceMacro : InterfaceElement {
             Mod1 = keybind.Shift ? Key.Shift : Key.Unknown,
             Mod2 = keybind.Ctrl ? Key.Control : Key.Unknown,
             Mod3 = keybind.Alt ? Key.Alt : Key.Unknown,
+            CanRepeat = canRepeat,
         };
     }
 }

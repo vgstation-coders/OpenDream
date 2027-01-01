@@ -165,6 +165,27 @@ public sealed class PlayerMacroTests : ContentUnitTest {
         Assert.That(_ran, Is.EqualTo(new[] { "one;still one", "  two \"2" }));
     }
 
+    /// <summary>
+    /// The server repeats a single verb while the key is held. Anything else runs again each time the key repeats.
+    /// </summary>
+    [TestCase("Rest", ExpectedResult = "Rest")]
+    [TestCase("Say \"a", ExpectedResult = "Say \"a|Say \"a")]
+    [TestCase("Rest\nSay \"a", ExpectedResult = "Rest|Say \"a|Rest|Say \"a")]
+    [TestCase(".screenshot auto", ExpectedResult = ".screenshot auto")]
+    public string HeldKeyRepeatsCommands(string command) {
+        var inputManager = IoCManager.Resolve<IInputManager>();
+
+        _macroSet.SetPlayerMacros([PlayerMacro.FromName("F8+REP", command, false)]);
+        var binding = inputManager.AllBindings.Single(binding => _macroSet.FindMacro(binding.Function) is { Command: not "game" });
+        var handler = inputManager.GetInputCommand(binding.Function)!;
+
+        handler.Enabled(null);
+        if (binding.CanRepeat) // Or the engine ignores the key's repeats
+            handler.Enabled(null);
+        handler.Disabled(null);
+        return string.Join('|', _ran);
+    }
+
     [Test]
     public void MacroWithoutCommandLeavesKeyFree() {
         Assert.That(GetWorking(("F8", ""), ("F8", "second")), Is.EqualTo(new[] { "second" }));
