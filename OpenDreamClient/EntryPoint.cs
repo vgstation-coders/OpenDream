@@ -10,6 +10,7 @@ using OpenDreamClient.States;
 using OpenDreamShared;
 using OpenDreamShared.Network.Messages;
 using Robust.Client.Graphics;
+using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.WebView;
 using Robust.Shared;
@@ -101,6 +102,7 @@ public sealed partial class EntryPoint : GameClient {
         var uimanager = IoCManager.Resolve<IUserInterfaceManager>();
         uimanager.Stylesheet = DreamStylesheet.Make();
         uimanager.MainViewport.Visible = false;
+        BrowserKeys.Initialize(IoCManager.Resolve<IInputManager>(), uimanager);
 
         IoCManager.Resolve<ClientView3DRulesManager>().Initialize();
         _dreamInterface.Initialize();

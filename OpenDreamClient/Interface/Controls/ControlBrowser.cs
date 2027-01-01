@@ -604,7 +604,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             break;
         }
 
-        return html.Insert(insertAt, script + ModifierKeysScript + FocusEventsScript + EnterKeyScript + BrowserDropDowns.PageScript + PageLoadedScript);
+        return html.Insert(insertAt, script + BrowserKeys.PageScript + ModifierKeysScript + FocusEventsScript + EnterKeyScript + BrowserDropDowns.PageScript + PageLoadedScript);
     }
 
     /// <summary>
