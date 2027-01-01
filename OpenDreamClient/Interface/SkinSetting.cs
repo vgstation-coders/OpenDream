@@ -15,6 +15,7 @@ internal static class SkinSetting {
         CVarDef<bool>? cvar = name.ToLowerInvariant() switch {
             "view3d" => OpenDreamCVars.View3D,
             "light-shadows" => OpenDreamCVars.LightShadows,
+            "weather-flashes" => OpenDreamCVars.WeatherFlashes,
             "mute-unfocused" => CVars.AudioMuteUnfocused,
             _ => null
         };

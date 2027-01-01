@@ -317,7 +317,7 @@ public sealed partial class ControlDescriptorButton : ControlDescriptor {
 
     /// <summary>
     /// Not a BYOND attribute: a client setting this checkbox shows and changes, instead of running a command.
-    /// One of <c>view3d</c>, <c>light-shadows</c> or <c>mute-unfocused</c>.
+    /// One of <c>view3d</c>, <c>light-shadows</c>, <c>weather-flashes</c> or <c>mute-unfocused</c>.
     /// </summary>
     [DataField("setting")]
     public DMFPropertyString Setting = new("");

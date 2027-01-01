@@ -45,7 +45,7 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// Not BYOND behaviour: the lightning of opendream_lightning() flashes. Otherwise it's a dim glow, for players that flashes
-    /// are bad for.
+    /// are bad for. Switched with the ".weather-flashes on|off" client command.
     /// </summary>
     public static readonly CVarDef<bool> WeatherFlashes =
         CVarDef.Create("opendream.weather_flashes", true, CVar.CLIENTONLY | CVar.ARCHIVE);
