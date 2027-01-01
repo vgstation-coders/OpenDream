@@ -81,7 +81,7 @@ public abstract class OpenDreamCVars {
     /// up to the game: see View3DRules.
     /// </summary>
     public static readonly CVarDef<bool> View3D =
-        CVarDef.Create("opendream.view3d", false, CVar.CLIENTONLY);
+        CVarDef.Create("opendream.view3d", false, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
     /// How far the 3D view's camera leans from looking straight down, in degrees
@@ -97,7 +97,7 @@ public abstract class OpenDreamCVars {
 
     /// <summary>
     /// Which way the 3D view's camera looks: 0 north, 1 east, 2 south, 3 west. Turned with ".view3d cw|ccw" or the
-    /// [ and ] keys.
+    /// [ and ] keys. Not archived, so each session starts looking north, as the 2D view does.
     /// </summary>
     public static readonly CVarDef<int> View3DHeading =
         CVarDef.Create("opendream.view3d_heading", 0, CVar.CLIENTONLY);
