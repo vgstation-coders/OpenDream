@@ -32,6 +32,7 @@ public sealed partial class EntryPoint : GameClient {
 
     private DreamUserInterfaceStateManager _uiStateManager = default!;
     private readonly StateApplyTiming _stateApplyTiming = new();
+    private readonly SettingsSaver _settingsSaver = new();
 
     private const string IEUserAgent =
         "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.2; WOW64; Trident/7.0; .NET4.0C; .NET4.0E; .NET CLR 2.0.50727; .NET CLR 3.0.30729; .NET CLR 3.5.30729)";
@@ -41,7 +42,11 @@ public sealed partial class EntryPoint : GameClient {
 
         // We share settings with other RT games, such as SS14.
         // SS14 supports fullscreen, but it breaks us horribly. This disables fullscreen if it's already set.
-        config.SetCVar(CVars.DisplayWindowMode, 0);
+        // Saving our settings would take it from the other games too, so the next game to start puts it back.
+        if (config.GetCVar(CVars.DisplayWindowMode) != 0) {
+            config.MarkForRollback(CVars.DisplayWindowMode);
+            config.SetCVar(CVars.DisplayWindowMode, 0);
+        }
 
         config.SetCVar(CVars.RenderTileEdges, false);
 
@@ -65,6 +70,7 @@ public sealed partial class EntryPoint : GameClient {
         IoCManager.BuildGraph();
         IoCManager.InjectDependencies(this);
         IoCManager.InjectDependencies(_stateApplyTiming);
+        IoCManager.InjectDependencies(_settingsSaver);
 
         _configurationManager.OverrideDefault(CVars.NetPredict, false);
         // RT's client steers its clock to keep (net.interp ? 2 : 1) + net.buffer_size received game states waiting after each
@@ -109,6 +115,7 @@ public sealed partial class EntryPoint : GameClient {
 
         _netManager.RegisterNetMessage<MsgAllAppearances>(RxAllAppearances);
         _replayManager.Initialize();
+        _settingsSaver.Initialize();
 
         if (_configurationManager.GetCVar(CVars.DisplayCompat))
             _dreamInterface.OpenAlert(
@@ -124,6 +131,7 @@ public sealed partial class EntryPoint : GameClient {
                 _uiStateManager.FrameUpdate();
                 _replayManager.FrameUpdate();
                 _soundEngine.FrameUpdate();
+                _settingsSaver.FrameUpdate(frameEventArgs.DeltaSeconds);
                 break;
             case ModUpdateLevel.InputPostEngine:
                 _stateApplyTiming.FrameInputUpdate();
@@ -137,6 +145,7 @@ public sealed partial class EntryPoint : GameClient {
     public override void Shutdown() {
         // The engine closes the connection without raising a disconnect, so save the skin's params here as well
         _dreamInterface.SaveAllParams();
+        _settingsSaver.Shutdown();
     }
 
     private void RxAllAppearances(MsgAllAppearances message) {
