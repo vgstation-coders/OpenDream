@@ -3,11 +3,11 @@ blend_mode mix;
 
 #include "/Shaders/weather_noise.swsl"
 
-// opendream_weather(): the rain and snow over the turfs outdoors. It's drawn onto a render target with sRGB colors. Like
+// opendream_weather(): the rain and snow over the turfs with opendream_exposed set. It's drawn onto a render target with sRGB colors. Like
 // sprites, it's made of an icon's pixels, whatever resolution that has.
 const highp float PIXELS = 32.0; // Per tile
 
-// The tiles around the view. Red is whether each is outdoors under this weather's sky, and green whether it shows there.
+// The tiles around the view. Red is whether it falls on each, under this weather's sky, and green whether it shows there.
 uniform sampler2D tiles;
 uniform highp vec2 tilesOrigin;
 uniform highp vec2 tilesSize;

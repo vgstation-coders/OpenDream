@@ -30,7 +30,7 @@ public readonly record struct WeatherLook(float Rain, float Snow, float Clouds, 
 
 /// <summary>
 /// Not BYOND behaviour: the weather under a sky, set by DM code with opendream_weather() and opendream_lightning(). Clients
-/// draw it on the turfs outdoors. It's only for show: the light DM code gets from opendream_lumcount() is without it.
+/// draw it under the sky. It's only for show: the light DM code gets from opendream_lumcount() is without it.
 /// </summary>
 /// <remarks>
 /// Everything about it follows from the game's time, so it's sent once whenever it changes, and every client has the same

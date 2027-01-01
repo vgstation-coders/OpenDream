@@ -1994,7 +1994,8 @@ internal static class DreamProcNativeRoot {
     }
 
     /// <summary>
-    /// Not a BYOND proc: sets the weather that clients draw on the turfs that the sky with a number from opendream_sky() lights.
+    /// Not a BYOND proc: sets the weather that clients draw under the sky with a number from opendream_sky(). Rain and snow
+    /// fall on the turfs with opendream_exposed set, and clouds cast shadows on those that the sky lights.
     /// Kind is "rain", "snow" or null for neither. Strength is how hard that falls and Clouds how cloudy it is, both from 0 to 1.
     /// WindX and WindY are how fast the wind blows east and north, in tiles a second. It takes Time to change to this from what
     /// the weather was. Returns whether there's such a sky.

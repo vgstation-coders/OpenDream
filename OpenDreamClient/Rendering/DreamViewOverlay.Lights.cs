@@ -163,6 +163,11 @@ internal sealed partial class DreamViewOverlay {
     private bool[] _outdoors = [], _lastOutdoors = [];
 
     /// <summary>
+    /// Whether rain and snow fall on each tile of <see cref="_lightWalls"/>, if there are any
+    /// </summary>
+    private bool[] _exposed = [];
+
+    /// <summary>
     /// The skies over the lightmap's z-level and their light, this frame and last
     /// </summary>
     private List<(DreamSky Sky, Vector3 Light)> _skies = new(), _lastSkies = new();
@@ -452,9 +457,9 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Finds the tiles that stop light, the color of the floors, and the tiles outdoors
+    /// Finds the tiles that stop light, the color of the floors, the tiles outdoors, and those that rain and snow fall on
     /// </summary>
-    /// <returns>Whether there's any change to them</returns>
+    /// <returns>Whether the light can be different for it</returns>
     private bool FindLightWalls(EntityUid gridUid, MapGridComponent grid) {
         _lightWallsDirty = false;
 
@@ -471,11 +476,13 @@ internal sealed partial class DreamViewOverlay {
             _outdoors = new bool[size.X * size.Y];
             _underWeather = new Vector3[size.X * size.Y];
             _lastOutdoors = new bool[size.X * size.Y];
+            _exposed = new bool[size.X * size.Y];
         }
 
         _lightWalls.Begin(size.X, size.Y, missing: true);
         (_outdoors, _lastOutdoors) = (_lastOutdoors, _outdoors);
         Array.Clear(_outdoors);
+        Array.Clear(_exposed);
 
         var tintsChanged = false;
         var tileRefs = _mapSystem.GetTilesIntersecting(gridUid, grid, Box2.FromDimensions(origin, size));
@@ -493,6 +500,7 @@ internal sealed partial class DreamViewOverlay {
             oldTint = tint;
 
             _outdoors[position.Y * size.X + position.X] = (tileRef.Tile.Flags & DreamTileFlags.Outdoors) != 0;
+            _exposed[position.Y * size.X + position.X] = (tileRef.Tile.Flags & DreamTileFlags.Exposed) != 0;
         }
 
         foreach (var uid in _spriteSystem.OpaqueEntities) {

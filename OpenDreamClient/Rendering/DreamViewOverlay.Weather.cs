@@ -14,7 +14,7 @@ namespace OpenDreamClient.Rendering;
 /// the eye.
 /// </summary>
 /// <remarks>
-/// Rain and snow are drawn in one go over all the tiles outdoors, just below the lighting plane, so they're lit like the ground
+/// Rain and snow are drawn in one go over all the exposed tiles, just below the lighting plane, so they're lit like the ground
 /// (weather.swsl). The shadows of clouds and the light of lightning are on the lightmap (lightmap.swsl), so everything that's
 /// lit by it has them.
 /// </remarks>
@@ -95,7 +95,7 @@ internal sealed partial class DreamViewOverlay {
     private readonly List<DrawVertexUV2DColor> _underWeatherVertices = new();
 
     /// <summary>
-    /// Which tiles of the lightmap are outdoors, and which are drawn, see weather.swsl
+    /// Which tiles of the lightmap rain and snow fall on, and which are drawn, see weather.swsl
     /// </summary>
     private OwnedTexture? _weatherTilesTexture;
     private Rgba32[] _weatherTiles = [], _lastWeatherTiles = [];
@@ -260,14 +260,14 @@ internal sealed partial class DreamViewOverlay {
         for (var y = 0; y < size.Y; y++) {
             for (var x = 0; x < size.X; x++) {
                 var tile = _lightmapOrigin + new Vector2i(x, y);
-                var outdoors = _outdoors[(y + LightMargin) * _lightWalls.Width + x + LightMargin] && sky.Contains(tile);
+                var exposed = _exposed[(y + LightMargin) * _lightWalls.Width + x + LightMargin] && sky.Contains(tile);
 
                 // It doesn't show on walls and other buildings that are in the way
-                var covered = !outdoors && _lightWalls.IsOpaque(new(x + LightMargin, y + LightMargin));
+                var covered = !exposed && _lightWalls.IsOpaque(new(x + LightMargin, y + LightMargin));
                 var drawn = !covered && isTileDrawn(tile, x, y);
 
                 // Textures are measured from the top
-                _weatherTiles[(size.Y - 1 - y) * size.X + x] = new(outdoors ? byte.MaxValue : (byte)0, drawn ? byte.MaxValue : (byte)0, 0, 255);
+                _weatherTiles[(size.Y - 1 - y) * size.X + x] = new(exposed ? byte.MaxValue : (byte)0, drawn ? byte.MaxValue : (byte)0, 0, 255);
             }
         }
 

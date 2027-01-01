@@ -14,4 +14,10 @@ public static class DreamTileFlags {
     /// (<see cref="Rendering.DreamSkiesComponent"/>)
     /// </summary>
     public const byte Outdoors = 2;
+
+    /// <summary>
+    /// Not BYOND behaviour: the turf has opendream_exposed set, so rain and snow fall on it while it's under a sky with some
+    /// (<see cref="Rendering.DreamWeather"/>)
+    /// </summary>
+    public const byte Exposed = 4;
 }
