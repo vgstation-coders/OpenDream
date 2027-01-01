@@ -1,7 +1,6 @@
 using System.IO;
 using System.Linq;
 using Robust.Shared.ContentPack;
-using Robust.Shared.Serialization.Manager;
 using Robust.Shared.Utility;
 
 namespace OpenDreamClient.Interface.PlayerMacros;
@@ -15,7 +14,6 @@ internal sealed partial class PlayerMacroManager {
     private static readonly ResPath AllGamesFile = Directory / "all_games.txt"; // The engine doesn't let it be a .dmf
 
     [Dependency] private IResourceManager _resourceManager = default!;
-    [Dependency] private ISerializationManager _serializationManager = default!;
 
     private static ISawmill Sawmill => Logger.GetSawmill("opendream.macros");
     private readonly List<PlayerMacro> _macros = new();
@@ -83,7 +81,7 @@ internal sealed partial class PlayerMacroManager {
     /// <param name="found">How many it has</param>
     /// <param name="added">How many of them are new</param>
     public PlayerMacroFile.Result Import(string text, out int found, out int added) {
-        var result = PlayerMacroFile.Read(text, false, _serializationManager, out var macros);
+        var result = PlayerMacroFile.Read(text, false, out var macros);
 
         found = macros.Count;
         added = 0;
@@ -125,7 +123,7 @@ internal sealed partial class PlayerMacroManager {
                 return [];
 
             var text = _resourceManager.UserData.ReadAllText(file);
-            if (PlayerMacroFile.Read(text, forAllGames, _serializationManager, out var macros) == PlayerMacroFile.Result.Ok)
+            if (PlayerMacroFile.Read(text, forAllGames, out var macros) == PlayerMacroFile.Result.Ok)
                 return macros;
 
             // The next change replaces the file

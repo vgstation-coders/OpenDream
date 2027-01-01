@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using NUnit.Framework;
 using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.PlayerMacros;
@@ -80,7 +81,7 @@ public sealed class PlayerMacroTests : ContentUnitTest {
     }
 
     private static PlayerMacroFile.Result Read(string text, out List<PlayerMacro> macros) {
-        return PlayerMacroFile.Read(text, false, IoCManager.Resolve<ISerializationManager>(), out macros);
+        return PlayerMacroFile.Read(text, false, out macros);
     }
 
     /// <summary>Which of the player's macros were given a key, by their commands</summary>
@@ -97,7 +98,7 @@ public sealed class PlayerMacroTests : ContentUnitTest {
 
     [Test]
     public void ReadsByondFile() {
-        var result = Read("macro \r\n\telem \r\n\t\tname = \"CTRL+SHIFT+Q\"\r\n\t\tcommand = \"Rest\\nSay \\\"*spin\"\r\n" +
+        var result = Read("macro \r\n\telem \r\n\t\tname = \"CTRL+SHIFT+Q\"\r\n\t\tcommand = \"Rest\r\\nSay \\\"*spin\"\r\n" +
                           "\telem \r\n\t\tname = \"`+UP\"\r\n\t\tcommand = \"a\\\\b\"\r\n" +
                           "\telem \r\n\t\tname = \"F9+REP\"\r\n\t\tcommand = \"Me 'hi'\"\r\n" +
                           "\telem \r\n\t\tname = \"F10\"\r\n", out var macros);
@@ -111,15 +112,82 @@ public sealed class PlayerMacroTests : ContentUnitTest {
         }));
     }
 
+    /// <summary>
+    /// What BYOND makes of files that were edited by hand. It reads all the macros around a bad one.
+    /// </summary>
+    [TestCase("\telem\n\t\tcommand = \"x\"", ExpectedResult = ":x")] // No key yet
+    [TestCase("\telem", ExpectedResult = "")]
+    [TestCase("\telem\n\t\tname = \"F9\"\n\t\tname = \"F10\"\n\t\tcommand = \"a\"\n\t\tcommand = \"b\"", ExpectedResult = "F10:b")]
+    [TestCase("\n\t// note\n\n\telem\n\t\tname = \"F9\"\n\t\tcommand = \"a\"", ExpectedResult = "F9:a")]
+    [TestCase("\telem\n\t\tname = \"F9\"\n\t\tcommand = \"Log \"x y\"\"", ExpectedResult = "F9:Log ")]
+    [TestCase("\telem\n\t\tname = F9\n\t\tcommand = Log f9", ExpectedResult = "F9:Log")]
+    [TestCase("\telem\n\t\tname \"F9\"\n\t\tcommand = 'a'", ExpectedResult = "F9:a")]
+    [TestCase("\tELEM\n\t\tNAME=\"CTRL F9\";Command=.north", ExpectedResult = "CTRL+F9:.north")]
+    [TestCase("\telem\n\t\tname = \"F9\"\n\t\tcommand = \"none\"", ExpectedResult = "F9:none")]
+    public string ReadsEditedFile(string edited) {
+        const string before = "// mine\n\nmacro \n\telem \n\t\tname = \"F8\"\n\t\tcommand = \"first\"\n";
+        const string after = "\n\telem \n\t\tname = \"F12\"\n\t\tcommand = \"last\"\n";
+
+        foreach (var newline in new[] { "\n", "\r\n", "\r" }) {
+            Assert.That(Read((before + edited + after).Replace("\n", newline), out var macros), Is.EqualTo(PlayerMacroFile.Result.Ok));
+            Assert.That(macros[0].Command, Is.EqualTo("first"));
+            Assert.That(macros[^1].Command, Is.EqualTo("last"));
+        }
+
+        Read(before + edited + after, out var read);
+        return string.Join('|', read.Skip(1).SkipLast(1).Select(macro => $"{macro.Name}:{macro.Command}"));
+    }
+
+    [TestCase("\"Say hi", ExpectedResult = "Say hi")]
+    [TestCase("\"Say hi\\", ExpectedResult = "Say hi\\")]
+    [TestCase("\"", ExpectedResult = "")]
+    [TestCase("", ExpectedResult = "")]
+    public string ReadsFileThatStopsShort(string end) {
+        Assert.That(Read("macro \n\telem \n\t\tname = \"F8\"\n\t\tcommand = " + end, out var macros), Is.EqualTo(PlayerMacroFile.Result.Ok));
+        return macros.Single().Command;
+    }
+
     [TestCase("macro \r\n\r\n", PlayerMacroFile.Result.Ok)] // What BYOND writes for a player without any
     [TestCase("", PlayerMacroFile.Result.Ok)]
     [TestCase("macro \"macro\"\n\telem\n\t\tname = \"A\"\n\t\tcommand = \"x\"\nwindow \"main\"\n\telem \"main\"\n\t\ttype = MAIN\n", PlayerMacroFile.Result.Skin)]
-    [TestCase("macro \n\telem \n\t\tcommand = \"x\"\n", PlayerMacroFile.Result.Unreadable)]
-    [TestCase("Hello there", PlayerMacroFile.Result.Unreadable)]
-    [TestCase("\0\x1\x2", PlayerMacroFile.Result.Unreadable)]
+    [TestCase("\telem\n\t\tname = \"A\"\n\t\tcommand = \"x\"\n", PlayerMacroFile.Result.NoMacroLine)]
+    [TestCase("\0\0\0\0", PlayerMacroFile.Result.Blank)]
+    [TestCase("Hello there", PlayerMacroFile.Result.Unknown)]
+    [TestCase("\0\x1\x2", PlayerMacroFile.Result.Unknown)]
     public void TellsOtherFilesApart(string text, object expected) {
         Assert.That(Read(text, out var macros), Is.EqualTo(expected));
         Assert.That(macros, Is.Empty);
+    }
+
+    [Test]
+    public void TellsUtf16Apart([Values] bool bigEndian, [Values] bool byteOrderMark) {
+        var encoding = new UnicodeEncoding(bigEndian, byteOrderMark);
+        byte[] data = [..encoding.GetPreamble(), ..encoding.GetBytes("macro \r\n\telem \r\n\t\tname = \"A\"\r\n\t\tcommand = \"é\"\r\n")];
+
+        Assert.That(Read(Encoding.UTF8.GetString(data), out var macros), Is.EqualTo(PlayerMacroFile.Result.Utf16));
+        Assert.That(macros, Is.Empty);
+    }
+
+    /// <summary>
+    /// A player can only pass on what the window says, so each kind of problem has to say which one it is
+    /// </summary>
+    [TestCase("macro \n\telem \n\t\tname = \"F8\"\n\t\tcommand = \"new\"\n", ExpectedResult = "")]
+    [TestCase("macro \n\telem \n\t\tname = \"F8\"\n\t\tcommand = \"old\"\n", ExpectedResult = "You already have all the macros in a.dmf.")]
+    [TestCase("macro \n", ExpectedResult = "a.dmf has no macros in it.")]
+    [TestCase("", ExpectedResult = "a.dmf has no macros in it.")]
+    [TestCase("window \"main\"\n", ExpectedResult = "a.dmf is a game's skin. Your own macros are in macros.dmf.")]
+    [TestCase("elem\n\tname = \"F8\"\n", ExpectedResult = "a.dmf has no \"macro\" line. Add one above the first \"elem\".")]
+    [TestCase("m\0a\0c\0r\0o\0", ExpectedResult = "a.dmf is saved as UTF-16. Save it as UTF-8 instead.")]
+    [TestCase("\0\0", ExpectedResult = "a.dmf is damaged. There's nothing but zeros in it.")]
+    [TestCase("\r\n  Hello there\r\nmore", ExpectedResult = "a.dmf isn't a macro file. It starts with:\nHello there")]
+    [TestCase("PK\x3\x4 and then some more than what fits in the window", ExpectedResult = "a.dmf isn't a macro file. It starts with:\nPK?? and then some more than what fits i...")]
+    public string SaysWhyImportFailed(string text) {
+        var manager = IoCManager.Resolve<PlayerMacroManager>();
+
+        manager.JoinGame("Author.problems", "", true);
+        manager.Add(PlayerMacro.FromName("F8", "old", false));
+        var result = manager.Import(text, out var found, out var added);
+        return DreamInterfaceManager.GetImportProblem("a.dmf", text, result, found, added) ?? string.Empty;
     }
 
     [TestCase("Say \"\\o/ \"quotes\" \\n\"")]
