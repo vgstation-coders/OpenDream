@@ -16,6 +16,8 @@ internal sealed class WaterRipples {
     /// <summary>How long someone stands still before they make another, in seconds</summary>
     private const float Pause = 1.5f;
 
+    private const float WalkingStrength = 1f, StandingStrength = 0.4f;
+
     private struct Wader {
         public Vector2 At;
         public double Since;
@@ -33,7 +35,6 @@ internal sealed class WaterRipples {
     private readonly (Vector2 At, double Start, float Strength)[] _ripples = new (Vector2, double, float)[Most];
     private readonly Dictionary<EntityUid, Wader> _waders = new();
     private readonly List<EntityUid> _gone = new();
-    private int _next;
 
     /// <summary>
     /// Notes someone in the water, who may make a ripple
@@ -42,19 +43,13 @@ internal sealed class WaterRipples {
     /// <param name="at">Where, in map coordinates</param>
     /// <param name="now">The time, in seconds</param>
     public void Note(EntityUid who, Vector2 at, double now) {
-        if (!_waders.TryGetValue(who, out var wader)) {
-            Add(at, now, 1f);
-            _waders[who] = new Wader { At = at, Since = now, Seen = now };
-            return;
-        }
+        // Those who come into view together don't make their ripples together
+        if (!_waders.TryGetValue(who, out var wader))
+            wader = new Wader { At = at, Since = now - Pause * ((uint)who.GetHashCode() % 8 / 8f) };
 
         wader.Seen = now;
-        if ((at - wader.At).LengthSquared() > Stride * Stride) {
-            Add(at, now, 1f);
-            wader.At = at;
-            wader.Since = now;
-        } else if (now - wader.Since > Pause) {
-            Add(at, now, 0.4f);
+        var walked = (at - wader.At).LengthSquared() > Stride * Stride;
+        if ((walked || now - wader.Since > Pause) && TryAdd(at, now, walked ? WalkingStrength : StandingStrength)) {
             wader.At = at;
             wader.Since = now;
         }
@@ -94,8 +89,27 @@ internal sealed class WaterRipples {
         Count = 0;
     }
 
-    private void Add(Vector2 at, double now, float strength) {
-        _ripples[_next] = (at, now, strength);
-        _next = (_next + 1) % Most;
+    /// <summary>
+    /// Starts a ripple. If there are as many as there can be, one from walking replaces the oldest of the weakest, and others
+    /// have to wait.
+    /// </summary>
+    private bool TryAdd(Vector2 at, double now, float strength) {
+        var replaced = 0;
+        for (var i = 0; i < Most; i++) {
+            var (_, start, other) = _ripples[i];
+            if (other <= 0 || now - start > Life) {
+                _ripples[i] = (at, now, strength);
+                return true;
+            }
+
+            if ((other, start).CompareTo((_ripples[replaced].Strength, _ripples[replaced].Start)) < 0)
+                replaced = i;
+        }
+
+        if (strength < WalkingStrength)
+            return false;
+
+        _ripples[replaced] = (at, now, strength);
+        return true;
     }
 }

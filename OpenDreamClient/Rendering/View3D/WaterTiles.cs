@@ -203,7 +203,7 @@ internal sealed class WaterTiles(IView3DOverlay overlay, ClientView3DRulesManage
     private int HashTiles() {
         var hash = Tiles.Count;
         foreach (var (tile, look) in _looks)
-            hash ^= HashCode.Combine(tile, look); // In any order
+            hash ^= HashCode.Combine(tile, look, deepWater.Contains(tile)); // In any order
 
         return hash;
     }

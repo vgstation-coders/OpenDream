@@ -230,15 +230,15 @@ internal sealed class WaterDrawer {
         if (drawMatrix.M12 != 0 || drawMatrix.M21 != 0 || drawMatrix.M22 == 0)
             return false;
 
-        // How many rows of it are below the surface, from its bottom
+        // Rows are counted up from the one at its feet, which is the top one of its texture if it's upside down
+        var isUpsideDown = drawMatrix.M22 > 0 != IsMirroring;
+        var (feet, rowHeight) = isUpsideDown ? (drawMatrix.M32 + size.Y * drawMatrix.M22, -drawMatrix.M22) : (drawMatrix.M32, drawMatrix.M22);
         var waterline = FindWaterline(sprite, renderTargetSize);
-        var below = (int)Math.Clamp(MathF.Round((waterline - drawMatrix.M32) / drawMatrix.M22), 0, size.Y);
+        var below = (int)Math.Clamp(MathF.Round((waterline - feet) / rowHeight), 0, size.Y);
 
         handle.SetTransform(drawMatrix * Matrix3x2.CreateScale(_overlay.DrawScale));
-        if (below < size.Y) {
-            handle.DrawTextureRectRegion(texture, new Box2(0, below, size.X, size.Y), color,
-                new UIBox2(0, 0, size.X, size.Y - below));
-        }
+        if (below < size.Y)
+            DrawRows(below, size.Y, 0, color);
 
         if (IsMirroring)
             return true;
@@ -253,11 +253,17 @@ internal sealed class WaterDrawer {
 
             var sway = MathF.Sin(time * 2.6f + depth * 0.7f + sprite.View3D.Ground.X * 3) * Math.Min(1.2f, 0.4f + depth * 0.12f);
             var tint = isPicture ? color * ColorBelow : color;
-            handle.DrawTextureRectRegion(texture, new Box2(sway, bottom, size.X + sway, row), tint.WithAlpha(color.A * shown),
-                new UIBox2(0, size.Y - row, size.X, size.Y - bottom));
+            DrawRows(bottom, row, sway, tint.WithAlpha(color.A * shown));
         }
 
         return true;
+
+        void DrawRows(float from, float to, float shift, Color rowColor) {
+            var (bottom, top) = isUpsideDown ? (size.Y - to, size.Y - from) : (from, to);
+
+            handle.DrawTextureRectRegion(texture, new Box2(shift, bottom, size.X + shift, top), rowColor,
+                new UIBox2(0, size.Y - top, size.X, size.Y - bottom));
+        }
     }
 
     /// <summary>
