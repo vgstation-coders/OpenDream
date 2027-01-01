@@ -20,6 +20,16 @@
 		viewer.client.images += text
 		return
 
-	if (kind == "overlay in a group")
+	if (kind == "vis_contents with its ID")
+		var/obj/child = new
+		child.vis_flags = VIS_INHERIT_ID
+		child.maptext = "text"
+		child.maptext_y = 32
+		vis_contents += child
+		return
+
+	if (kind == "overlay in a group" || kind == "overlay in a group with a filter")
 		appearance_flags |= KEEP_TOGETHER
+	if (kind == "overlay in a group with a filter")
+		filters += filter(type = "outline", size = 1)
 	overlays += text

@@ -25,6 +25,8 @@ public sealed partial class GameTests {
     [TestCase("image", 1)] // Such as runechat
     [TestCase("image", 2)]
     [TestCase("overlay in a group", 1)]
+    [TestCase("overlay in a group with a filter", 1)]
+    [TestCase("vis_contents with its ID", 2)]
     public async Task ClicksGoThroughMaptext(string kind, int mouseOpacity) {
         DreamConnection connection = null;
         DreamObjectMovable holder = null;

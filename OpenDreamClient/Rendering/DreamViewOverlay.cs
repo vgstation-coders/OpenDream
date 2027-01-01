@@ -614,7 +614,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             maptext.Uid = current.Uid;
             maptext.RootUid = current.RootUid;
             maptext.AttachTo(current, AttachedOrder.Maptext);
-            maptext.ClickUid = current.Uid;
+            maptext.ClickUid = current.ClickUid;
             maptext.IsScreen = current.IsScreen;
             tieBreaker++;
             maptext.TieBreaker = tieBreaker;
@@ -748,16 +748,17 @@ internal sealed partial class DreamViewOverlay : Overlay {
 
             iconMetaData.KeepTogetherGroup ??= new();
             var isOnlyIcon = iconMetaData.KeepTogetherGroup.Count == 0;
-            var hasParticles = iconMetaData.Particles != null || iconMetaData.KeepTogetherGroup.Exists(sprite => sprite.Particles != null);
+            var hasUnclickable = iconMetaData.Particles != null ||
+                                 iconMetaData.KeepTogetherGroup.Exists(sprite => sprite.Particles != null || !string.IsNullOrWhiteSpace(sprite.Maptext));
             var margin = GetKeepTogetherMargin(iconMetaData);
             iconMetaData.SetRenderedTexture(ProcessKeepTogether(handle, iconMetaData, margin, out var layers), layers);
             iconMetaData.RenderPosOffset -= (Vector2)margin / IconSize; //correct for KT group texture offset
             iconMetaData.Particles = null; // They're in the group's texture
 
-            // They can't be clicked, which filters would make them. So then it's what was there before the filters: the icon,
-            // or the group as its layers have it.
-            if (hasParticles) {
-                iconMetaData.WithoutParticles = isOnlyIcon
+            // Particles and text can't be clicked, which filters would make them. So then it's what was there before the filters:
+            // the icon, or the group as its layers have it.
+            if (hasUnclickable) {
+                iconMetaData.WithoutUnclickable = isOnlyIcon
                     ? iconMetaData.Clickable with { Offset = margin }
                     : new(iconMetaData.TextureOverride, layers, Vector2.Zero, null);
             }
@@ -782,8 +783,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         Color colorToApply = iconMetaData.ColorToApply;
         colorToApply.A *= iconMetaData.AlphaToApply;
 
-        if (iconMetaData.WithoutParticles is { } withoutParticles)
-            iconMetaData.Clickable = withoutParticles;
+        if (iconMetaData.WithoutUnclickable is { } clickable)
+            iconMetaData.Clickable = clickable;
 
         // Without a frame there's nothing of the icon to draw
         if (frame != null)
