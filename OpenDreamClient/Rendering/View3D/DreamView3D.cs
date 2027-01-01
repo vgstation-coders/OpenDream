@@ -68,6 +68,9 @@ internal sealed class DreamView3D {
     /// <summary>The tiles the camera sees, centred on the eye</summary>
     public ViewRange TileRange => _tiles.Range;
 
+    /// <inheritdoc cref="View3DTiles.LightingPlane"/>
+    public int LightingPlane => _tiles.LightingPlane;
+
     public View3DSight Sight { get; }
     public WorldPlane World { get; }
 

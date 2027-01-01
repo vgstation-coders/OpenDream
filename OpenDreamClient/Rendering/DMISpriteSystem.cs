@@ -29,6 +29,11 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
     /// </summary>
     public readonly HashSet<EntityUid> OpaqueEntities = new();
 
+    /// <summary>
+    /// Every sprite with OPENDREAM_GLOW, wherever it is
+    /// </summary>
+    public readonly HashSet<EntityUid> GlowingEntities = new();
+
     private EntityQuery<DMISpriteComponent> _spriteQuery;
     private DreamViewOverlay _mapOverlay = default!;
     private readonly List<SecondaryMapView> _secondaryMaps = new();
@@ -169,6 +174,12 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
         component.Icon = new DreamIcon(RenderTargetPool, _interfaceManager, _gameTiming, _clyde, _appearanceSystem);
         component.Icon.SizeChanged += () => OnIconSizeChanged(uid);
         component.Icon.OpacityChanged += () => OnIconOpacityChanged(uid, component);
+        component.Icon.GlowChanged += () => {
+            if (component.Icon.Appearance?.Glows is true)
+                GlowingEntities.Add(uid);
+            else
+                GlowingEntities.Remove(uid);
+        };
     }
 
     private void HandleComponentState(EntityUid uid, DMISpriteComponent component, ref ComponentHandleState args) {
@@ -226,6 +237,7 @@ internal sealed partial class DMISpriteSystem : EntitySystem {
 
     private void HandleComponentRemove(EntityUid uid, DMISpriteComponent component, ref ComponentRemove args) {
         OpaqueEntities.Remove(uid);
+        GlowingEntities.Remove(uid);
         component.Icon.Dispose();
     }
 }

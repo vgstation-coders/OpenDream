@@ -97,6 +97,12 @@
   kind: source
   path: "/Shaders/weather.swsl"
 
+# Sprites with OPENDREAM_GLOW
+- type: shader
+  id: glow
+  kind: source
+  path: "/Shaders/glow.swsl"
+
 # opendream.pixel_shadows
 - type: shader
   id: shadow_composite

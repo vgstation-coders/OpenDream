@@ -197,8 +197,8 @@ internal static partial class BuiltinVarValues {
         };
     }
 
-    /// <summary>OpenDream's own appearance flags, which BYOND doesn't have, see OPENDREAM_LIGHTMAP</summary>
-    private const int OpenDreamAppearanceFlags = 1 << 20;
+    /// <summary>OpenDream's own appearance flags, which BYOND doesn't have, see OPENDREAM_LIGHTMAP and OPENDREAM_GLOW</summary>
+    private const int OpenDreamAppearanceFlags = (1 << 20) | (1 << 21);
 
     private static string? AppearanceFlags(Value value) {
         if (value.Kind != Kind.Num)

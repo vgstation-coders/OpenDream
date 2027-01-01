@@ -66,6 +66,14 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.light_bounce", 0.6f, CVar.SERVER | CVar.REPLICATED | CVar.ARCHIVE);
 
     /// <summary>
+    /// Not BYOND behaviour: how strongly sprites with OPENDREAM_GLOW in their appearance_flags, like laser beams, light up what's
+    /// around them. From 0, which turns it off, to 2.
+    /// Switched with the ".glow on|off" client command.
+    /// </summary>
+    public static readonly CVarDef<float> Glow =
+        CVarDef.Create("opendream.glow", 1f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
     /// Not BYOND behaviour: draw the map through a tilted perspective camera. Opaque atoms (walls, closed doors) become
     /// boxes, objects and mobs stand up as cards facing the camera, and everything else lies on the ground.
     /// Toggled with the "view3d" console command or the ".view3d on|off" client command, which also turns the camera

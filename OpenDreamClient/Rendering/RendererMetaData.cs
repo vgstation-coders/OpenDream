@@ -42,6 +42,17 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// </summary>
     public ClientColorMatrix? ClientColor;
 
+    /// <summary>
+    /// What this has to be drawn with to look like its plane master would make it, as it isn't on its own plane. It's already
+    /// in <see cref="ColorToApply"/> instead if it can be.
+    /// </summary>
+    public PlaneColor? PlaneColor;
+
+    /// <summary>
+    /// The part of <see cref="AlphaToApply"/> that's from its plane master, so what comes after <see cref="ClientColor"/>
+    /// </summary>
+    public float PlaneAlpha;
+
     public Matrix3x2 TransformToApply;
     public Vector2 RenderPosOffset;
     public string? RenderSource;
@@ -117,6 +128,17 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     /// Drawn on the map through the line-of-sight shadow mask (opendream.pixel_shadows)
     /// </summary>
     public bool ShadowMasked;
+
+    /// <summary>
+    /// Only drawn where the line-of-sight shadow mask hides the map (opendream.pixel_shadows)
+    /// </summary>
+    public bool OnlyInShadow;
+
+    /// <summary>
+    /// This is the blackness over tiles the player can't see (SEE_BLACKNESS), and how much it covers in icon pixels. It has no
+    /// icon.
+    /// </summary>
+    public Vector2i? BlacknessSize;
 
     /// <summary>
     /// This maptext is drawn over the finished view, at the resolution of the screen, instead of onto its plane
@@ -202,6 +224,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         ColorMatrixToApply = ColorMatrix.Identity;
         AlphaToApply = 1.0f;
         ClientColor = null;
+        PlaneColor = null;
+        PlaneAlpha = 1.0f;
         TransformToApply = Matrix3x2.Identity;
         RenderPosOffset = Vector2.Zero;
         RenderSource = "";
@@ -229,6 +253,8 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         WithoutParticles = null;
         WithoutFilters = false;
         ShadowMasked = false;
+        OnlyInShadow = false;
+        BlacknessSize = null;
         DrawnOnScreen = false;
         ShowsLightmap = false;
         PlaneCoverage = null;

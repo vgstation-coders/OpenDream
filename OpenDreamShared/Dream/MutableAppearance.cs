@@ -412,7 +412,12 @@ public enum AppearanceFlags {
     /// Not BYOND behaviour: this is a tile of the game's lighting, and shows the lights clients draw themselves (made with
     /// opendream_light()) instead of its icon
     /// </summary>
-    Lightmap = 1 << 20
+    Lightmap = 1 << 20,
+
+    /// <summary>
+    /// Not BYOND behaviour: this lights up what's around it in its own colors, for players only (laser beams)
+    /// </summary>
+    Glow = 1 << 21
 }
 
 [Flags]

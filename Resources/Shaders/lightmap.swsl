@@ -13,6 +13,9 @@ uniform sampler2D shadowLight;
 // lights with negative power.
 uniform sampler2D shownCorners;
 uniform bool hasShadows; // Otherwise that's all the light there is
+// OPENDREAM_GLOW: the light of what glows. It goes over the rest, and isn't limited to what BYOND would show.
+uniform sampler2D glow;
+uniform bool hasGlow;
 
 // opendream_weather() and opendream_lightning(). The shadows of clouds take some of the sky's light away. Lightning adds light.
 uniform sampler2D underWeather; // How much of the sky's light gets to each place, from 0 to 1
@@ -76,7 +79,20 @@ highp vec4 lightAt(highp vec2 point) {
     return vec4(max(max(texture2D(TEXTURE, at).rgb, texture2D(shadowLight, at).rgb), 0.0), sky);
 }
 
-void fragment() {
+// The more there is, the less any more of it adds, so many beams together keep their color
+highp vec3 glowAt(highp vec2 point) {
+    highp vec3 light = max(texture2D(glow, here + (point - inTile) * tileSize).rgb, 0.0);
+    highp float brightest = max(light.r, max(light.g, light.b));
+
+    return brightest <= 0.0001 ? vec3(0.0) : light * ((1.0 - exp(-brightest)) / brightest);
+}
+
+highp vec4 takeFrom(highp vec2 point, bool glows) {
+    return glows ? vec4(glowAt(point), 0.0) : lightAt(point);
+}
+
+// The light on a floor, or on the sides of a wall that the player sees. The last number is as lightAt()'s.
+highp vec4 shownLight(bool glows) {
     highp vec4 light;
 
     if (sides.x + sides.y + sides.z + sides.w > 0.0) {
@@ -88,23 +104,34 @@ void fragment() {
         highp vec4 cornerWeight = corners * (nearCorner * nearCorner + 0.0001);
         highp vec2 along = clamp(inTile, 0.02, 0.98);
 
-        light = lightAt(vec2(along.x, -INSET)) * weight.x +
-                lightAt(vec2(along.x, 1.0 + INSET)) * weight.y +
-                lightAt(vec2(-INSET, along.y)) * weight.z +
-                lightAt(vec2(1.0 + INSET, along.y)) * weight.w +
-                lightAt(vec2(-INSET, -INSET)) * cornerWeight.x +
-                lightAt(vec2(1.0 + INSET, -INSET)) * cornerWeight.y +
-                lightAt(vec2(-INSET, 1.0 + INSET)) * cornerWeight.z +
-                lightAt(vec2(1.0 + INSET, 1.0 + INSET)) * cornerWeight.w;
+        light = takeFrom(vec2(along.x, -INSET), glows) * weight.x +
+                takeFrom(vec2(along.x, 1.0 + INSET), glows) * weight.y +
+                takeFrom(vec2(-INSET, along.y), glows) * weight.z +
+                takeFrom(vec2(1.0 + INSET, along.y), glows) * weight.w +
+                takeFrom(vec2(-INSET, -INSET), glows) * cornerWeight.x +
+                takeFrom(vec2(1.0 + INSET, -INSET), glows) * cornerWeight.y +
+                takeFrom(vec2(-INSET, 1.0 + INSET), glows) * cornerWeight.z +
+                takeFrom(vec2(1.0 + INSET, 1.0 + INSET), glows) * cornerWeight.w;
         light /= dot(weight + cornerWeight, vec4(1.0));
     } else {
-        light = lightAt(inTile);
+        light = takeFrom(inTile, glows);
     }
 
+    return light;
+}
+
+void fragment() {
+    highp vec4 light = shownLight(false);
     if (mostShade > 0.0)
         light.rgb -= skyLight * light.a * cloudShade(origin + here / tileSize, drift, cloudGrowths, mostShade, thinning, evenness);
 
     light.rgb = max(min(light.rgb + HALF_STEP, mostAt(here)), 0.0);
+    light.rgb = min(light.rgb + lightning * light.a, 1.0);
+    if (hasGlow) {
+        light.rgb += shownLight(true).rgb;
+        // No more than full brightness, keeping the color, as the lights do
+        light.rgb /= max(1.0, max(light.r, max(light.g, light.b)));
+    }
 
-    COLOR = zFromSrgb(vec4(min(light.rgb + lightning * light.a, 1.0), 1.0));
+    COLOR = zFromSrgb(vec4(light.rgb, 1.0));
 }

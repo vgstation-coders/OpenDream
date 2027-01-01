@@ -54,22 +54,23 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
     }
 
     /// <summary>
-    /// Fades one of this plane's sprites that's drawn somewhere else as the plane master fades the plane, and lets the mouse
-    /// through it if the plane master does
+    /// Colors and fades one of this plane's sprites that's drawn somewhere else as the plane master does the plane, and lets
+    /// the mouse through it if the plane master does
     /// </summary>
-    public void ApplyMasterTo(RendererMetaData sprite) {
-        if (Master == null)
-            return;
-
-        sprite.AlphaToApply *= Master.AlphaToApply * Master.ColorToApply.A;
-        if (Master.MouseOpacity == MouseOpacity.Transparent)
+    /// <param name="sprite">The sprite</param>
+    /// <param name="masterColor">The colors of <see cref="Master"/>, or null if there's none</param>
+    public void ApplyMasterTo(RendererMetaData sprite, PlaneColor? masterColor) {
+        masterColor?.ApplyTo(sprite);
+        if (Master?.MouseOpacity == MouseOpacity.Transparent)
             sprite.MouseOpacity = MouseOpacity.Transparent;
     }
 
     /// <summary>
     /// Clears this plane's render target, then draws all the plane's icons onto it
     /// </summary>
-    /// <param name="skipShadowMasked">Leave out the map sprites line-of-sight shadows can hide (opendream.pixel_shadows)</param>
+    /// <param name="skipShadowMasked">
+    /// Draw what shows in line-of-sight shadows (opendream.pixel_shadows): leave out the map sprites they hide
+    /// </param>
     public void Draw(DreamViewOverlay overlay, DrawingHandleWorld handle, Box2 worldAABB, bool skipShadowMasked = false) {
         var hasColorMatrix = Master != null && Enabled && !Master.ColorMatrixToApply.Equals(ColorMatrix.Identity);
 
@@ -161,7 +162,7 @@ internal sealed class DreamPlane(IRenderTexture mainRenderTarget) : IDisposable 
         var (start, count) = sprites.GetOffsetAndLength(Sprites.Count);
         for (var i = start; i < start + count; i++) {
             var sprite = Sprites[i];
-            if (skipShadowMasked && sprite.ShadowMasked)
+            if (skipShadowMasked ? sprite.ShadowMasked : sprite.OnlyInShadow)
                 continue;
 
             if (overlay.View3D.IsActive)
