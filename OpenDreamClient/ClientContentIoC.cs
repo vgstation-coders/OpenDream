@@ -1,5 +1,6 @@
 ﻿using OpenDreamClient.Audio;
 using OpenDreamClient.Interface;
+using OpenDreamClient.Interface.PlayerMacros;
 using OpenDreamClient.Rendering;
 using OpenDreamClient.Rendering.Particles;
 using OpenDreamClient.Rendering.View3D;
@@ -20,6 +21,7 @@ public static class ClientContentIoC {
         IoCManager.Register<TextureMasks>();
         IoCManager.Register<FileUploadManager>();
         IoCManager.Register<MainWindowFocus>();
+        IoCManager.Register<PlayerMacroManager>();
         IoCManager.Register<ClientView3DRulesManager>();
     }
 }

@@ -15,6 +15,10 @@ public sealed class DreamObjectClient : DreamObject {
     public readonly ClientVerbsList ClientVerbs;
     public ViewRange View { get; private set; }
     public bool ShowPopupMenus { get; private set; } = true;
+
+    /// <summary>Whether control_freak lets the player use macros of their own</summary>
+    public bool AllowsPlayerMacros { get; private set; } = true;
+
     public IconResource? CursorIcon;
 
     /// <summary>An appearance with client.color, or null if it was never set. <see cref="ServerClientColorSystem"/> sets it.</summary>
@@ -24,6 +28,10 @@ public sealed class DreamObjectClient : DreamObject {
     public SpriteAnimations? ColorAnimations;
 
     private readonly ServerClientColorSystem? _colorSystem;
+
+    // The flags of control_freak, as in DMStandard/Defines.dm
+    private const int ControlFreakAll = 1 << 0;
+    private const int ControlFreakMacros = 1 << 2;
 
     public DreamObjectClient(DreamObjectDefinition objectDefinition, DreamConnection connection, ServerScreenOverlaySystem? screenOverlaySystem, ServerClientImagesSystem? clientImagesSystem) : base(objectDefinition) {
         Connection = connection;
@@ -37,6 +45,18 @@ public sealed class DreamObjectClient : DreamObject {
 
         if (EntityManager.TrySystem(out _colorSystem) && objectDefinition.Variables.TryGetValue("color", out var color))
             _colorSystem.SetColor(this, color);
+
+        if (objectDefinition.Variables.TryGetValue("control_freak", out var controlFreak))
+            AllowsPlayerMacros = LetsPlayerUseMacros(controlFreak);
+    }
+
+    /// <summary>
+    /// CONTROL_FREAK_MACROS turns the player's own macros off, or back on if CONTROL_FREAK_ALL turned everything off
+    /// </summary>
+    public static bool LetsPlayerUseMacros(DreamValue controlFreak) {
+        var flags = controlFreak.TryGetValueAsInteger(out var value) ? value : 0;
+
+        return ((flags & ControlFreakAll) != 0) == ((flags & ControlFreakMacros) != 0);
     }
 
     protected override void HandleDeletion() {
@@ -214,6 +234,13 @@ public sealed class DreamObjectClient : DreamObject {
                 } else {
                     ShowPopupMenus = true;
                 }
+
+                Connection.SendClientInfoUpdate();
+                break;
+            }
+            case "control_freak": {
+                base.SetVar(varName, value);
+                AllowsPlayerMacros = LetsPlayerUseMacros(value);
 
                 Connection.SendClientInfoUpdate();
                 break;
