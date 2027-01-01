@@ -622,7 +622,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             maptext.Layer = current.Layer;
             maptext.RenderSource = null;
             maptext.RenderTarget = null;
-            maptext.MouseOpacity = current.MouseOpacity;
+            // Clicks go through text, unless all of the box it's in catches them (mouse_opacity = 2)
+            maptext.MouseOpacity = current.MouseOpacity == MouseOpacity.Opaque ? MouseOpacity.Opaque : MouseOpacity.Transparent;
             maptext.TransformToApply = current.TransformToApply;
             maptext.ColorToApply = current.ColorToApply;
             maptext.ColorMatrixToApply = current.ColorMatrixToApply;
