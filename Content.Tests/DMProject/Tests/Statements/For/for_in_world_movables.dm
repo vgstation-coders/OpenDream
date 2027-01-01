@@ -16,3 +16,6 @@
 			objs++
 	ASSERT(mobs == 1)
 	ASSERT(objs == 1)
+
+	// locate() finds no mobs that way, even though M would be the first of that loop
+	ASSERT(isobj(locate(/atom/movable) in world))
