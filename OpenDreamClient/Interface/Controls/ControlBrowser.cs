@@ -44,6 +44,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private ITaskManager _taskManager = default!;
     [Dependency] private IGameTiming _gameTiming = default!;
+    [Dependency] private IClipboardManager _clipboardManager = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.browser");
 
@@ -417,6 +418,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
         lock (_screenScriptLock) {
             _screenScript = script + ByondObjectScript.Replace("{key}", _byondObjectKey);
+            if (BrowserClipboard.IsNeeded)
+                _screenScript += BrowserClipboard.PageScript.Replace("{calls}", $"http://127.0.0.1{ByondObjectPath}{_byondObjectKey}/");
         }
     }
 
@@ -773,7 +776,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         "})();</script>";
 
     /// <summary>
-    /// Does what a page asked for through its BYOND object or a byond:// link, see <see cref="ByondObjectScript"/>
+    /// Does what a page asked for through its BYOND object or a byond:// link, see <see cref="ByondObjectScript"/>,
+    /// or by copying text, see <see cref="BrowserClipboard"/>
     /// </summary>
     private void HandleByondObjectCall(string call, string query) {
         if (_isShutDown)
@@ -792,6 +796,9 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                     break;
                 case "topic":
                     _netManager.ClientSendMessage(new MsgTopic { Query = query });
+                    break;
+                case BrowserClipboard.Call:
+                    _clipboardManager.SetText(HttpUtility.ParseQueryString(query)["text"] ?? string.Empty);
                     break;
                 case "link":
                     CallGame(new Uri(HttpUtility.ParseQueryString(query)["url"] ?? string.Empty));
