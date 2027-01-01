@@ -10,6 +10,8 @@ namespace OpenDreamClient.Rendering;
 internal sealed class ClientColorMatrix(ColorMatrix matrix) {
     private const int MaxShaders = 256;
 
+    public ColorMatrix Matrix => matrix;
+
     /// <summary>Whether an alpha only passes through, so it can be applied afterwards as it's usually done</summary>
     private readonly bool _keepsAlpha = matrix.KeepsVisibility() && matrix is { c41: 0, c42: 0, c43: 0, c44: 1 };
 

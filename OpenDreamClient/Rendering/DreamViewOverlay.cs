@@ -310,6 +310,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         UpdateLightmap(worldHandle, eyeCoords.Position, tiles, (sight & SightFlags.SeeTurfs) != 0, seeVis);
         UpdateWeatherTiles((_, x, y) => (sight & SightFlags.Blind) == 0 &&
                                         ((sight & SightFlags.SeeTurfs) != 0 || (tiles[x, y] is { } seen && IsTileDrawn(seen))));
+        DrawWeatherShades(worldHandle);
 
         CollectVisibleSprites(tiles, gridUid, grid, eyeTile, mob, seeVis, sight, worldAABB, lookupAABB);
         ApplyClientColor();

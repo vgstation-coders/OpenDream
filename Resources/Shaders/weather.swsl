@@ -26,6 +26,13 @@ uniform highp float snowStretch; // How long the wind makes flakes look, in pixe
 uniform highp float splashTime;
 uniform highp float swayTime;
 
+// client.color, as it's on the sprites the game would have for this
+uniform highp mat4 colorMatrix;
+uniform highp vec4 offsetVector;
+
+// Where line-of-sight shadows hide the ground in the 3D view, on the same tiles
+uniform sampler2D shades;
+
 // How far each layer has moved, in cells. The first is the nearest to the camera.
 uniform highp vec2[3] rainOrigins;
 uniform highp vec2[3] snowOrigins;
@@ -108,7 +115,8 @@ void fragment() {
 
     // It ends softly under the edge of a roof, but never shows on a tile the player doesn't see
     highp float shown = smoothstep(0.35, 0.5, texture2D(tiles, onTiles).r) *
-                        texture2D(tiles, (floor(onTiles * tilesSize) + 0.5) / tilesSize).g;
+                        texture2D(tiles, (floor(onTiles * tilesSize) + 0.5) / tilesSize).g *
+                        (1.0 - texture2D(shades, onTiles).r);
     if (shown <= 0.0)
         discard;
 
@@ -140,5 +148,6 @@ void fragment() {
         over(color, vec3(1.00, 1.00, 1.00), snowLayer(point, snowOrigins[0], 0.95, 1.4, amount * 0.6) * 0.9);
     }
 
+    color = clamp(color * colorMatrix + offsetVector, 0.0, 1.0);
     COLOR = vec4(color.rgb, color.a * shown);
 }

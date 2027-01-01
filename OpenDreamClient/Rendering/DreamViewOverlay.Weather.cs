@@ -99,6 +99,14 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private OwnedTexture? _weatherTilesTexture;
     private Rgba32[] _weatherTiles = [], _lastWeatherTiles = [];
+
+    /// <summary>
+    /// What line-of-sight shadows hide of those tiles in the 3D view (opendream.pixel_shadows), or null if they hide nothing
+    /// </summary>
+    private Texture? _weatherShades;
+    private IRenderTexture? _weatherShadesRenderTarget;
+    private readonly List<DrawVertexUV2DColor> _weatherShadeVertices = new();
+
     private readonly Vector2[] _rainOrigins = new Vector2[3], _snowOrigins = new Vector2[3];
     private readonly DrawVertexUV2DColor[] _weatherVertices = new DrawVertexUV2DColor[4];
 
@@ -267,6 +275,48 @@ internal sealed partial class DreamViewOverlay {
             _weatherTilesTexture.SetSubImage(Vector2i.Zero, size, _weatherTiles);
     }
 
+    /// <summary>
+    /// Draws which parts of the ground line-of-sight shadows hide in the 3D view, for the weather not to show there. In 2D
+    /// they hide it with everything else.
+    /// </summary>
+    private void DrawWeatherShades(DrawingHandleWorld handle) {
+        _weatherShades = null;
+        var sight = View3D.Sight;
+        if (!HasWeather || !View3D.IsActive || !sight.IsActive || sight.SeesTurfs || sight.Lines.Shades.Count == 0)
+            return;
+
+        var size = _lightmapTiles * IconSize;
+        if (_weatherShadesRenderTarget?.Size != size) {
+            _weatherShadesRenderTarget?.Dispose();
+            _weatherShadesRenderTarget = _clyde.CreateRenderTarget(size, new(RenderTargetColorFormat.Rgba8),
+                new TextureSampleParameters { Filter = true }, "Weather Shades");
+        }
+
+        // Tiles are drawn around whole coordinates, so a tile's corner is half a tile from them
+        var origin = sight.Origin - _lightmapOrigin + new Vector2(0.5f);
+        _weatherShadeVertices.Clear();
+        foreach (var shade in sight.Lines.Shades) {
+            var outline = sight.Lines.Outline(shade);
+            for (var i = 1; i + 1 < outline.Count; i++) {
+                AddPoint(outline[0]);
+                AddPoint(outline[i]);
+                AddPoint(outline[i + 1]);
+            }
+        }
+
+        handle.RenderInRenderTarget(_weatherShadesRenderTarget, () => {
+            handle.UseShader(null);
+            handle.SetTransform(Matrix3x2.CreateScale(IconSize) * CreateRenderTargetFlipMatrix(size, Vector2.Zero));
+            handle.DrawPrimitives(DrawPrimitiveTopology.TriangleList, Texture.White, CollectionsMarshal.AsSpan(_weatherShadeVertices));
+        }, Color.Black);
+        _weatherShades = _weatherShadesRenderTarget.Texture;
+        return;
+
+        void AddPoint(SightLines.ShadePoint point) {
+            _weatherShadeVertices.Add(new(origin + point.Position, new Vector2(0.5f), Color.White.WithAlpha(point.Alpha)));
+        }
+    }
+
     private bool HasWeather => _lightmapActive && _weather.Falls && _weatherNoiseTexture != null;
 
     /// <summary>
@@ -341,6 +391,10 @@ internal sealed partial class DreamViewOverlay {
         _weatherInstance.SetParameter("snowStretch", Math.Min(Math.Abs(wind.X) * 0.35f, 4));
         _weatherInstance.SetParameter("splashTime", Wrap(time * 1.9, WeatherNoise.Size));
         _weatherInstance.SetParameter("swayTime", Wrap(time, Math.Tau));
+        _weatherInstance.SetParameter("shades", _weatherShades ?? Texture.Black);
+        var clientColor = _hasClientColor ? _clientColorMatrix!.Matrix : ColorMatrix.Identity;
+        _weatherInstance.SetParameter("colorMatrix", clientColor.GetMatrix4());
+        _weatherInstance.SetParameter("offsetVector", clientColor.GetOffsetVector());
         _weatherInstance.SetParameter("rainOrigins", _rainOrigins);
         _weatherInstance.SetParameter("snowOrigins", _snowOrigins);
 
