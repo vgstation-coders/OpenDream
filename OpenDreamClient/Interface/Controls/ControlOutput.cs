@@ -85,14 +85,4 @@ public sealed partial class ControlOutput(ControlDescriptor controlDescriptor, C
     public void Clear() {
         _textBox.Clear();
     }
-
-    /// <inheritdoc cref="OutputControl.IsScrolledToEnd"/>
-    public bool IsScrolledToEnd => _textBox.IsScrolledToEnd;
-
-    /// <summary>
-    /// Scrolls to the newest line
-    /// </summary>
-    public void ScrollToEnd() {
-        _textBox.ScrollToEnd();
-    }
 }

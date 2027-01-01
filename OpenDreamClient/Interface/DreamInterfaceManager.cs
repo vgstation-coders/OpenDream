@@ -1331,7 +1331,9 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         return expanded.ToArray();
     }
 
-    public void Output(string? control, string value) {
+    /// <param name="control">The control it goes to, or null for the default output</param>
+    /// <param name="value">The text, or null to clear the control</param>
+    public void Output(string? control, string? value) {
         InterfaceControl? interfaceElement;
         string? data = null;
 
@@ -1346,7 +1348,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
         // Without a JavaScript function, what's sent to a browser is its new page, or clears it
         if (interfaceElement is ControlBrowser browser && data == null) {
-            if (value.Length == 0)
+            if (string.IsNullOrEmpty(value))
                 browser.SetFileSource(null);
             else
                 ShowPage(browser, browser.Id.Value, value);
@@ -1354,7 +1356,10 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
             return;
         }
 
-        interfaceElement?.Output(value, data);
+        if (interfaceElement is ControlOutput output && value == null)
+            output.Clear();
+        else
+            interfaceElement?.Output(value ?? string.Empty, data);
     }
 
     public void WinClone(string controlId, string cloneId) {

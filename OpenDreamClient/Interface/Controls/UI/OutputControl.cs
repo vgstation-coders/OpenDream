@@ -57,17 +57,22 @@ public sealed class OutputControl : Control {
         }
 
         label.SetMessage(message, HtmlParser.LabelTags);
+
+        // Keep the newest line in view, unless it was scrolled up to read something
+        if (IsScrolledToEnd)
+            ScrollToEnd();
         _messageContainer.AddChild(label);
     }
 
     public void Clear() {
         _messageContainer.RemoveAllChildren();
+        ScrollToEnd();
     }
 
     /// <summary>
     /// Whether the newest line is in view
     /// </summary>
-    public bool IsScrolledToEnd {
+    private bool IsScrolledToEnd {
         get {
             var scrolled = _scrollContainer.GetScrollValue().Y;
             var end = _messageContainer.Height - _scrollContainer.Height;
@@ -79,7 +84,7 @@ public sealed class OutputControl : Control {
     /// <summary>
     /// Scrolls to the newest line
     /// </summary>
-    public void ScrollToEnd() {
+    private void ScrollToEnd() {
         _scrollToEndFrames = 2;
     }
 

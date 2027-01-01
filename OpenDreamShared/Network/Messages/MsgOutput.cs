@@ -8,17 +8,20 @@ namespace OpenDreamShared.Network.Messages {
         public override MsgGroups MsgGroup => MsgGroups.EntityEvent;
 
         public string? Control;
-        public string Value = String.Empty;
+        /// <summary>Null clears the control</summary>
+        public string? Value = String.Empty;
 
         public override void ReadFromBuffer(NetIncomingMessage buffer, IRobustSerializer serializer) {
-            Value = buffer.ReadString();
+            Value = buffer.ReadBoolean() ? buffer.ReadString() : null;
             Control = buffer.ReadString();
             if (Control == string.Empty)
                 Control = null;
         }
 
         public override void WriteToBuffer(NetOutgoingMessage buffer, IRobustSerializer serializer) {
-            buffer.Write(Value);
+            buffer.Write(Value != null);
+            if (Value != null)
+                buffer.Write(Value);
             buffer.Write(Control ?? string.Empty);
         }
     }

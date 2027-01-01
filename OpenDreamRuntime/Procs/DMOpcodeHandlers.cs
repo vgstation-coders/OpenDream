@@ -2813,9 +2813,11 @@ namespace OpenDreamRuntime.Procs {
 
             string? control = controlStack.IsNull ? null : controlStack.GetValueAsString();
             // An HTML file is sent as its page, for a browser to show
-            string message = messageStack.TryGetValueAsDreamResource(out var file) && file.IsHtml
+            string? message = messageStack.TryGetValueAsDreamResource(out var file) && file.IsHtml
                 ? file.ReadAsString() ?? string.Empty
                 : messageStack.StringifyWithoutArticle();
+            if (messageStack.IsNull && control != null)
+                message = null; // Clears the control. The default output gets an empty line instead.
             if (!receiverStack.TryGetValueAsDreamObject<DreamObject>(out var receiver))
                 return ProcStatus.Continue;
 
