@@ -49,24 +49,26 @@ void vertex() {
     VERTEX = apply_mvp(VERTEX);
 }
 
-// The most light that can show on a corner, from the left half of shownCorners
-highp vec3 mostOnCorner(highp vec2 at) {
+// The most light that can show on a corner, from the left half of shownCorners. Its alpha is how much of all the light that is.
+highp vec3 onCorner(highp vec2 at, bool all) {
     at.x *= 0.5;
+    highp vec4 most = texture2D(shownCorners, at);
+    most.rgb -= texture2D(shownCorners, at + vec2(0.5, 0.0)).rgb * LEAST;
 
-    return texture2D(shownCorners, at).rgb - texture2D(shownCorners, at + vec2(0.5, 0.0)).rgb * LEAST;
+    return all ? most.rgb / most.a : most.rgb;
 }
 
-// The most light that can show somewhere, which can be less than none
-highp vec3 mostAt(highp vec2 at) {
+// The most light that can show somewhere, which can be less than none. Or all the light there, which can be more than shows.
+highp vec3 fromCorners(highp vec2 at, bool all) {
     highp vec2 tile = floor(at / tileSize);
     highp vec4 weight = cornersAt(at / tileSize - tile);
     highp vec2 pixel = tileSize / (tileSize + 1.0);
     highp vec2 corner = (tile + 0.5) * pixel;
 
-    return mostOnCorner(corner) * weight.x +
-           mostOnCorner(corner + vec2(pixel.x, 0.0)) * weight.y +
-           mostOnCorner(corner + vec2(0.0, pixel.y)) * weight.z +
-           mostOnCorner(corner + pixel) * weight.w;
+    return onCorner(corner, all) * weight.x +
+           onCorner(corner + vec2(pixel.x, 0.0), all) * weight.y +
+           onCorner(corner + vec2(0.0, pixel.y), all) * weight.z +
+           onCorner(corner + pixel, all) * weight.w;
 }
 
 // The last number is how much of the sky's light there is
@@ -74,7 +76,7 @@ highp vec4 lightAt(highp vec2 point) {
     highp vec2 at = here + (point - inTile) * tileSize;
     highp float sky = texture2D(underWeather, at).r;
     if (!hasShadows)
-        return vec4(mostAt(at), sky);
+        return vec4(fromCorners(at, mostShade > 0.0), sky); // Clouds don't darken what's bright enough without the sky
 
     return vec4(max(max(texture2D(TEXTURE, at).rgb, texture2D(shadowLight, at).rgb), 0.0), sky);
 }
@@ -125,7 +127,7 @@ void fragment() {
     if (mostShade > 0.0)
         light.rgb -= skyLight * light.a * cloudShade(origin + here / tileSize, drift, cloudGrowths, mostShade, thinning, evenness);
 
-    light.rgb = max(min(light.rgb + HALF_STEP, mostAt(here)), 0.0);
+    light.rgb = max(min(light.rgb + HALF_STEP, fromCorners(here, false)), 0.0);
     light.rgb = min(light.rgb + lightning * light.a, 1.0);
     if (hasGlow) {
         light.rgb += shownLight(true).rgb;

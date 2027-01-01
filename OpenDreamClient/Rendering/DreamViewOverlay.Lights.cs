@@ -120,6 +120,11 @@ internal sealed partial class DreamViewOverlay {
     /// See <see cref="LightGrid.ShownOnCorner"/>.
     /// </summary>
     private Vector3[] _shownCorners = [];
+
+    /// <summary>
+    /// All the light on those corners, also where that's more than can show. Clouds take theirs from this.
+    /// </summary>
+    private Vector3[] _allCorners = [];
     private Rgba32[] _shownCornerPixels = [];
     private OwnedTexture? _shownCornersTexture;
     private Vector3[] _bounceTints = [];
@@ -390,7 +395,7 @@ internal sealed partial class DreamViewOverlay {
 
             light = Vector3.Min(light, Vector3.Max(shining, shadow) + skyLight - shade);
         } else {
-            light -= shade;
+            light = Vector3.Min(light, LightGrid.SmoothedCorners(_allCorners, _lightmapTiles.X, index, inTile) - shade);
         }
 
         light = Vector3.Max(light, Vector3.Zero); // Lights can have negative power
@@ -417,6 +422,7 @@ internal sealed partial class DreamViewOverlay {
 
         var corners = _lightmapTiles + Vector2i.One;
         _shownCorners = new Vector3[corners.X * corners.Y];
+        _allCorners = new Vector3[corners.X * corners.Y];
         _shownCornerPixels = new Rgba32[corners.X * 2 * corners.Y];
         _shownCornersTexture?.Dispose();
         _shownCornersTexture = _clyde.CreateBlankTexture<Rgba32>(corners * new Vector2i(2, 1), "Light Corners",
@@ -760,13 +766,17 @@ internal sealed partial class DreamViewOverlay {
                 for (var i = 0; _anySkyLight && i < 4; i++)
                     sky = Vector3.Max(sky, SkyAtCorner(tile - new Vector2i(i & 1, i >> 1), i));
 
-                var shown = LightGrid.ShownOnCorner(_cornerLight[tile.Y * (_lightWalls.Width + 1) + tile.X], sky);
+                var lights = _cornerLight[tile.Y * (_lightWalls.Width + 1) + tile.X];
+                var shown = LightGrid.ShownOnCorner(lights, sky);
+                var all = lights + sky;
+                var brightest = Math.Max(all.X, Math.Max(all.Y, all.Z));
 
                 _shownCorners[y * size.X + x] = shown;
+                _allCorners[y * size.X + x] = all;
 
                 // Textures are measured from the top. What's less than none is to the right, see lightmap.swsl.
                 var pixel = (size.Y - 1 - y) * size.X * 2 + x;
-                _shownCornerPixels[pixel] = new(shown);
+                _shownCornerPixels[pixel] = new(new Vector4(shown, 1 / Math.Max(1, brightest)));
                 _shownCornerPixels[pixel + size.X] = new(-shown / LightLeast);
             }
         }
