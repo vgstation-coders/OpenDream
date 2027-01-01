@@ -24,14 +24,17 @@ internal static partial class DMOpcodeHandlers {
             dllName = dllName[..^"dll".Length] + "so";
         }
 
-        if (procName.StartsWith("byond:")) {
-            return CallExtByond(state, dllName, procName, arguments);
-        } else {
-            return CallExtString(state, dllName, procName, arguments);
-        }
+        // The arguments are still on the stack where the result goes, so these dispose of them before it's pushed
+        using var result = procName.StartsWith("byond:")
+            ? CallExtByond(state, dllName, procName, arguments)
+            : CallExtString(state, dllName, procName, arguments);
+
+        state.Push(result);
+        return ProcStatus.Continue;
     }
 
-    private static unsafe ProcStatus CallExtByond(
+    [MustDisposeResource]
+    private static unsafe DreamValue CallExtByond(
         DMProcState state,
         string dllName,
         string procName,
@@ -50,15 +53,14 @@ internal static partial class DMOpcodeHandlers {
                 args[i] = Api.ValueToByondApi(arg);
             }
 
-            using var result = Api.ValueFromDreamApi(Api.DoCall(entryPoint, args));
-            state.Push(result);
-            return ProcStatus.Continue;
+            return Api.ValueFromDreamApi(Api.DoCall(entryPoint, args));
         } finally {
             arguments.Dispose();
         }
     }
 
-    private static unsafe ProcStatus CallExtString(
+    [MustDisposeResource]
+    private static unsafe DreamValue CallExtString(
         DMProcState state,
         string dllName,
         string procName,
@@ -83,14 +85,10 @@ internal static partial class DMOpcodeHandlers {
                 ret = entryPoint(0, (byte**)0);
             }
 
-            if (ret == null) {
-                state.Push(DreamValue.Null);
-                return ProcStatus.Continue;
-            }
+            if (ret == null)
+                return DreamValue.Null;
 
-            var retString = Marshal.PtrToStringUTF8((nint)ret);
-            state.Push(new DreamValue(retString));
-            return ProcStatus.Continue;
+            return new DreamValue(Marshal.PtrToStringUTF8((nint)ret));
         } finally {
             arguments.Dispose();
             foreach (var arg in argV) {

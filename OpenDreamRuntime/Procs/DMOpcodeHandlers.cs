@@ -257,23 +257,24 @@ namespace OpenDreamRuntime.Procs {
                     }
                 } else if (val.TryGetValueAsProc(out var proc)) {
                     // new /proc/proc_name(Destination,Name,Desc)
-                    using var arguments = state.PopProcArguments(null, argumentInfo);
-                    var destination = arguments.GetArgument(0);
+                    using (var arguments = state.PopProcArguments(null, argumentInfo)) { // Has to be disposed of before Push()
+                        var destination = arguments.GetArgument(0);
 
-                    // TODO: Name and Desc arguments
+                        // TODO: Name and Desc arguments
 
-                    // Like BYOND, add the verb to Destination (only once, as += on a verbs list does) and return it
-                    if (destination.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom)) {
-                        state.Proc.AtomManager.UpdateAppearance(atom, appearance => {
-                            state.Proc.VerbSystem.RegisterVerb(proc);
+                        // Like BYOND, add the verb to Destination (only once, as += on a verbs list does) and return it
+                        if (destination.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom)) {
+                            state.Proc.AtomManager.UpdateAppearance(atom, appearance => {
+                                state.Proc.VerbSystem.RegisterVerb(proc);
 
-                            if (!appearance.Verbs.Contains(proc.VerbId!.Value))
-                                appearance.Verbs.Add(proc.VerbId.Value);
-                        });
-                    } else if (destination.TryGetValueAsDreamObject<DreamObjectClient>(out var client)) {
-                        client.ClientVerbs.Add(val);
-                    } else if (!destination.IsNull) {
-                        throw new DMException("Invalid location in new/verb(location).");
+                                if (!appearance.Verbs.Contains(proc.VerbId!.Value))
+                                    appearance.Verbs.Add(proc.VerbId.Value);
+                            });
+                        } else if (destination.TryGetValueAsDreamObject<DreamObjectClient>(out var client)) {
+                            client.ClientVerbs.Add(val);
+                        } else if (!destination.IsNull) {
+                            throw new DMException("Invalid location in new/verb(location).");
+                        }
                     }
 
                     state.Push(val);
@@ -2148,21 +2149,23 @@ namespace OpenDreamRuntime.Procs {
 
         public static ProcStatus Rgb(DMProcState state) {
             var argumentInfo = state.ReadProcArguments();
-            using var arguments = new DMProcState.DMStackArguments(state, argumentInfo);
+            (string?, float?)[] values;
 
-            var argumentsArray = arguments.ToArray();
-            if (argumentsArray.Length is < 3 or > 5)
-                throw new DMException("Expected 3 to 5 arguments for rgb()");
+            using (var arguments = new DMProcState.DMStackArguments(state, argumentInfo)) { // Has to be disposed of before Push()
+                var argumentsArray = arguments.ToArray();
+                if (argumentsArray.Length is < 3 or > 5)
+                    throw new DMException("Expected 3 to 5 arguments for rgb()");
 
-            var values = new (string?, float?)[arguments.Count];
-            for (int i = 0; i < argumentsArray.Length; i++) {
-                var arg = argumentsArray[i];
-                var argValue = arg.Value.UnsafeGetValueAsFloat();
+                values = new (string?, float?)[argumentsArray.Length];
+                for (int i = 0; i < argumentsArray.Length; i++) {
+                    var arg = argumentsArray[i];
+                    var argValue = arg.Value.UnsafeGetValueAsFloat();
 
-                if (arg.Key.TryGetValueAsString(out var argName)) {
-                    values[i] = (argName, argValue);
-                } else {
-                    values[i] = (null, argValue);
+                    if (arg.Key.TryGetValueAsString(out var argName)) {
+                        values[i] = (argName, argValue);
+                    } else {
+                        values[i] = (null, argValue);
+                    }
                 }
             }
 
@@ -2197,13 +2200,19 @@ namespace OpenDreamRuntime.Procs {
         */
         public static ProcStatus Animate(DMProcState state) {
             var argumentInfo = state.ReadProcArguments();
+
+            // The result goes where the first argument was on the stack, so the arguments have to be released before it's pushed
+            AnimateObject(state, argumentInfo);
+            state.Push(DreamValue.Null);
+            return ProcStatus.Continue;
+        }
+
+        private static void AnimateObject(DMProcState state, DMProcState.DMStackArgumentInfo argumentInfo) {
             using var callArguments = new DMProcState.DMStackArguments(state, argumentInfo);
             var arguments = new Dictionary<string, DreamValue>();
 
-            if (callArguments.Count == 0) {
-                state.Push(DreamValue.Null);
-                return ProcStatus.Continue;
-            }
+            if (callArguments.Count == 0)
+                return;
 
             try {
                 var argumentsArray = callArguments.ToArray();
@@ -2218,10 +2227,8 @@ namespace OpenDreamRuntime.Procs {
                 if (!arguments.TryGetValue("Object", out var objArg) && argumentsArray[0].Key == DreamValue.Null)
                     objArg = argumentsArray[0].Value;
 
-                if (argumentsArray.Length == 1 && objArg.IsNull && (arguments.ContainsKey("Object") || argumentsArray[0].Key == DreamValue.Null)) {
-                    state.Push(DreamValue.Null); // animate(null) does nothing; null with other args still errors
-                    return ProcStatus.Continue;
-                }
+                if (argumentsArray.Length == 1 && objArg.IsNull && (arguments.ContainsKey("Object") || argumentsArray[0].Key == DreamValue.Null))
+                    return; // animate(null) does nothing; null with other args still errors
 
                 bool chainAnim = false;
 
@@ -2229,8 +2236,7 @@ namespace OpenDreamRuntime.Procs {
                     if (state.Thread.LastAnimatedObject is null || state.Thread.LastAnimatedObject.Value.IsNull) {
                         throw new DMException("animate() called without an object and no previous object to animate");
                     } else if (!state.Thread.LastAnimatedObject.Value.TryGetValueAsDreamObject<DreamObject>(out obj)) {
-                        state.Push(DreamValue.Null);
-                        return ProcStatus.Continue;
+                        return;
                     }
 
                     chainAnim = true;
@@ -2273,8 +2279,7 @@ namespace OpenDreamRuntime.Procs {
 
                 if (obj is DreamObjectFilter filter) {
                     state.Thread.LastAnimatedObject = new DreamValue(filter.Animate(call, arguments));
-                    state.Push(DreamValue.Null);
-                    return ProcStatus.Continue;
+                    return;
                 }
 
                 atomManager.AnimateAppearance(obj, call, appearance => {
@@ -2351,9 +2356,6 @@ namespace OpenDreamRuntime.Procs {
                         atomManager.SetAppearanceVar(appearance, arg.Key, animateValue);
                     }
                 });
-
-                state.Push(DreamValue.Null);
-                return ProcStatus.Continue;
             } finally {
                 foreach (var argument in arguments.Values)
                     argument.Dispose();
