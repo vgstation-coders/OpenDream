@@ -16,7 +16,7 @@ internal static class BrowserFind {
     /// <summary>Goes at the top of every page. "{calls}" stands for the address of the page's calls.</summary>
     internal const string PageScript = """
         <script>(function () {
-            var query = null, matches = [], current = -1, sheet = null, observer = null, timer = 0, delay = 0;
+            var query = null, matches = [], current = -1, sheet = null, observer = null, timer = 0, nextSearchAt = 0;
 
             function call(what) { fetch('{calls}' + what).catch(function () {}); }
 
@@ -92,7 +92,8 @@ internal static class BrowserFind {
                 var all = new Highlight();
                 matches.forEach(function (match) { all.add(match); });
                 CSS.highlights.set('opendream-find', all);
-                delay = Math.max(250, 5 * (performance.now() - startedAt)); // So a page with a lot of text isn't busy with this
+                // So that a page with a lot of text isn't busy with this all the time
+                nextSearchAt = performance.now() + Math.max(250, 5 * (performance.now() - startedAt));
             }
 
             function show() {
@@ -149,9 +150,12 @@ internal static class BrowserFind {
                 query = new RegExp(words.join('\\s+'), 'giu');
                 step(by);
 
-                // The chat gets new lines, and windows new figures
+                // The chat gets new lines, and windows new figures. At once if possible, as what's replaced loses its mark.
+                function update() { timer = 0; search(); show(); }
                 observer = observer || new MutationObserver(function () {
-                    timer = timer || setTimeout(function () { timer = 0; search(); show(); }, delay);
+                    if (timer) return;
+                    var wait = nextSearchAt - performance.now();
+                    if (wait > 0) timer = setTimeout(update, wait); else update();
                 });
                 observer.observe(document.documentElement, { childList: true, characterData: true, subtree: true });
             };
