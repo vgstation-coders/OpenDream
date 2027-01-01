@@ -103,6 +103,7 @@ public sealed partial class EntryPoint : GameClient {
         uimanager.MainViewport.Visible = false;
 
         IoCManager.Resolve<ClientView3DRulesManager>().Initialize();
+        IoCManager.Resolve<MainWindowFocus>().Initialize();
         _dreamInterface.Initialize();
         IoCManager.Resolve<FileUploadManager>().Initialize();
         _soundEngine.Initialize();

@@ -116,10 +116,9 @@ public abstract class PromptWindow : Control {
     }
 
     /// <summary>
-    /// Called once the prompt's window is visible
+    /// What gets the keyboard once the prompt's window has the focus, if anything
     /// </summary>
-    protected internal virtual void Shown() {
-    }
+    internal virtual Control? Typing => null;
 
     internal void OnClosed() {
         Closed?.Invoke();

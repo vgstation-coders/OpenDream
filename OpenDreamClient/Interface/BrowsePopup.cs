@@ -45,6 +45,7 @@ internal sealed class BrowsePopup {
 
     public void Open() {
         _window.Show();
+        IoCManager.Resolve<MainWindowFocus>().WasShown(_window.ClydeWindow);
         // _window.Focus();
     }
 

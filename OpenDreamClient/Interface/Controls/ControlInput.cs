@@ -86,13 +86,8 @@ internal sealed class ControlInput(ControlDescriptor controlDescriptor, ControlW
     public override void SetProperty(string property, string value, bool manualWinset = false) {
         switch (property) {
             case "focus":
-                var focusValue = new DMFPropertyBool(value);
-                if (focusValue.Value) {
-                    if (_multiLineBox != null)
-                        _multiLineBox.GrabKeyboardFocus();
-                    else
-                        _textBox.StartTyping();
-                }
+                if (new DMFPropertyBool(value).Value)
+                    IoCManager.Resolve<MainWindowFocus>().GiveKeyboard(UIElement, _multiLineBox != null ? _multiLineBox : _textBox);
 
                 break;
             case "text" when _multiLineBox != null:

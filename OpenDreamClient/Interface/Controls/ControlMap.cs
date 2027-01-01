@@ -239,7 +239,7 @@ public sealed partial class ControlMap(ControlDescriptor controlDescriptor, Cont
             case "focus":
                 // The map takes no keyboard input of its own. Without a focused control, every key goes to the macros.
                 if (new DMFPropertyBool(value).Value)
-                    IoCManager.Resolve<IUserInterfaceManager>().ReleaseKeyboardFocus();
+                    IoCManager.Resolve<MainWindowFocus>().GiveKeyboard(UIElement, null);
                 break;
             default:
                 base.SetProperty(property, value, manualWinset);

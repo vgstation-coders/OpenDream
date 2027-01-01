@@ -678,6 +678,7 @@ public sealed class PromptTests : ContentUnitTest {
         window.SetupGet(mock => mock.Id).Returns(new WindowId(1000));
         window.SetupGet(mock => mock.RenderTarget.Size).Returns(new Vector2i(1000, 1000));
         window.SetupGet(mock => mock.ContentScale).Returns(Vector2.One);
+        window.SetupGet(mock => mock.IsVisible).Returns(true);
         window.SetupGet(mock => mock.IsFocused).Returns(() => focused);
         _promptWindow = window.Object;
 
@@ -710,8 +711,9 @@ public sealed class PromptTests : ContentUnitTest {
 
         void SetFocused(bool value) {
             focused = value;
-            uiManager.GetType().GetMethod("ClydeOnWindowFocused", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .Invoke(uiManager, [new WindowFocusedEventArgs(value, _promptWindow)]);
+            var args = new WindowFocusedEventArgs(value, _promptWindow);
+            uiManager.GetType().GetMethod("ClydeOnWindowFocused", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(uiManager, [args]);
+            typeof(MainWindowFocus).GetMethod("OnWindowFocused", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(IoCManager.Resolve<MainWindowFocus>(), [args]);
             UpdateFrame();
         }
     }

@@ -639,7 +639,7 @@ public sealed partial class ControlWindow : InterfaceControl, PaneStack.IPane {
 
         if (osWindow != null && osWindow.ClydeWindow != null) {
             if (WindowDescriptor.IsVisible.Value)
-                osWindow.ClydeWindow.IsVisible = true;
+                _mainWindowFocus.Show(osWindow.ClydeWindow);
             else
                 _mainWindowFocus.Hide(osWindow.ClydeWindow);
 

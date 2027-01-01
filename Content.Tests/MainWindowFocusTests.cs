@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Reflection;
@@ -8,6 +9,7 @@ using OpenDreamClient.Interface;
 using OpenDreamClient.Interface.Controls;
 using OpenDreamClient.Interface.Prompts;
 using OpenDreamShared.Interface.Descriptors;
+using OpenDreamShared.Interface.DMF;
 using Robust.Client.Graphics;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
@@ -53,7 +55,11 @@ public sealed class MainWindowFocusTests : ContentUnitTest {
         steppingWindow.Create();
         _steps.Clear();
 
-        SetField(typeof(MainWindowFocus), IoCManager.Resolve<MainWindowFocus>(), "_steppingWindow", steppingWindow);
+        // The windows of the test before are gone
+        var focus = IoCManager.Resolve<MainWindowFocus>();
+        SetField(typeof(MainWindowFocus), focus, "_told", null);
+        ((IList)typeof(MainWindowFocus).GetField("_expected", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(focus)!).Clear();
+        SetField(typeof(MainWindowFocus), focus, "_steppingWindow", steppingWindow);
     }
 
     [Test]
@@ -83,6 +89,28 @@ public sealed class MainWindowFocusTests : ContentUnitTest {
         else
             popup.CloseChildWindow();
 
+        Assert.That(_steps, Is.EqualTo(new[] { "show step", "close popup", "hide step" }));
+    }
+
+    /// <summary>
+    /// Without the main window taking over, Windows could go to another program
+    /// </summary>
+    [Test]
+    public void ClosedPopupGivesTheFocusToTheMainWindowAfterAnotherCameAndWent([Values] bool playerCameBack) {
+        _isFocused = true;
+        var popup = OpenPopup();
+        ChangeFocus(popup.CreateWindow(), true);
+        var focus = IoCManager.Resolve<MainWindowFocus>();
+        var next = CreateMock("next");
+        next.SetupGet(mock => mock.IsFocused).Returns(false); // The engine is yet to hear of it
+        focus.Show(next.Object);
+        if (playerCameBack)
+            ChangeFocus(popup.CreateWindow(), true);
+        else
+            focus.Hide(next.Object);
+        _steps.Clear();
+
+        popup.CloseChildWindow();
         Assert.That(_steps, Is.EqualTo(new[] { "show step", "close popup", "hide step" }));
     }
 
@@ -160,52 +188,48 @@ public sealed class MainWindowFocusTests : ContentUnitTest {
         }
     }
 
+    private static void ChangeFocus(OSWindow window, bool focused) => ChangeFocus(window.ClydeWindow!, focused);
+
+    private static void ChangeFocus(IClydeWindow window, bool focused) => typeof(MainWindowFocus)
+        .GetMethod("OnWindowFocused", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .Invoke(IoCManager.Resolve<MainWindowFocus>(), [new WindowFocusedEventArgs(focused, window)]);
+
     [Test]
-    public void TypingGoesOnInThePromptBelow([Values] bool isFocused) {
-        var focus = IoCManager.Resolve<MainWindowFocus>();
+    public void InputOnlyTakesTheKeyboardWhenVisible([Values] bool inFront) {
         var uiManager = IoCManager.Resolve<IUserInterfaceManager>();
-        var realClyde = IoCManager.Resolve<IClyde>();
-        var clyde = new Mock<IClyde>();
-        clyde.SetupGet(mock => mock.AllWindows).Returns([]);
-        clyde.SetupGet(mock => mock.MainWindow).Returns(new Mock<IClydeWindow>().Object);
-        SetField(typeof(MainWindowFocus), focus, "_clyde", clyde.Object);
-
+        var popup = CreateMock("popup").Object;
+        var root = uiManager.CreateWindowRoot(popup);
+        var window = new ControlWindow(new WindowDescriptor("popup") { IsVisible = new DMFPropertyBool(false) });
+        var input = new ControlInput(new ControlDescriptorInput { Id = new DMFPropertyString("input") }, window);
+        var field = input.CommandTextBox!;
+        var before = new LineEdit();
+        uiManager.RootControl.AddChild(before);
         try {
-            _isFocused = true;
-            var (_, firstHost) = Open("first");
-            var typing = uiManager.KeyboardFocused;
-            Assert.That(typing?.Root?.Window, Is.EqualTo(firstHost.ClydeWindow));
+            before.GrabKeyboardFocus();
+            input.SetProperty("focus", "true"); // The window hasn't been created yet
+            Assert.That(uiManager.KeyboardFocused, Is.SameAs(before));
 
-            clyde.SetupGet(mock => mock.AllWindows).Returns([firstHost.ClydeWindow!]);
-            var (second, secondHost) = Open("second");
-            ChangeFocus(secondHost, true);
-            Assert.That(uiManager.KeyboardFocused?.Root?.Window, Is.EqualTo(secondHost.ClydeWindow));
+            root.AddChild(input.UIElement);
+            input.SetProperty("focus", "true"); // The window exists but is hidden
+            Assert.That(uiManager.KeyboardFocused, Is.SameAs(before));
 
-            second.Dismiss();
-            ChangeFocus(secondHost, false);
-            if (!isFocused)
-                ChangeFocus(Open("third").Item2, true); // Not where a window manager was expected to go
-            uiManager.ReleaseKeyboardFocus();
+            popup.IsVisible = true;
+            _isFocused = inFront;
+            field.WaitForTyping();
+            input.SetProperty("focus", "true");
+            if (!inFront) {
+                Assert.That(field.IsWaiting, Is.True);
+                _isFocused = true;
+                ChangeFocus(popup, true);
+            }
 
-            ChangeFocus(firstHost, true);
-            Assert.That(uiManager.KeyboardFocused, Is.EqualTo(isFocused ? typing : null));
+            Assert.That(uiManager.KeyboardFocused, Is.SameAs(field));
+            Assert.That(field.IsWaiting, Is.False);
         } finally {
-            SetField(typeof(MainWindowFocus), focus, "_clyde", realClyde);
-            uiManager.ReleaseKeyboardFocus();
-        }
-
-        (PromptWindow, PromptHostWindow) Open(string name) {
-            var host = new PromptHostWindow(new Mock<IClydeWindow>().Object);
-            UseMockedWindow(host, name);
-            var prompt = new TextPrompt("Title", "Message", "", false, null);
-            host.ShowPrompt(prompt);
-            return (prompt, host);
+            before.Orphan();
+            uiManager.DestroyWindowRoot(popup);
         }
     }
-
-    private static void ChangeFocus(OSWindow window, bool focused) => typeof(MainWindowFocus)
-        .GetMethod("OnWindowFocused", BindingFlags.Instance | BindingFlags.NonPublic)!
-        .Invoke(IoCManager.Resolve<MainWindowFocus>(), [new WindowFocusedEventArgs(focused, window.ClydeWindow!)]);
 
     /// <summary>
     /// The player is in another program, or in another of the game's windows, and stays there

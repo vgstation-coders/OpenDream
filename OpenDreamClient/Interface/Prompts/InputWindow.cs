@@ -30,11 +30,7 @@ internal class InputWindow : PromptWindow {
         if (grabKeyboard) _focusControl = promptControl;
     }
 
-    protected internal override void Shown() {
-        base.Shown();
-
-        _focusControl?.GrabKeyboardFocus();
-    }
+    internal override Control? Typing => _focusControl;
 
     protected override void ButtonClicked(string button) {
         if (button == "Ok") OkButtonClicked();

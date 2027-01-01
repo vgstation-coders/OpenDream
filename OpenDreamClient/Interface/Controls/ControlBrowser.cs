@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using System.Web;
 using OpenDreamShared.Dream;
 using OpenDreamShared.Interface.Descriptors;
+using OpenDreamShared.Interface.DMF;
 using OpenDreamClient.Resources;
 using OpenDreamShared.Network.Messages;
 using Robust.Client.Graphics;
@@ -44,6 +45,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private ITaskManager _taskManager = default!;
     [Dependency] private IGameTiming _gameTiming = default!;
+    [Dependency] private MainWindowFocus _mainWindowFocus = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.browser");
 
@@ -59,7 +61,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     public ControlBrowser(ControlDescriptor controlDescriptor, ControlWindow window)
         : base(controlDescriptor, window) {
         IoCManager.InjectDependencies(this);
-        _clyde.OnWindowFocused += OnWindowFocused;
+        _mainWindowFocus.WindowFocused += OnWindowFocused;
     }
 
     protected override Control CreateUIElement() {
@@ -93,7 +95,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             return;
 
         _isShutDown = true;
-        _clyde.OnWindowFocused -= OnWindowFocused;
+        _mainWindowFocus.WindowFocused -= OnWindowFocused;
         _webView.Url = "about:blank"; // Stops the page's scripts even if the browser outlives this call
         _webView.AlwaysActive = false; // Closes the browser, now that its window took it out of the UI tree
     }
@@ -102,7 +104,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     private bool _wasFocused;
 
     /// <summary>
-    /// Whether the page lost the focus with its window, and gets it back when the window does
+    /// Whether the page lost the focus to nothing else in its window, and gets it back when the window does
     /// </summary>
     private bool _refocusOnReturn;
 
@@ -129,7 +131,10 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         var isFocused = windowFocused && _webView.HasKeyboardFocus();
         if (_wasFocused && !isFocused && !_isShutDown) {
             _webView.ExecuteJavaScript(BrowserDropDowns.CloseScript + ";" + UnfocusScript);
-            _refocusOnReturn = !windowFocused;
+            // A prompt has the keyboard before the window below hears that it lost the focus, and the map's focus=true
+            // only takes it from the page
+            _refocusOnReturn = !windowFocused || _userInterfaceManager.KeyboardFocused?.Root != _webView.Root;
+            StopTextInput();
         }
 
         _wasFocused = isFocused;
@@ -140,16 +145,70 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     /// a window that loses the focus, and has given it back by the time this hears of the window's return. A frame can't
     /// tell, as the window's own focus changes on another thread first.
     /// </summary>
-    private void OnWindowFocused(WindowFocusedEventArgs args) {
-        if (!args.Focused || !_refocusOnReturn || args.Window != _webView.Root?.Window)
+    private void OnWindowFocused(IClydeWindow window, bool mapFocused) {
+        if (_isShutDown || window != _webView.Root?.Window || !window.IsVisible)
             return;
+
+        // As in BYOND, the page in front gets every key without being clicked first, even if it has no use for them.
+        // One in the main window leaves them to the map until then. Nor does one take them from a text box beside it.
+        // But a control in the main window can still have the keyboard: the engine doesn't hear that window lose the focus
+        // if it had it from the start.
+        var focused = _userInterfaceManager.KeyboardFocused;
+        if (!mapFocused && window != _clyde.MainWindow && focused?.Root != _webView.Root && _webView.VisibleInTree)
+            _webView.GrabKeyboardFocus();
+
+        if (_refocusOnReturn && _webView.HasKeyboardFocus())
+            _webView.ExecuteJavaScript(RefocusScript);
 
         _refocusOnReturn = false;
-        if (_isShutDown || !_webView.HasKeyboardFocus())
-            return;
+        _wasFocused |= _webView.HasKeyboardFocus(); // So the page loses it again if the click that brought the window back went elsewhere
+        AskForTextInput();
+    }
 
-        _webView.ExecuteJavaScript(RefocusScript);
-        _wasFocused = true; // So the page loses it again if the click that brought the window back went elsewhere
+    public override void SetProperty(string property, string value, bool manualWinset = false) {
+        switch (property) {
+            case "focus":
+                if (!_isShutDown && new DMFPropertyBool(value).Value) {
+                    _mainWindowFocus.GiveKeyboard(_webView, _webView);
+                    AskForTextInput();
+                }
+
+                break;
+            default:
+                base.SetProperty(property, value, manualWinset);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Has the page say again whether it has the focus on a text field, as it only does so when that changes
+    /// </summary>
+    private void AskForTextInput() => _webView.ExecuteJavaScript("window.opendreamTellTextInput && opendreamTellTextInput()");
+
+    /// <summary>
+    /// Whether this turned on the window's text input, without which a field gets key presses but no text. RT does so
+    /// when CEF asks for an on-screen keyboard, which it doesn't for a field that got the focus without a click.
+    /// </summary>
+    private bool _startedTextInput;
+
+    /// <summary>
+    /// Called when <see cref="FocusEventsScript"/> says whether the page has the focus on a text field
+    /// </summary>
+    internal void OnPageTextInput(bool takesText) {
+        if (!takesText) {
+            StopTextInput();
+        } else if (!_isShutDown && _webView.HasKeyboardFocus()) {
+            _webView.Root?.Window?.TextInputStart();
+            _startedTextInput = true;
+        }
+    }
+
+    private void StopTextInput() {
+        // If another control has the keyboard by now, it's up to that one
+        if (_startedTextInput && (_userInterfaceManager.KeyboardFocused == null || _webView.HasKeyboardFocus()))
+            _webView.Root?.Window?.TextInputStop();
+
+        _startedTextInput = false;
     }
 
     private sealed class BrowserPanel(ControlBrowser browser) : PanelContainer {
@@ -312,6 +371,14 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             if (newUri is {Scheme: "http", Host: "127.0.0.1"}) {
                 if (newUri.AbsolutePath == AutoplayRequestPath) {
                     _taskManager.RunOnMainThread(PressKeyForAutoplay);
+                    context.DoRespondStream(Stream.Null, "text/plain");
+                    return;
+                }
+
+                if (newUri.AbsolutePath == TextInputRequestPath) {
+                    var takesText = newUri.Query == "?on";
+
+                    _taskManager.RunOnMainThread(() => OnPageTextInput(takesText));
                     context.DoRespondStream(Stream.Null, "text/plain");
                     return;
                 }
@@ -486,15 +553,29 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     /// a page the browser's focus, so Chromium moves the focus between elements without a word. Pages that act when a
     /// field loses it never did: tgui's renaming fields kept their old names even after Enter, which they answer
     /// by dropping the focus. A page that has the focus, as with a debugger attached, hears it from the browser itself.
+    /// <br/>
+    /// Also tells the game whether the focus is on a text field, see <see cref="OnPageTextInput"/>.
     /// </summary>
     private const string FocusEventsScript = "<script>(function () {" +
-        "var last = document.activeElement;" +
+        "var last = document.activeElement, telling = false;" +
+        "function takesText(el) {" +
+            // A frame's own fields can't always be seen from here
+            "return el && (el.isContentEditable || el instanceof HTMLTextAreaElement || el instanceof HTMLIFrameElement ||" +
+                "(el instanceof HTMLInputElement && !/^(button|submit|reset|image|checkbox|radio|range|color|file)$/.test(el.type)));" +
+        "}" +
+        "function tell() {" +
+            "telling = false;" +
+            "fetch('" + TextInputRequestPath + "?' + (takesText(document.activeElement) ? 'on' : 'off')).catch(function () {});" +
+        "}" +
+        // Once what the page is doing is done, as it may take the focus from one element to give it to the next
+        "function tellSoon() { if (window !== top || telling) return; telling = true; setTimeout(tell, 0); }" +
         "function fire(el, type, other) {" +
             "el.dispatchEvent(new FocusEvent(type, { bubbles: /^focus(in|out)$/.test(type), composed: true, relatedTarget: other || null })); }" +
         "function check() {" +
             "var now = document.activeElement, old = last;" +
             "if (now === old) return;" +
             "last = now;" +
+            "tellSoon();" +
             "if (document.hasFocus()) return;" +
             // Chromium still sends a changed field's change event
             "if (old && old !== document.body && old.isConnected) { fire(old, 'blur', now); fire(old, 'focusout', now); }" +
@@ -507,7 +588,14 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         // Clicks and Tab move the focus once their events are over
         "function later() { setTimeout(check, 0); }" +
         "window.addEventListener('mousedown', later, true); window.addEventListener('keydown', later, true);" +
+        // Nothing says so when the autofocus attribute gives the focus to an element, or when the one that has it is removed
+        "setInterval(check, 200);" +
+        "if (window !== top) return;" +
+        "window.opendreamTellTextInput = tellSoon;" +
+        "document.addEventListener('DOMContentLoaded', tellSoon);" +
         "})();</script>";
+
+    private const string TextInputRequestPath = "/opendream-text-input";
 
     private const string AutoplayRequestPath = "/opendream-autoplay";
 
