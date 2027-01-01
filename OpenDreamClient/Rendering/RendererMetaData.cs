@@ -203,9 +203,9 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
     public readonly record struct ClickableArea(Texture? Texture, TextureLayers? Layers, Vector2 Offset, Vector2i? EmptyIconSize);
 
     /// <summary>
-    /// What clicks look at instead, if <see cref="DrawnTexture"/> has particles in it. They can't be clicked.
+    /// What clicks look at instead, if <see cref="DrawnTexture"/> has particles or text in it. They can't be clicked.
     /// </summary>
-    public ClickableArea? WithoutParticles;
+    public ClickableArea? WithoutUnclickable;
 
     public RendererMetaData() {
         Reset();
@@ -256,7 +256,7 @@ internal sealed class RendererMetaData : IComparable<RendererMetaData> {
         Maptext = null;
         MaptextSize = null;
         Particles = null;
-        WithoutParticles = null;
+        WithoutUnclickable = null;
         WithoutFilters = false;
         ShadowMasked = false;
         OnlyInShadow = false;
