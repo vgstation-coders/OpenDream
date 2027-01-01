@@ -185,7 +185,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     /// Turns the 3D view on or off, if the player isn't typing
     /// </summary>
     private void ToggleView3D() {
-        if (IsTypingKey())
+        if (IsTypingKey() || HasPlayerMacroOn(Keyboard.Key.BackSlash))
             return;
 
         View3DControls.Run(_configurationManager, []);
@@ -197,7 +197,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
     private void TurnView3D(int quarterTurns) {
         if (!_configurationManager.GetCVar(OpenDreamCVars.View3D))
             return;
-        if (IsTypingKey())
+        if (IsTypingKey() || HasPlayerMacroOn(quarterTurns > 0 ? Keyboard.Key.RBracket : Keyboard.Key.LBracket))
             return;
 
         View3DControls.Turn(_configurationManager, quarterTurns);
@@ -253,6 +253,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         _clyde.OnWindowFocused += OnWindowFocused;
         _client.RunLevelChanged += OnRunLevelChanged;
         InitializeSavedParams();
+        InitializePlayerMacros();
     }
 
     private void RxUpdateStatPanels(MsgUpdateStatPanels message) {
@@ -515,6 +516,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
 
     private void RxUpdateClientInfo(MsgUpdateClientInfo msg) {
         SetClientInfo(msg.IconSize, msg.View, msg.ShowPopupMenus, msg.CursorResource, msg.WorldName);
+        _playerMacros.JoinGame(msg.Hub, msg.MsgChannel.RemoteEndPoint.ToString(), msg.AllowsPlayerMacros);
     }
 
     public void SetClientInfo(int iconSize, ViewRange view, bool showPopupMenus, int cursorResource, string worldName) {
@@ -577,6 +579,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
         if (DefaultMap != null)
             DefaultMap.Viewport.Eye = _eyeManager.CurrentEye;
 
+        UpdatePlayerMacros();
         UpdateTypingFocus();
     }
 
@@ -872,6 +875,11 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 // Not a BYOND command: draws the map through OpenDream's tilted 3D camera, or turns it
                 string[] view3DArgs = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 View3DControls.Run(_configurationManager, view3DArgs[1..]);
+                break;
+
+            case not null when fullCommand.StartsWith(".macros") || fullCommand.StartsWith(".options"):
+                // BYOND's .options opens a window with more in it, but the macros are the part that OpenDream has
+                OpenPlayerMacros();
                 break;
 
             case not null when fullCommand.StartsWith(".configure"):
@@ -1425,10 +1433,8 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 control.Shutdown();
         }
 
-        foreach (var macroSet in MacroSets.Values) {
-            foreach (var macro in macroSet.Macros.Values)
-                macro.Shutdown();
-        }
+        foreach (var macroSet in MacroSets.Values)
+            macroSet.Shutdown();
 
         Windows.Clear();
         Menus.Clear();
@@ -1511,6 +1517,7 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                 InterfaceMacroSet macroSet = new(macroSetDescriptor, _inputManager, _uiManager);
 
                 MacroSets[macroSet.Id.Value] = macroSet;
+                _playerMacrosChanged = true; // It has none of the player's yet
                 break;
             case MenuDescriptor menuDescriptor:
                 InterfaceMenu menu = new(menuDescriptor);

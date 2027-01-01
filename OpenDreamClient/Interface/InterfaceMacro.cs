@@ -1,5 +1,6 @@
 ﻿using System.Linq;
 using OpenDreamClient.Interface.Controls;
+using OpenDreamClient.Interface.PlayerMacros;
 using OpenDreamShared.Interface.Descriptors;
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
@@ -20,6 +21,9 @@ public sealed class InterfaceMacroSet : InterfaceElement {
     private readonly IUserInterfaceManager _uiManager;
 
     private readonly string _inputContextName;
+
+    // The player's own, which aren't part of the skin: winget() doesn't see them
+    private readonly List<InterfaceMacro> _playerMacros = new();
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.macroset");
 
@@ -43,7 +47,53 @@ public sealed class InterfaceMacroSet : InterfaceElement {
         if (descriptor is not MacroDescriptor macroDescriptor)
             throw new ArgumentException($"Attempted to add a {descriptor} to a macro set", nameof(descriptor));
 
-        Macros.Add(macroDescriptor.Id.AsRaw(), new InterfaceMacro(_inputContextName, macroDescriptor, _inputManager, _inputContext, _uiManager));
+        var macro = new InterfaceMacro(_inputContextName, macroDescriptor, _inputManager, _inputContext, _uiManager);
+
+        Macros.Add(macroDescriptor.Id.AsRaw(), macro);
+        foreach (var playerMacro in _playerMacros.Where(playerMacro => playerMacro.IsOnSameKey(macro.Keybind)).ToArray()) {
+            _playerMacros.Remove(playerMacro);
+            playerMacro.Unbind();
+        }
+    }
+
+    public override void Shutdown() {
+        foreach (var macro in Macros.Values.Concat(_playerMacros))
+            macro.Shutdown();
+    }
+
+    /// <summary>
+    /// Replaces the player's own macros. As in BYOND, one on a key that the game has a macro on doesn't work, and of two
+    /// on the same key only the first does. What runs on a key's release goes by itself.
+    /// </summary>
+    public void SetPlayerMacros(IEnumerable<PlayerMacro> macros) {
+        foreach (var macro in _playerMacros)
+            macro.Unbind();
+
+        _playerMacros.Clear();
+        foreach (var macro in macros) {
+            if (macro.Keybind is not { } keybind || string.IsNullOrWhiteSpace(macro.Command))
+                continue;
+            if (HasGameMacroOn(keybind) || _playerMacros.Any(other => other.IsOnSameKey(keybind)))
+                continue;
+
+            var descriptor = new MacroDescriptor($"player {_playerMacros.Count}", macro.Name, macro.Command);
+            _playerMacros.Add(new InterfaceMacro(_inputContextName, descriptor, _inputManager, _inputContext, _uiManager));
+        }
+    }
+
+    /// <summary>Whether the game has a macro on this key combination, so that the player's own on it doesn't work</summary>
+    public bool HasGameMacroOn(ParsedKeybind keybind) {
+        return Macros.Values.Any(macro => macro.IsOnSameKey(keybind));
+    }
+
+    /// <summary>Whether the player has a macro of their own on this key, without Ctrl, Shift or Alt</summary>
+    public bool HasPlayerMacroOn(Key key) {
+        return _playerMacros.Any(macro => macro.Keybind is { Shift: false, Ctrl: false, Alt: false } keybind && keybind.Key == key);
+    }
+
+    /// <summary>The macro that this function runs, if it's one of this set's</summary>
+    internal InterfaceMacro? FindMacro(BoundKeyFunction function) {
+        return Macros.Values.Concat(_playerMacros).FirstOrDefault(macro => macro.Binding?.Function == function);
     }
 
     /// <summary>
@@ -51,13 +101,13 @@ public sealed class InterfaceMacroSet : InterfaceElement {
     /// +UP macros don't count, as they leave the press to the text box.
     /// </summary>
     internal bool HasMacroIn(InputLineEdit input, IKeyBinding binding) {
-        return Macros.Values.Any(macro => macro.WorksIn(input) && !macro.IsRelease && macro.Binding is { } macroBinding &&
+        return Macros.Values.Concat(_playerMacros).Any(macro => macro.WorksIn(input) && !macro.IsRelease && macro.Binding is { } macroBinding &&
                                           macroBinding.BaseKey == binding.BaseKey && macroBinding.Mod1 == binding.Mod1 &&
                                           macroBinding.Mod2 == binding.Mod2 && macroBinding.Mod3 == binding.Mod3);
     }
 
     /// <summary>Whether what the player types goes to the command bar without clicking it, see <see cref="ParsedKeybind.KeepsTypingFromInput"/></summary>
-    public bool LeavesTypingToInput => !Macros.Values.Any(macro => macro.KeepsTypingFromInput);
+    public bool LeavesTypingToInput => !Macros.Values.Concat(_playerMacros).Any(macro => macro.KeepsTypingFromInput);
 
     public bool IsActive => _inputManager.Contexts.ActiveContext == _inputContext;
 
@@ -95,6 +145,12 @@ public struct ParsedKeybind {
     /// </summary>
     public bool KeepsTypingFromInput => IsAny || (!Ctrl && !Alt && Key is
         (>= Keyboard.Key.A and <= Keyboard.Key.Z) or (>= Keyboard.Key.Num0 and <= Keyboard.Key.Num9));
+
+    /// <summary>Whether both are for the same press or release. A macro that repeats while the key is held is for its press.</summary>
+    public bool IsSameKey(ParsedKeybind other) {
+        return Key == other.Key && IsAny == other.IsAny && IsCenter == other.IsCenter && Up == other.Up &&
+               Shift == other.Shift && Ctrl == other.Ctrl && Alt == other.Alt;
+    }
 
     private static readonly Dictionary<string, Key> KeyNameToKey = new(StringComparer.InvariantCultureIgnoreCase) {
         {"A", Keyboard.Key.A},
@@ -248,6 +304,24 @@ public struct ParsedKeybind {
             Keyboard.Key.Apostrophe or Keyboard.Key.Equal or Keyboard.Key.Minus;
     }
 
+    /// <summary>
+    /// Like <see cref="Parse"/>, but gives false for what can't be a macro's name
+    /// </summary>
+    public static bool TryParse(string keybind, out ParsedKeybind parsed) {
+        parsed = default;
+
+        try {
+            parsed = Parse(keybind);
+        } catch (Exception) {
+            return false;
+        }
+
+        if (parsed is { Rep: true, Up: true })
+            return false;
+
+        return parsed.IsAny ? parsed is { Shift: false, Ctrl: false, Alt: false, Rep: false } : parsed.Key != null;
+    }
+
     public static ParsedKeybind Parse(string keybind) {
         ParsedKeybind parsed = new ParsedKeybind();
 
@@ -320,6 +394,9 @@ public sealed class InterfaceMacro : InterfaceElement {
     /// <summary>The key it's on, unless that couldn't be read or it's an ANY macro</summary>
     public readonly IKeyBinding? Binding;
 
+    /// <summary>What it's on, unless that couldn't be read</summary>
+    public readonly ParsedKeybind? Keybind;
+
     /// <summary>Whether it still runs while the player types in an INPUT control, see <see cref="ParsedKeybind.Types"/></summary>
     public readonly bool WorksWhileTyping;
 
@@ -338,6 +415,7 @@ public sealed class InterfaceMacro : InterfaceElement {
     private readonly bool _isRelease;
     private readonly bool _isAny;
 
+    private bool _isHeld; // Whether a +REP macro is running
     private bool _wasTyped; // Whether a text box got the last press of a +UP macro's key
 
     public InterfaceMacro(string contextName, MacroDescriptor descriptor, IInputManager inputManager, IInputCmdContext inputContext, IUserInterfaceManager uiManager) : base(descriptor) {
@@ -355,6 +433,7 @@ public sealed class InterfaceMacro : InterfaceElement {
             return;
         }
 
+        Keybind = parsedKeybind;
         _isRepeating = parsedKeybind.Rep;
         _isRelease = parsedKeybind.Up;
         _isAny = parsedKeybind.IsAny;
@@ -395,6 +474,41 @@ public sealed class InterfaceMacro : InterfaceElement {
 
     public override void Shutdown() {
         _inputManager.FirstChanceOnKeyEvent -= FirstChanceKeyHandler;
+        _inputManager.FirstChanceOnKeyEvent -= RememberWhoGotPress;
+    }
+
+    /// <summary>
+    /// Takes it off its key, for a macro that goes while its macro set stays
+    /// </summary>
+    internal void Unbind() {
+        if (_isHeld)
+            OnMacroRelease(null);
+
+        Shutdown();
+        if (Binding == null)
+            return;
+
+        _inputManager.SetInputCommand(Binding.Function, null);
+        _inputManager.RemoveBinding(Binding);
+        _inputContext.RemoveFunction(Binding.Function);
+    }
+
+    internal bool IsOnSameKey(ParsedKeybind? keybind) {
+        return Keybind is { } own && keybind is { } other && own.IsSameKey(other);
+    }
+
+    /// <summary>
+    /// Runs the macro's command, or each of them if it has more than one line
+    /// </summary>
+    private void RunCommands(string commands) {
+        foreach (var command in SplitCommands(commands))
+            InterfaceManager.RunCommand(command, _isRepeating);
+    }
+
+    private static IEnumerable<string> SplitCommands(string commands) {
+        return commands.Contains('\n')
+            ? commands.Split('\n').Select(command => command.TrimEnd('\r')).Where(command => !string.IsNullOrWhiteSpace(command))
+            : [commands];
     }
 
     private void FirstChanceKeyHandler(KeyEventArgs args, KeyEventType type) {
@@ -417,7 +531,7 @@ public sealed class InterfaceMacro : InterfaceElement {
         if (keyName == null)
             return;
         string command = Command.Replace("[[*]]", keyName);
-        InterfaceManager.RunCommand(command);
+        RunCommands(command);
         // args.Handle() omitted on purpose, in BYOND both the "specific" keybind and the ANY keybind are triggered
     }
 
@@ -439,7 +553,9 @@ public sealed class InterfaceMacro : InterfaceElement {
             return;
         if (_isRelease)
             return;
-        InterfaceManager.RunCommand(Command, _isRepeating);
+
+        _isHeld = _isRepeating;
+        RunCommands(Command);
     }
 
     private void OnMacroRelease(ICommonSession? session) {
@@ -447,9 +563,11 @@ public sealed class InterfaceMacro : InterfaceElement {
             return;
 
         if (_isRepeating) {
-            InterfaceManager.StopRepeatingCommand(Command);
+            _isHeld = false;
+            foreach (var command in SplitCommands(Command))
+                InterfaceManager.StopRepeatingCommand(command);
         } else if (_isRelease && !_wasTyped) {
-            InterfaceManager.RunCommand(Command);
+            RunCommands(Command);
         }
     }
 

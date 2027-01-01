@@ -301,12 +301,16 @@ public sealed partial class DreamConnection {
     /// The client info that <see cref="SendClientInfoUpdate"/> sends
     /// </summary>
     public MsgUpdateClientInfo MakeClientInfo() {
+        using var hubValue = _dreamManager.WorldInstance.GetVariable("hub");
+
         return new() {
             IconSize = _dreamManager.WorldInstance.IconSize,
             View = Client!.View,
             ShowPopupMenus = Client!.ShowPopupMenus,
             CursorResource = Client!.CursorIcon?.Id ?? 0,
-            WorldName = _dreamManager.WorldInstance.Name
+            WorldName = _dreamManager.WorldInstance.Name,
+            Hub = hubValue.TryGetValueAsString(out var hub) ? hub : string.Empty,
+            AllowsPlayerMacros = Client!.AllowsPlayerMacros
         };
     }
 

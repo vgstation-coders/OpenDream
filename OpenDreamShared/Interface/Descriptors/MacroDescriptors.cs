@@ -38,6 +38,17 @@ public sealed partial class MacroSetDescriptor : ElementDescriptor {
 
 [UsedImplicitly]
 public sealed partial class MacroDescriptor : ElementDescriptor {
+    public MacroDescriptor(string id, string name, string command) {
+        Id = new DMFPropertyString(id);
+        Name = new DMFPropertyString(name);
+        Command = new DMFPropertyString(command);
+    }
+
+    [UsedImplicitly]
+    public MacroDescriptor() {
+
+    }
+
     [DataField("name")]
     public DMFPropertyString Name {
         get;
