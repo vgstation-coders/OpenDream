@@ -32,6 +32,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         { "jpg", "image/jpeg" },
         { "js", "application/javascript" },
         { "json", "application/json" },
+        { "otf", "font/otf" },
         { "ttf", "font/ttf" },
         { "txt", "text/plain" }
     };
