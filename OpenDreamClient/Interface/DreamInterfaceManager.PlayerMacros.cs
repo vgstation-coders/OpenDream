@@ -1,4 +1,5 @@
 using System.IO;
+using System.Linq;
 using System.Text;
 using OpenDreamClient.Interface.PlayerMacros;
 using Robust.Client.UserInterface;
@@ -80,7 +81,7 @@ internal sealed partial class DreamInterfaceManager {
             await using (stream) {
                 name = pickedName;
                 if (stream.Length > MaxMacroFileLength) {
-                    ShowImportProblem($"{name} is too large to be a macro file.");
+                    ShowImportProblem($"{name} is too large to be a macro file. The most is {MaxMacroFileLength / 1024 / 1024} MB.");
                     return;
                 }
 
@@ -89,28 +90,47 @@ internal sealed partial class DreamInterfaceManager {
                 if (_netManager.ServerChannel == null) // They left while picking it
                     return;
 
-                var result = _playerMacros.Import(Encoding.UTF8.GetString(data), out var found, out var added);
-                if (GetImportProblem(name, result, found, added) is { } problem)
+                var text = Encoding.UTF8.GetString(data);
+                var result = _playerMacros.Import(text, out var found, out var added);
+                if (GetImportProblem(name, text, result, found, added) is { } problem)
                     ShowImportProblem(problem);
             }
         } catch (Exception e) { // Another program may have it open, for example
-            _sawmill.Error($"Couldn't read a macro file: {e}");
-            ShowImportProblem($"{name} couldn't be read.");
+            _sawmill.Error($"Couldn't import a macro file: {e}");
+            ShowImportProblem($"{name} couldn't be imported.\n{e.Message}");
         }
     }
 
     /// <returns>What to tell the player, or null if the new macros in the window say enough</returns>
-    internal static string? GetImportProblem(string name, PlayerMacroFile.Result result, int found, int added) {
+    internal static string? GetImportProblem(string name, string text, PlayerMacroFile.Result result, int found, int added) {
         return result switch {
             PlayerMacroFile.Result.Skin => $"{name} is a game's skin. Your own macros are in macros.dmf.",
-            PlayerMacroFile.Result.Unreadable => $"{name} isn't a macro file.",
+            PlayerMacroFile.Result.NoMacroLine => $"{name} has no \"macro\" line. Add one above the first \"elem\".",
+            PlayerMacroFile.Result.Utf16 => $"{name} is saved as UTF-16. Save it as UTF-8 instead.",
+            PlayerMacroFile.Result.Blank => $"{name} is damaged. There's nothing but zeros in it.",
+            PlayerMacroFile.Result.Unknown => $"{name} isn't a macro file. It starts with:\n{GetStart(text)}",
             _ when found == 0 => $"{name} has no macros in it.",
             _ when added == 0 => $"You already have all the macros in {name}.",
             _ => null
         };
     }
 
+    /// <summary>The first line with something on it, to tell from a screenshot what kind of file it is</summary>
+    private static string GetStart(string text) {
+        const int maxLength = 40;
+
+        var line = text.Split('\n', '\r').Select(line => line.Trim()).First(line => line.Length != 0);
+        var start = line[..Math.Min(line.Length, maxLength)].ToCharArray();
+        for (int i = 0; i < start.Length; i++) {
+            if (char.IsControl(start[i]))
+                start[i] = '?';
+        }
+
+        return new string(start) + (line.Length > maxLength ? "..." : "");
+    }
+
     private void ShowImportProblem(string problem) {
+        _sawmill.Warning($"Macro import: {problem}");
         OpenAlert("Macros", problem, "Ok", null, null, null);
     }
 
