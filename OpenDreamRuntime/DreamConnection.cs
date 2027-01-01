@@ -174,6 +174,10 @@ public sealed partial class DreamConnection {
         // A replay viewer following this player starts their screen and images over
         _replayRecorder.RecordClientReset(session);
 
+        // Before New() and Login(), which can show a page that uses them
+        foreach (var (filename, font) in _resourceManager.Fonts)
+            BrowseResource(font, filename);
+
         Client = new DreamObjectClient(_objectTree.Client.ObjectDefinition, this, _screenOverlaySystem, _clientImagesSystem);
         Client.InitSpawn(new());
         if (Client == null) // It was deleted in New() or Login()

@@ -37,6 +37,13 @@ public sealed partial class DreamResourceManager {
     private readonly Dictionary<string, DMFResource> _skins = new();
 
     /// <summary>
+    /// The fonts compiled into the game, by file name without a path. Players get them without a browse_rsc().
+    /// </summary>
+    public IReadOnlyDictionary<string, DreamResource> Fonts => _fonts;
+
+    private readonly Dictionary<string, DreamResource> _fonts = new();
+
+    /// <summary>
     /// Icons generated from /icon objects, by how the /icon was made
     /// </summary>
     public readonly GeneratedIconCache GeneratedIcons = new(GeneratedIconCacheSize);
@@ -67,6 +74,7 @@ public sealed partial class DreamResourceManager {
         _resourcePathToId.Clear();
         _fileCopies.Clear();
         _queuedResourceLoads.Clear();
+        _fonts.Clear();
 
         // Resource IDs start over, so forget the icons generated with the old ones
         _md5ToGeneratedIcon.Clear();
@@ -90,6 +98,9 @@ public sealed partial class DreamResourceManager {
             // Resource IDs must be consistent with the ordering, or else packaged resources will mismatch.
             // First resource is the hardcoded console resource
             DebugTools.Assert(loaded.Id == i + 1, "Resource IDs not consistent!");
+
+            if (loaded.IsFont)
+                _fonts[Path.GetFileName(resource)] = loaded; // The last of those with the same name, as in BYOND
         }
 
         // Only now load what those resources queued, such as a skin's images, so it doesn't take their IDs
