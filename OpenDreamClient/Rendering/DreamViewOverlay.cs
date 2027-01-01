@@ -358,7 +358,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
         bool keepTogether = false,
         Vector3? turfCoords = null,
         ClientAppearanceSystem.Flick? flick = null,
-        AttachedOrder? attachedAs = null
+        AttachedOrder? attachedAs = null,
+        bool overridesAtom = false // A client image drawn instead of the atom it's on
     ) {
         if (icon.Appearance is null) //in the event that appearance hasn't loaded yet
             return;
@@ -383,6 +384,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
         current.BlendMode = icon.Appearance.BlendMode;
         current.Flick = flick;
         current.InKeepTogetherGroup = keepTogether;
+        current.OverridesAtom = overridesAtom;
 
         Matrix3x2 iconAppearanceTransformMatrix = CreateTransformMatrix(icon.Appearance.Transform);
 
@@ -454,7 +456,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             //BYOND also floats a layer of 0 on overlays, underlays and images (but not on vis_contents)
             var isFloatLayer = isVisChild ? effectiveLayer < 0 : effectiveLayer <= 0;
             current.Layer = isFloatLayer ? parentIcon.Layer : effectiveLayer;
-            if (View3D.IsActive && icon.Appearance.Override && parentIcon.AttachedTo == null)
+            if (View3D.IsActive && overridesAtom)
                 (current.Plane, current.Layer) = (parentIcon.Plane, parentIcon.Layer); // So it stands where the atom does
 
             if (isFloatLayer || (isVisChild && (current.VisFlags & VisFlags.InheritLayer) != 0))
@@ -503,6 +505,7 @@ internal sealed partial class DreamViewOverlay : Overlay {
             current.ColorMatrixToApply = ColorMatrix.Identity;
             current.AlphaToApply = 1f;
             current.TransformToApply = Matrix3x2.Identity;
+            current.BlendMode = BlendMode.Default;
         }
 
         // If the render-target starts with *, we don't render it to the base render target.
@@ -610,8 +613,10 @@ internal sealed partial class DreamViewOverlay : Overlay {
                 if (sprite.Icon.Appearance.Override && sprite.Icon != overridingImage)
                     continue;
 
-                ProcessIconComponents(sprite.Icon, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current, flick: _appearanceSystem.GetMovableFlick(imageEntity));
-                if (sprite.Icon == overridingImage) {
+                var overridesThis = sprite.Icon == overridingImage;
+                ProcessIconComponents(sprite.Icon, current.Position, uid, isScreen, false, ref tieBreaker, result, seeVis, current,
+                    flick: _appearanceSystem.GetMovableFlick(imageEntity), overridesAtom: overridesThis);
+                if (overridesThis) {
                     overriding = result[^1];
                     result.RemoveAt(result.Count - 1);
                 }

@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Numerics;
 using System.Threading.Tasks;
 using NUnit.Framework;
 using OpenDreamClient.Rendering;
@@ -7,6 +8,7 @@ using OpenDreamRuntime;
 using OpenDreamRuntime.Map;
 using OpenDreamRuntime.Objects.Types;
 using OpenDreamShared;
+using OpenDreamShared.Dream;
 using Robust.Client.Graphics;
 using Robust.Shared.Configuration;
 using Robust.Shared.GameObjects;
@@ -47,6 +49,7 @@ public sealed partial class GameTests {
                                   $"{MathF.Round(sprite.AlphaToApply * 255)}");
 
             Assert.That(drawn, Is.EqualTo(expected));
+            Assert.That(sprites.Select(sprite => sprite.BlendMode), Is.All.EqualTo(BlendMode.Default), "The group's blend_mode is BLEND_ADD");
         });
     }
 
@@ -68,6 +71,18 @@ public sealed partial class GameTests {
         } finally {
             await _client.WaitPost(() => configuration.SetCVar(OpenDreamCVars.View3D, false));
         }
+    }
+
+    /// <summary>
+    /// With mouse_opacity = 2, an atom catches the mouse even if the image that overrides it has nothing to draw
+    /// </summary>
+    [Test]
+    public async Task OverriddenAtomCatchesMouse() {
+        await DrawImageOverride("nothing to draw", (_, sprites) => {
+            var overlay = _client.ResolveDependency<IOverlayManager>().GetOverlay<DreamViewOverlay>();
+
+            Assert.That(overlay.FindSpriteAt(new Vector2(ViewTiles * 16))?.ClickUid, Is.EqualTo(sprites[0].RootUid));
+        });
     }
 
     /// <param name="kind">What to draw, see Tests/image_override.dm</param>

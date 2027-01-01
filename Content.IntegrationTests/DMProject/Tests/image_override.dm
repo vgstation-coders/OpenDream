@@ -35,6 +35,7 @@
 /obj/image_override/proc/set_up(mob/viewer, kind)
 	if (kind == "group")
 		appearance_flags |= KEEP_TOGETHER
+		blend_mode = BLEND_ADD
 	if (kind == "render_target")
 		render_target = "image_override"
 	if (kind != "no override")
@@ -46,6 +47,12 @@
 			I.plane = FLOAT_PLANE + 8
 	if (kind == "two")
 		add_image(viewer, "last", 1)
+	if (kind == "nothing to draw")
+		mouse_opacity = 2
+		for (var/image/I in images)
+			I.icon = null
+			I.overlays = null
+			I.underlays = null
 
 /obj/image_override/proc/remove_images(mob/viewer)
 	viewer.client.images -= images
