@@ -2197,13 +2197,19 @@ namespace OpenDreamRuntime.Procs {
         */
         public static ProcStatus Animate(DMProcState state) {
             var argumentInfo = state.ReadProcArguments();
+
+            // The result goes where the first argument was on the stack, so the arguments have to be released before it's pushed
+            AnimateObject(state, argumentInfo);
+            state.Push(DreamValue.Null);
+            return ProcStatus.Continue;
+        }
+
+        private static void AnimateObject(DMProcState state, DMProcState.DMStackArgumentInfo argumentInfo) {
             using var callArguments = new DMProcState.DMStackArguments(state, argumentInfo);
             var arguments = new Dictionary<string, DreamValue>();
 
-            if (callArguments.Count == 0) {
-                state.Push(DreamValue.Null);
-                return ProcStatus.Continue;
-            }
+            if (callArguments.Count == 0)
+                return;
 
             try {
                 var argumentsArray = callArguments.ToArray();
@@ -2218,10 +2224,8 @@ namespace OpenDreamRuntime.Procs {
                 if (!arguments.TryGetValue("Object", out var objArg) && argumentsArray[0].Key == DreamValue.Null)
                     objArg = argumentsArray[0].Value;
 
-                if (argumentsArray.Length == 1 && objArg.IsNull && (arguments.ContainsKey("Object") || argumentsArray[0].Key == DreamValue.Null)) {
-                    state.Push(DreamValue.Null); // animate(null) does nothing; null with other args still errors
-                    return ProcStatus.Continue;
-                }
+                if (argumentsArray.Length == 1 && objArg.IsNull && (arguments.ContainsKey("Object") || argumentsArray[0].Key == DreamValue.Null))
+                    return; // animate(null) does nothing; null with other args still errors
 
                 bool chainAnim = false;
 
@@ -2229,8 +2233,7 @@ namespace OpenDreamRuntime.Procs {
                     if (state.Thread.LastAnimatedObject is null || state.Thread.LastAnimatedObject.Value.IsNull) {
                         throw new DMException("animate() called without an object and no previous object to animate");
                     } else if (!state.Thread.LastAnimatedObject.Value.TryGetValueAsDreamObject<DreamObject>(out obj)) {
-                        state.Push(DreamValue.Null);
-                        return ProcStatus.Continue;
+                        return;
                     }
 
                     chainAnim = true;
@@ -2273,8 +2276,7 @@ namespace OpenDreamRuntime.Procs {
 
                 if (obj is DreamObjectFilter filter) {
                     state.Thread.LastAnimatedObject = new DreamValue(filter.Animate(call, arguments));
-                    state.Push(DreamValue.Null);
-                    return ProcStatus.Continue;
+                    return;
                 }
 
                 atomManager.AnimateAppearance(obj, call, appearance => {
@@ -2351,9 +2353,6 @@ namespace OpenDreamRuntime.Procs {
                         atomManager.SetAppearanceVar(appearance, arg.Key, animateValue);
                     }
                 });
-
-                state.Push(DreamValue.Null);
-                return ProcStatus.Continue;
             } finally {
                 foreach (var argument in arguments.Values)
                     argument.Dispose();
