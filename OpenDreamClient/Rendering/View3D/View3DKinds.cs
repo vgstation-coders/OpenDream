@@ -52,6 +52,9 @@ internal enum View3DKind : byte {
     /// </summary>
     Text,
 
+    /// <summary>The surface of all the water in view, which <see cref="WaterDrawer"/> draws</summary>
+    Water,
+
     /// <summary>Lighting, until it's known whether there's a box on its tile (see <see cref="SpritePlacer"/>)</summary>
     Light,
 

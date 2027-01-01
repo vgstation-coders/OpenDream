@@ -98,6 +98,12 @@ public sealed class View3DRulesTests : ContentUnitTest {
                           under_floor_depth: 0.125
                           bare_floors: [{ state: plating }]
                           clear_floors: [{ name: glass }, { name: catwalk }]
+                          water: [{ name: water }, { name: shallows }]
+                          deep_water: [{ name: deep water }]
+                          water_surfaces: [{ plane: 7, state: water5 }]
+                          water_depth: 0.25
+                          deep_water_depth: 0.5
+                          wade_plane: 10
                           turn_verbs: [MoveKey]
                           lobby_verbs:
                           - new-player-panel
@@ -119,6 +125,12 @@ public sealed class View3DRulesTests : ContentUnitTest {
             Assert.That(rules.UnderFloorDepth, Is.EqualTo(0.125f));
             Assert.That(rules.BareFloors, Has.Count.EqualTo(1));
             Assert.That(rules.ClearFloors, Has.Count.EqualTo(2));
+            Assert.That(rules.Water, Has.Count.EqualTo(2));
+            Assert.That(rules.DeepWater, Has.Count.EqualTo(1));
+            Assert.That(rules.WaterSurfaces, Has.Count.EqualTo(1));
+            Assert.That(rules.WaterDepth, Is.EqualTo(0.25f));
+            Assert.That(rules.DeepWaterDepth, Is.EqualTo(0.5f));
+            Assert.That(rules.WadePlane, Is.EqualTo(10));
             Assert.That(rules.TurnVerbs, Is.EqualTo(new[] { "MoveKey" }));
             Assert.That(rules.LobbyVerbs, Is.EqualTo(new[] { "new-player-panel", "join" }));
             Assert.That(rules.VerbCategory, Is.EqualTo("OOC"));
@@ -143,6 +155,8 @@ public sealed class View3DRulesTests : ContentUnitTest {
     [TestCase("table_height: tall", "line 2: table_height")]
     [TestCase("under_floor_depth: -0.25", "line 2: under_floor_depth: it has to be from 0 to 1 tiles")]
     [TestCase("under_floor_depth: 8", "line 2: under_floor_depth: it has to be from 0 to 1 tiles")]
+    [TestCase("water_depth: -0.25", "line 2: water_depth: it has to be from 0 to 1 tiles")]
+    [TestCase("deep_water_depth: 1.5", "line 2: deep_water_depth: it has to be from 0 to 1 tiles")]
     [TestCase("table_front: -1", "line 2: table_front: it can't be less than 0")]
     [TestCase("table_front: 99999999999", "line 2: table_front")]
     [TestCase("verb_category: [OOC]", "line 2: verb_category")]

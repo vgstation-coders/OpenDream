@@ -48,6 +48,11 @@ public sealed class DMIResource : DreamResource {
     /// </summary>
     private readonly Dictionary<(Vector2i Frame, UIBox2i Part), UIBox2i?> _filledBoxes = new();
 
+    /// <summary>
+    /// <see cref="GetAverageColor"/>'s answers so far, by the frame's top-left pixel in the image
+    /// </summary>
+    private readonly Dictionary<Vector2i, Robust.Shared.Maths.Color?> _averageColors = new();
+
     // What the methods of these names found so far
     private readonly Dictionary<string, WallSides?> _wallSides = new();
     private readonly Dictionary<(string State, bool Left, bool Right), (string, AtomDirection)?> _tableSides = new();
@@ -252,6 +257,34 @@ public sealed class DMIResource : DreamResource {
 
         var color = image[index];
         return new Robust.Shared.Maths.Color(color.R, color.G, color.B, color.A);
+    }
+
+    /// <summary>
+    /// The average color of an icon state's first frame in a direction. The alpha is an average too, and pixels count by theirs.
+    /// </summary>
+    /// <returns>Null if nothing's drawn on it</returns>
+    public Robust.Shared.Maths.Color? GetAverageColor(string? stateName, AtomDirection direction) {
+        if (GetFrame(stateName, direction) is not { } frame)
+            return null;
+        if (_averageColors.TryGetValue(frame, out var average))
+            return average;
+
+        long red = 0, green = 0, blue = 0, alpha = 0;
+        if (frame.X + IconSize.X <= _imageWidth && (frame.Y + IconSize.Y) * _imageWidth <= GetImagePixels().Length) {
+            foreach (var pixel in GetPixels(frame)) {
+                red += pixel.R * pixel.A;
+                green += pixel.G * pixel.A;
+                blue += pixel.B * pixel.A;
+                alpha += pixel.A;
+            }
+        }
+
+        average = alpha == 0
+            ? null
+            : new Robust.Shared.Maths.Color(red / 255f / alpha, green / 255f / alpha, blue / 255f / alpha,
+                alpha / 255f / (IconSize.X * IconSize.Y));
+        _averageColors.Add(frame, average);
+        return average;
     }
 
     private Rgba32[] GetImagePixels() {

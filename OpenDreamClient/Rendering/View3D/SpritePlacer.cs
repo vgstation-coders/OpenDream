@@ -6,7 +6,7 @@ namespace OpenDreamClient.Rendering.View3D;
 /// everything gets its distance from the camera
 /// </summary>
 internal sealed class SpritePlacer(IView3DOverlay overlay, View3DCamera camera, ClientView3DRulesManager rules, View3DTiles tiles,
-    UnderFloor underFloor) {
+    UnderFloor underFloor, WaterDrawer water) {
     /// <summary>
     /// Further than anything in view is from anything else, see <see cref="View3DSeen"/>
     /// </summary>
@@ -45,6 +45,7 @@ internal sealed class SpritePlacer(IView3DOverlay overlay, View3DCamera camera, 
                     break;
                 case View3DKind.Upright:
                     PlaceCard(sprite);
+                    water.Sink(sprite);
                     break;
                 case View3DKind.Model when sprite.View3D.Box is View3DBox.Door or View3DBox.Doorway:
                     PlaceDoor(sprite);
