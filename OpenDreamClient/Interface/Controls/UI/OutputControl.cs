@@ -21,8 +21,8 @@ public sealed class OutputControl : Control {
     private readonly ScrollContainer _scrollContainer;
     private readonly BoxContainer _messageContainer;
 
-    // Frames left to keep scrolling to the end, since the scroll range only grows once new lines are laid out
-    private int _scrollToEndFrames;
+    // How far it could scroll, as of the last frame
+    private float _scrollEnd;
 
     public OutputControl() {
         _panelContainer = new PanelContainer {
@@ -62,34 +62,20 @@ public sealed class OutputControl : Control {
 
     public void Clear() {
         _messageContainer.RemoveAllChildren();
-    }
-
-    /// <summary>
-    /// Whether the newest line is in view
-    /// </summary>
-    public bool IsScrolledToEnd {
-        get {
-            var scrolled = _scrollContainer.GetScrollValue().Y;
-            var end = _messageContainer.Height - _scrollContainer.Height;
-
-            return _scrollToEndFrames > 0 || scrolled >= end - 4;
-        }
-    }
-
-    /// <summary>
-    /// Scrolls to the newest line
-    /// </summary>
-    public void ScrollToEnd() {
-        _scrollToEndFrames = 2;
+        _scrollContainer.SetScrollValue(Vector2.Zero);
+        _scrollEnd = 0;
     }
 
     protected override void FrameUpdate(FrameEventArgs args) {
         base.FrameUpdate(args);
 
-        if (_scrollToEndFrames <= 0)
+        var scrollEnd = Math.Max(0, _messageContainer.Height - _scrollContainer.Height);
+        if (scrollEnd == _scrollEnd)
             return;
 
-        _scrollToEndFrames--;
-        _scrollContainer.SetScrollValue(new Vector2(0, float.MaxValue));
+        // There are new lines, or its size changed. Keep the newest line in view, unless it was scrolled up to read something.
+        if (_scrollContainer.VScrollTarget >= _scrollEnd - 4)
+            _scrollContainer.SetScrollValue(new Vector2(0, scrollEnd));
+        _scrollEnd = scrollEnd;
     }
 }

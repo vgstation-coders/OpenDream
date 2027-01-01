@@ -363,6 +363,68 @@ public sealed class OutputTextTests : ContentUnitTest {
         Assert.That(_opened, Is.Empty);
     }
 
+    /// <summary>New lines scroll into view, unless the player scrolled up, as in BYOND 516.1689</summary>
+    [Test]
+    public void NewestLineStaysInView() {
+        var output = new OutputControl {
+            SetSize = new Vector2(300, 100),
+            HorizontalAlignment = Control.HAlignment.Left,
+            VerticalAlignment = Control.VAlignment.Top,
+            Stylesheet = CreateStylesheet()
+        };
+        IoCManager.Resolve<IUserInterfaceManager>().RootControl.AddChild(output);
+        var scroll = Descendants(output).OfType<ScrollContainer>().Single();
+
+        AddLines();
+        Assert.That(NewestIsInView(), "It didn't scroll to the new lines");
+
+        scroll.SetScrollValue(Vector2.Zero);
+        AddLines();
+        Assert.That(scroll.GetScrollValue().Y, Is.Zero, "It scrolled away from what was being read");
+
+        output.Clear();
+        AddLines();
+        Assert.That(NewestIsInView(), "It didn't scroll to the lines after it was cleared");
+
+        output.SetSize = new Vector2(300, 50);
+        RunFrames();
+        Assert.That(NewestIsInView(), "It didn't stay at the end when it was resized");
+
+        AddLines();
+        Assert.That(NewestIsInView(), "It didn't scroll to the new lines after it was resized");
+
+        output.Visible = false;
+        AddLines();
+        output.Visible = true;
+        RunFrames();
+        Assert.That(NewestIsInView(), "It didn't scroll to the lines it got while hidden");
+
+        // A turn of the mouse wheel, which scrolls over a few frames, just before the next line
+        scroll.VScrollTarget -= 50;
+        AddLines();
+        Assert.That(NewestIsInView(), Is.False, "It didn't let the player scroll up");
+
+        output.Orphan();
+        return;
+
+        void AddLines() {
+            for (var i = 0; i < 20; i++)
+                output.AddMessage(FormattedMessage.FromUnformatted("line"));
+            RunFrames();
+        }
+
+        void RunFrames() {
+            for (var i = 0; i < 5; i++)
+                CallManager("FrameUpdate", new FrameEventArgs(0.01f));
+        }
+
+        bool NewestIsInView() {
+            var newest = Descendants(output).OfType<RichTextLabel>().Last();
+            var bottom = newest.GlobalPosition.Y + newest.Height - output.GlobalPosition.Y;
+            return newest.Height > 0 && bottom > 0 && bottom <= output.Height + 1;
+        }
+    }
+
     /// <summary>As BYOND 516.1689 draws them, apart from the style sheet's color</summary>
     [Test]
     public void LinkColors() {

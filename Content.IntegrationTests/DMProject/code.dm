@@ -260,6 +260,16 @@ var/global/list/test_key_user_ids = list()
 /proc/get_test_key_user_id(name)
 	return test_key_user_ids[name]
 
+// Puts null or an empty text between two lines of an output control. Without a control, null is an empty line too.
+/client/proc/output_nothing()
+	for (var/control in list("cleared", "empty", null))
+		src << output("old", control)
+	src << output(null, "cleared")
+	src << output("", "empty")
+	src << output(null)
+	for (var/control in list("cleared", "empty", null))
+		src << output("new", control)
+
 // Shows a mob in that color as the mouse cursor, or the normal one if it's null
 /client/proc/set_cursor(color)
 	var/icon/cursor

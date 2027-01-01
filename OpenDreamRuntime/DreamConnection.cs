@@ -536,13 +536,15 @@ public sealed partial class DreamConnection {
         position.TransformOffset = new(rows[6], rows[7], rows[8]);
     }
 
-    public void OutputControl(string message, string? control) {
+    /// <param name="message">The text, or null to clear the control</param>
+    /// <param name="control">The control it goes to, or null for the default output</param>
+    public void OutputControl(string? message, string? control) {
         var msg = new MsgOutput() {
             Value = message,
             Control = control
         };
 
-        _replayRecorder.RecordOutput(Session, message, control);
+        _replayRecorder.RecordOutput(Session, message ?? string.Empty, control);
         Session?.Channel.SendMessage(msg);
     }
 
