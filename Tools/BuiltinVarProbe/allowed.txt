@@ -41,4 +41,5 @@ default /world visibility                       # Depends on how the server was 
 opendream /area opendream_outdoors              # Sky lighting
 opendream /world opendream_topic_port           # The topic port
 default /area vars                              # vars lists opendream_outdoors
+default /turf vars                              # vars lists opendream_exposed
 default /world vars                             # vars lists opendream_topic_port

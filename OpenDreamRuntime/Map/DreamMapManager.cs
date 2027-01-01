@@ -244,6 +244,13 @@ public sealed partial class DreamMapManager : IDreamMapManager {
         var level = _levels[turf.Z - 1];
 
         level.QueuedTileUpdates.Add( (new Vector2i(turf.X, turf.Y), new Tile((int)turf.Appearance.MustGetId(), GetTileFlags(turf))) );
+    }
+
+    /// <summary>
+    /// Sends a turf's tile to clients again and works its light out again, after its area went outdoors or indoors
+    /// </summary>
+    public void UpdateOutdoors(DreamObjectTurf turf) {
+        UpdateTileFlags(turf);
 
         _lightsSystem ??= _entitySystemManager.GetEntitySystemOrNull<ServerDreamLightsSystem>();
         _lightsSystem?.TurfOutdoorsChanged(turf.X, turf.Y, turf.Z);
@@ -255,7 +262,7 @@ public sealed partial class DreamMapManager : IDreamMapManager {
     private static byte GetTileFlags(DreamObjectTurf turf) {
         var area = turf.Cell.Area;
 
-        return (byte)((area.IsLit ? DreamTileFlags.AreaLit : 0) | (area.Outdoors ? DreamTileFlags.Outdoors : 0));
+        return (byte)((area.IsLit ? DreamTileFlags.AreaLit : 0) | (area.Outdoors ? DreamTileFlags.Outdoors : 0) | (turf.IsExposed ? DreamTileFlags.Exposed : 0));
     }
 
     public bool IsLit(Cell cell) {
@@ -659,6 +666,7 @@ public interface IDreamMapManager {
     public void SetTurfAppearance(DreamObjectTurf turf, ImmutableAppearance appearance);
     public void SetTurfAppearance(DreamObjectTurf turf, MutableAppearance appearance);
     public void UpdateTileFlags(DreamObjectTurf turf);
+    public void UpdateOutdoors(DreamObjectTurf turf);
 
     /// <summary>
     /// Whether a cell is lit whatever the lights around it, for the view algorithm: its area has luminosity, or it's

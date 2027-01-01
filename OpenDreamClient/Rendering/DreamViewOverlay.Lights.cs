@@ -120,6 +120,11 @@ internal sealed partial class DreamViewOverlay {
     /// See <see cref="LightGrid.ShownOnCorner"/>.
     /// </summary>
     private Vector3[] _shownCorners = [];
+
+    /// <summary>
+    /// All the light on those corners, also where that's more than can show. Clouds take theirs from this.
+    /// </summary>
+    private Vector3[] _allCorners = [];
     private Rgba32[] _shownCornerPixels = [];
     private OwnedTexture? _shownCornersTexture;
     private Vector3[] _bounceTints = [];
@@ -156,6 +161,11 @@ internal sealed partial class DreamViewOverlay {
     /// Whether each tile of <see cref="_lightWalls"/> is outdoors, now and when the walls were last found
     /// </summary>
     private bool[] _outdoors = [], _lastOutdoors = [];
+
+    /// <summary>
+    /// Whether rain and snow fall on each tile of <see cref="_lightWalls"/>, if there are any
+    /// </summary>
+    private bool[] _exposed = [];
 
     /// <summary>
     /// The skies over the lightmap's z-level and their light, this frame and last
@@ -262,7 +272,10 @@ internal sealed partial class DreamViewOverlay {
         var wanted = _lightmapSpritesSeen || _entityManager.Count<DreamLightsComponent>() > 0 ||
                      _entityManager.HasComponent<DreamSkiesComponent>(gridUid) || WantsGlow;
         _lightmapSpritesSeen = false;
+        _lightmapPlane = int.MaxValue;
         if (!wanted) {
+            _weatherSky = -1;
+            _weather = default;
             _tileInfoDirty |= wasActive; // Tiles may have been seen by the light there was
             return;
         }
@@ -284,6 +297,7 @@ internal sealed partial class DreamViewOverlay {
             redraw |= FindLightWalls(gridUid, grid);
 
         redraw |= FindSkies(gridUid);
+        redraw |= FindWeather(eyeTile);
         redraw |= FindLights(gridUid);
         if (redraw) {
             FindTileLight();
@@ -308,13 +322,15 @@ internal sealed partial class DreamViewOverlay {
 
         using var _ = _prof.Group("lightmap");
 
-        if (_lightsChanged)
+        if (_lightsChanged) {
             DrawLights(handle);
+            DrawUnderWeather(handle);
+        }
         var glowChanged = UpdateGlow(handle, seeVis);
 
         // Tiles are drawn around whole coordinates, so a tile's corner is half a tile from them
         FindWallLight(tiles, eyePosition - _lightmapOrigin + new Vector2(0.5f), seeTurfs);
-        if (_lightsChanged || glowChanged || !SameVertices(_wallLightVertices, _lastWallLightVertices))
+        if (FindLightmapWeather() || _lightsChanged || glowChanged || !SameVertices(_wallLightVertices, _lastWallLightVertices))
             DrawLightmap(handle);
 
         (_wallLightVertices, _lastWallLightVertices) = (_lastWallLightVertices, _wallLightVertices);
@@ -345,6 +361,7 @@ internal sealed partial class DreamViewOverlay {
             if ((sprite.AppearanceFlags & AppearanceFlags.Lightmap) == 0)
                 continue;
 
+            _lightmapPlane = Math.Min(_lightmapPlane, sprite.Plane);
             sprite.TextureOverride = _lightmapTextures[position.Y * _lightmapTiles.X + position.X];
             sprite.ColorMatrixToApply = ColorMatrix.Identity;
             sprite.ColorToApply = Color.White;
@@ -365,6 +382,12 @@ internal sealed partial class DreamViewOverlay {
 
         var inTile = point - tile;
         var light = LightGrid.SmoothedCorners(_shownCorners, _lightmapTiles.X, index, inTile);
+        var skyLight = _skyLight[tile.Y * _lightWalls.Width + tile.X];
+        var (clouds, drift, lightning) = _lightmapWeather;
+        var underWeather = _underWeather[tile.Y * _lightWalls.Width + tile.X];
+        var shade = clouds > 0 && underWeather != Vector3.Zero
+            ? skyLight * _cloudShapes!.Shade(position + new Vector2(0.5f), drift, clouds)
+            : Vector3.Zero;
         if (_lightShadows) {
             var shining = Vector3.Zero;
             foreach (var shown in _shownLights) {
@@ -375,10 +398,13 @@ internal sealed partial class DreamViewOverlay {
             var corners = _shadowLight.AsSpan(_lightWalls.SampleAt(tile), 4);
             var shadow = (corners[0] + corners[1] + corners[2] + corners[3]) / 4;
 
-            light = Vector3.Min(light, Vector3.Max(shining, shadow) + _skyLight[tile.Y * _lightWalls.Width + tile.X]);
+            light = Vector3.Min(light, Vector3.Max(shining, shadow) + skyLight - shade);
+        } else {
+            light = Vector3.Min(light, LightGrid.SmoothedCorners(_allCorners, _lightmapTiles.X, index, inTile) - shade);
         }
 
         light = Vector3.Max(light, Vector3.Zero); // Lights can have negative power
+        light = Vector3.Min(light + underWeather * LightningColor * lightning, Vector3.One);
         if (AnyGlows) {
             light += GlowAt(point);
             light /= Math.Max(1, Math.Max(light.X, Math.Max(light.Y, light.Z))); // Keeps the color, as lightmap.swsl does
@@ -401,6 +427,7 @@ internal sealed partial class DreamViewOverlay {
 
         var corners = _lightmapTiles + Vector2i.One;
         _shownCorners = new Vector3[corners.X * corners.Y];
+        _allCorners = new Vector3[corners.X * corners.Y];
         _shownCornerPixels = new Rgba32[corners.X * 2 * corners.Y];
         _shownCornersTexture?.Dispose();
         _shownCornersTexture = _clyde.CreateBlankTexture<Rgba32>(corners * new Vector2i(2, 1), "Light Corners",
@@ -408,11 +435,13 @@ internal sealed partial class DreamViewOverlay {
 
         _lightSumRenderTarget?.Dispose();
         _shadowLightRenderTarget?.Dispose();
+        _underWeatherRenderTarget?.Dispose();
         _lightmapRenderTarget?.Dispose();
         // Smoothed, for walls taking light from between pixels and for the 3D view. In 2D each pixel is one of an icon's.
         var smooth = new TextureSampleParameters { Filter = true };
         _lightSumRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba16F), smooth, "Light Sum");
         _shadowLightRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba16F), smooth, "Shadow Light");
+        _underWeatherRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba16F), smooth, "Under Weather");
         _lightmapRenderTarget = _clyde.CreateRenderTarget(pixels, new(RenderTargetColorFormat.Rgba8Srgb), smooth, "Lightmap");
 
         _lightmapTextures = new AtlasTexture[_lightmapTiles.X * _lightmapTiles.Y];
@@ -428,9 +457,9 @@ internal sealed partial class DreamViewOverlay {
     }
 
     /// <summary>
-    /// Finds the tiles that stop light, the color of the floors, and the tiles outdoors
+    /// Finds the tiles that stop light, the color of the floors, the tiles outdoors, and those that rain and snow fall on
     /// </summary>
-    /// <returns>Whether there's any change to them</returns>
+    /// <returns>Whether the light can be different for it</returns>
     private bool FindLightWalls(EntityUid gridUid, MapGridComponent grid) {
         _lightWallsDirty = false;
 
@@ -445,12 +474,15 @@ internal sealed partial class DreamViewOverlay {
             _bounceSource = new Vector3[size.X * size.Y];
             _shadowLight = new Vector3[size.X * size.Y * 4];
             _outdoors = new bool[size.X * size.Y];
+            _underWeather = new Vector3[size.X * size.Y];
             _lastOutdoors = new bool[size.X * size.Y];
+            _exposed = new bool[size.X * size.Y];
         }
 
         _lightWalls.Begin(size.X, size.Y, missing: true);
         (_outdoors, _lastOutdoors) = (_lastOutdoors, _outdoors);
         Array.Clear(_outdoors);
+        Array.Clear(_exposed);
 
         var tintsChanged = false;
         var tileRefs = _mapSystem.GetTilesIntersecting(gridUid, grid, Box2.FromDimensions(origin, size));
@@ -468,6 +500,7 @@ internal sealed partial class DreamViewOverlay {
             oldTint = tint;
 
             _outdoors[position.Y * size.X + position.X] = (tileRef.Tile.Flags & DreamTileFlags.Outdoors) != 0;
+            _exposed[position.Y * size.X + position.X] = (tileRef.Tile.Flags & DreamTileFlags.Exposed) != 0;
         }
 
         foreach (var uid in _spriteSystem.OpaqueEntities) {
@@ -521,6 +554,7 @@ internal sealed partial class DreamViewOverlay {
     /// </summary>
     private void FindSkyLight() {
         Array.Clear(_skyLight);
+        Array.Clear(_underWeather);
         _anySkyLight = false;
         if (_skies.Count == 0)
             return;
@@ -541,6 +575,8 @@ internal sealed partial class DreamViewOverlay {
                     var light = Vector3.Max(_skies[i].Light, Vector3.Zero);
                     _skyLight[index] = light;
                     _anySkyLight |= light != Vector3.Zero;
+                    if (i == _weatherSky)
+                        _underWeather[index] = Vector3.One;
                     break;
                 }
             }
@@ -738,13 +774,17 @@ internal sealed partial class DreamViewOverlay {
                 for (var i = 0; _anySkyLight && i < 4; i++)
                     sky = Vector3.Max(sky, SkyAtCorner(tile - new Vector2i(i & 1, i >> 1), i));
 
-                var shown = LightGrid.ShownOnCorner(_cornerLight[tile.Y * (_lightWalls.Width + 1) + tile.X], sky);
+                var lights = _cornerLight[tile.Y * (_lightWalls.Width + 1) + tile.X];
+                var shown = LightGrid.ShownOnCorner(lights, sky);
+                var all = lights + sky;
+                var brightest = Math.Max(all.X, Math.Max(all.Y, all.Z));
 
                 _shownCorners[y * size.X + x] = shown;
+                _allCorners[y * size.X + x] = all;
 
                 // Textures are measured from the top. What's less than none is to the right, see lightmap.swsl.
                 var pixel = (size.Y - 1 - y) * size.X * 2 + x;
-                _shownCornerPixels[pixel] = new(shown);
+                _shownCornerPixels[pixel] = new(new Vector4(shown, 1 / Math.Max(1, brightest)));
                 _shownCornerPixels[pixel + size.X] = new(-shown / LightLeast);
             }
         }
@@ -832,22 +872,21 @@ internal sealed partial class DreamViewOverlay {
             }
         }
 
-        DrawTo(_lightSumRenderTarget!, _lightVertices);
-        DrawTo(_shadowLightRenderTarget!, _shadowLightVertices);
-        return;
+        DrawLightVertices(handle, _lightSumRenderTarget!, _lightVertices);
+        DrawLightVertices(handle, _shadowLightRenderTarget!, _shadowLightVertices);
+    }
 
-        void DrawTo(IRenderTexture target, List<DrawVertexUV2DColor> vertices) {
-            _lightInstance.SetParameter("softness", _lightSoftness);
-            handle.RenderInRenderTarget(target, () => {
-                if (vertices.Count == 0)
-                    return;
+    private void DrawLightVertices(DrawingHandleWorld handle, IRenderTexture target, List<DrawVertexUV2DColor> vertices) {
+        _lightInstance.SetParameter("softness", _lightSoftness);
+        handle.RenderInRenderTarget(target, () => {
+            if (vertices.Count == 0)
+                return;
 
-                handle.UseShader(_lightInstance);
-                handle.SetTransform(Matrix3x2.CreateScale(IconSize) * CreateRenderTargetFlipMatrix(target.Size, Vector2.Zero));
-                handle.DrawPrimitives(DrawPrimitiveTopology.TriangleList, _lightShadowTexture!, CollectionsMarshal.AsSpan(vertices));
-                handle.UseShader(null);
-            }, Color.Black);
-        }
+            handle.UseShader(_lightInstance);
+            handle.SetTransform(Matrix3x2.CreateScale(IconSize) * CreateRenderTargetFlipMatrix(target.Size, Vector2.Zero));
+            handle.DrawPrimitives(DrawPrimitiveTopology.TriangleList, _lightShadowTexture!, CollectionsMarshal.AsSpan(vertices));
+            handle.UseShader(null);
+        }, Color.Black);
     }
 
     /// <summary>
@@ -946,6 +985,7 @@ internal sealed partial class DreamViewOverlay {
         _lightmapInstance.SetParameter("shadowLight", _shadowLightRenderTarget!.Texture);
         _lightmapInstance.SetParameter("shownCorners", _shownCornersTexture!);
         _lightmapInstance.SetParameter("hasShadows", _lightShadows);
+        SetLightmapWeather();
         _lightmapInstance.SetParameter("hasGlow", AnyGlows);
         _lightmapInstance.SetParameter("glow", AnyGlows ? _glowRenderTarget!.Texture : Texture.Black);
 

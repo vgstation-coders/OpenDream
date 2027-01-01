@@ -1,0 +1,9 @@
+// The texture WeatherNoise.cs makes
+const highp float NOISE_SIZE = 256.0;
+
+uniform sampler2D noise;
+
+// Three random numbers for a whole position, that are the same again after NOISE_SIZE
+highp vec3 randomAt(highp vec2 cell) {
+    return texture2D(noise, (mod(cell, NOISE_SIZE) + 0.5) / NOISE_SIZE).gba;
+}

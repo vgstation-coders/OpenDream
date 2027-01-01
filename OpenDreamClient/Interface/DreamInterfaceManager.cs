@@ -862,6 +862,14 @@ internal sealed partial class DreamInterfaceManager : IDreamInterfaceManager {
                     : lightArgs[1].ToLowerInvariant() is "on" or "1" or "true");
                 break;
 
+            case not null when fullCommand.StartsWith(".weather-flashes"):
+                // Not a BYOND command: has the lightning of opendream_lightning() flash, or only glow
+                string[] flashArgs = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                _configurationManager.SetCVar(OpenDreamCVars.WeatherFlashes, flashArgs.Length < 2
+                    ? !_configurationManager.GetCVar(OpenDreamCVars.WeatherFlashes)
+                    : flashArgs[1].ToLowerInvariant() is "on" or "1" or "true");
+                break;
+
             case not null when fullCommand.StartsWith(".glow"):
                 // Not a BYOND command: has laser beams and the like light up what's around them, or not
                 string[] glowArgs = fullCommand.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

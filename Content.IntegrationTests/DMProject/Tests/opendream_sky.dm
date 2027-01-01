@@ -82,6 +82,13 @@
 	opendream_sky(sky, T(1, 1), T(5, 5), "#ffffff", 0.5)
 	ASSERT(opendream_lumcount(T(2, 3)) == lit)
 
+	// Its weather is only for show, so DM code finds the same light
+	ASSERT(opendream_weather(sky, "rain", 1, 1, 3, 0) == TRUE)
+	ASSERT(opendream_lumcount(T(2, 3)) == lit)
+	ASSERT(opendream_lightning(sky) == TRUE)
+	ASSERT(opendream_lumcount(T(2, 3)) == lit)
+	ASSERT(opendream_weather(sky, null) == TRUE)
+
 	// A newer sky over some of it lights that part
 	var/bright = opendream_sky(null, T(1, 1), T(1, 5), "#ffffff", 1)
 	ASSERT(bright != sky)
@@ -104,8 +111,17 @@
 	// Removing it takes its light away
 	ASSERT(isnull(opendream_sky(sky)))
 	ASSERT(opendream_lumcount(T(2, 3)) == 0)
+	ASSERT(opendream_weather(sky, "snow") == FALSE)
+	ASSERT(opendream_lightning(sky) == FALSE)
 
 	var/failed = FALSE
+	try
+		opendream_weather(sky, "frogs")
+	catch
+		failed = TRUE
+	ASSERT(failed)
+
+	failed = FALSE
 	try
 		opendream_sky(null, T(1, 1), T(2, 2), "not a color")
 	catch

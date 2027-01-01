@@ -44,6 +44,13 @@ public abstract class OpenDreamCVars {
         CVarDef.Create("opendream.light_shadows", true, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /// <summary>
+    /// Not BYOND behaviour: the lightning of opendream_lightning() flashes. Otherwise it's a dim glow, for players that flashes
+    /// are bad for. Switched with the ".weather-flashes on|off" client command.
+    /// </summary>
+    public static readonly CVarDef<bool> WeatherFlashes =
+        CVarDef.Create("opendream.weather_flashes", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
     /// How big the lights made with opendream_light() are, in tiles from their middle. Bigger lights have softer shadows.
     /// Only moves light around within a tile, so it's left to each player.
     /// </summary>

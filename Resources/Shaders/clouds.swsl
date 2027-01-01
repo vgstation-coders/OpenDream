@@ -1,0 +1,29 @@
+// The clouds of opendream_weather(). LightmapAt() has their shadows too, so change this and CloudShapes.cs together.
+
+// How much each cloud must grow to get to each point, with red for whole steps and green for the rest
+uniform sampler2D cloudShapes;
+
+// How wide that is in tiles, and what the highest number in it means
+const highp float CLOUD_TILES = 48.0;
+const highp float MOST_GROWTH = 8.0;
+
+// How much larger large clouds are, and where their square starts
+const highp float LARGE_SIZE = 1.5;
+const highp vec2 LARGE_START = vec2(17.0, 29.0);
+
+// How far a point is from the middle of a cloud that has grown this much, from 0 to 1 at its edge
+highp float cloudPart(highp vec2 point, highp float growth) {
+    highp vec2 shape = texture2D(cloudShapes, point / CLOUD_TILES).rg;
+
+    return growth > 0.0 ? (shape.r + shape.g / 255.0) * MOST_GROWTH / growth : 2.0;
+}
+
+// How much of the sky's light the clouds take at a position in tiles, as CloudShapes.Shade(). Growths are how much the small
+// and the large ones have grown.
+highp float cloudShade(highp vec2 position, highp vec2 drift, highp vec2 growths, highp float mostShade, highp float thinning, highp float evenness) {
+    highp vec2 point = position - drift;
+    highp float part = min(cloudPart(point, growths.x), cloudPart(point / LARGE_SIZE + LARGE_START, growths.y));
+    highp float shade = (1.0 - smoothstep(0.93, 1.07, part)) * (1.0 - thinning * smoothstep(0.35, 1.0, part));
+
+    return mix(shade, 1.0 - thinning / 3.0, evenness) * mostShade;
+}

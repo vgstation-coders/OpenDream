@@ -56,6 +56,11 @@ public readonly record struct DreamSky(Vector2i Low, Vector2i High, Vector3 From
     /// </summary>
     public const float FadeSteps = 255;
 
+    /// <summary>
+    /// The weather under it
+    /// </summary>
+    public DreamWeather Weather { get; init; }
+
     /// <param name="tile">In turf coordinates</param>
     public bool Contains(Vector2i tile) {
         return tile.X >= Low.X && tile.Y >= Low.Y && tile.X <= High.X && tile.Y <= High.Y;

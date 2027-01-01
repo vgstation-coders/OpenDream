@@ -14,6 +14,10 @@
 	// /atom/movable/Move(), and outside of LEGACY_MOVEMENT_MODE they all are.
 	var/tmp/list/opendream_enter_contents = null as opendream_readonly|opendream_nocompiletimeset
 
+	// Not in BYOND: whether the rain and snow of opendream_weather() fall on this turf. The sky's light doesn't depend on
+	// it. It stays when the turf's type changes, as vis_contents do.
+	var/tmp/opendream_exposed = 0 as opendream_nocompiletimeset
+
 	Enter(atom/movable/O, atom/oldloc)
 		if (!..())
 			return FALSE

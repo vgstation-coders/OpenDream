@@ -48,6 +48,11 @@ internal sealed class View3DCamera {
     public int Quarter { get; private set; }
 
     /// <summary>
+    /// What's needed to find the ground that shows somewhere, see <see cref="GroundOffset"/>
+    /// </summary>
+    public DreamViewOverlay.GroundCamera Ground => new(Target, Forward, new(_sin, _cos), _distance);
+
+    /// <summary>
     /// The sine and cosine of the tilt, and how far the camera is from what it looks at in tiles
     /// </summary>
     public Vector3 Lens => new(_sin, _cos, _distance);
