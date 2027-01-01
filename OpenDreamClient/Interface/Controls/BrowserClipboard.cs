@@ -3,9 +3,10 @@ namespace OpenDreamClient.Interface.Controls;
 /// <summary>
 /// Copies what a page's user copies through the game's own clipboard.
 /// <br/>
-/// On Linux, a program that copies has to hand out the text whenever another one pastes it. CEF answers those requests from
-/// GLib's main loop, which RT doesn't run. So text copied in a page could only be pasted in a page: prompts and other
-/// programs waited for an answer that never came. Pasting in a page works without that, as CEF waits for the text itself.
+/// On Linux, a program that copies has to hand out the text whenever another one pastes it. CEF doesn't hear of those
+/// requests, as RT has it leave the system's events to the program (ExternalMessagePump), and doesn't see to them. So text
+/// copied in a page could only be pasted in a page: prompts and other programs waited for an answer that never came.
+/// Pasting in a page works without that, as CEF waits for the text itself.
 /// </summary>
 internal static class BrowserClipboard {
     /// <summary>Whether this is needed. Windows keeps the text itself.</summary>

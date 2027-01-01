@@ -40,11 +40,11 @@ internal sealed partial class ControlBrowser : InterfaceControl {
     [Dependency] private IInputManager _inputManager = default!;
     [Dependency] private IUserInterfaceManager _userInterfaceManager = default!;
     [Dependency] private IClientNetManager _netManager = default!;
+    [Dependency] private IClipboardManager _clipboardManager = default!;
     [Dependency] private IDreamResourceManager _dreamResource = default!;
     [Dependency] private IClyde _clyde = default!;
     [Dependency] private ITaskManager _taskManager = default!;
     [Dependency] private IGameTiming _gameTiming = default!;
-    [Dependency] private IClipboardManager _clipboardManager = default!;
 
     private readonly ISawmill _sawmill = Logger.GetSawmill("opendream.browser");
 
@@ -418,8 +418,6 @@ internal sealed partial class ControlBrowser : InterfaceControl {
 
         lock (_screenScriptLock) {
             _screenScript = script + ByondObjectScript.Replace("{key}", _byondObjectKey);
-            if (BrowserClipboard.IsNeeded)
-                _screenScript += BrowserClipboard.PageScript.Replace("{calls}", $"http://127.0.0.1{ByondObjectPath}{_byondObjectKey}/");
         }
     }
 
@@ -586,6 +584,8 @@ internal sealed partial class ControlBrowser : InterfaceControl {
             return htmlStream;
 
         script += AutoplayScript;
+        if (BrowserClipboard.IsNeeded)
+            script += BrowserClipboard.PageScript.Replace("{calls}", $"http://127.0.0.1{ByondObjectPath}{_byondObjectKey}/");
 
         string html;
         using (var reader = new StreamReader(htmlStream, Encoding.UTF8))
@@ -776,8 +776,7 @@ internal sealed partial class ControlBrowser : InterfaceControl {
         "})();</script>";
 
     /// <summary>
-    /// Does what a page asked for through its BYOND object or a byond:// link, see <see cref="ByondObjectScript"/>,
-    /// or by copying text, see <see cref="BrowserClipboard"/>
+    /// Does what a page asked for through its BYOND object or a byond:// link, see <see cref="ByondObjectScript"/>
     /// </summary>
     private void HandleByondObjectCall(string call, string query) {
         if (_isShutDown)
@@ -794,11 +793,11 @@ internal sealed partial class ControlBrowser : InterfaceControl {
                 case "winget":
                     HandleEmbeddedWinget(query);
                     break;
-                case "topic":
-                    _netManager.ClientSendMessage(new MsgTopic { Query = query });
-                    break;
                 case BrowserClipboard.Call:
                     _clipboardManager.SetText(HttpUtility.ParseQueryString(query)["text"] ?? string.Empty);
+                    break;
+                case "topic":
+                    _netManager.ClientSendMessage(new MsgTopic { Query = query });
                     break;
                 case "link":
                     CallGame(new Uri(HttpUtility.ParseQueryString(query)["url"] ?? string.Empty));
