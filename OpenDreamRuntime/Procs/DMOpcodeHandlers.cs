@@ -257,23 +257,24 @@ namespace OpenDreamRuntime.Procs {
                     }
                 } else if (val.TryGetValueAsProc(out var proc)) {
                     // new /proc/proc_name(Destination,Name,Desc)
-                    using var arguments = state.PopProcArguments(null, argumentInfo);
-                    var destination = arguments.GetArgument(0);
+                    using (var arguments = state.PopProcArguments(null, argumentInfo)) { // Has to be disposed of before Push()
+                        var destination = arguments.GetArgument(0);
 
-                    // TODO: Name and Desc arguments
+                        // TODO: Name and Desc arguments
 
-                    // Like BYOND, add the verb to Destination (only once, as += on a verbs list does) and return it
-                    if (destination.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom)) {
-                        state.Proc.AtomManager.UpdateAppearance(atom, appearance => {
-                            state.Proc.VerbSystem.RegisterVerb(proc);
+                        // Like BYOND, add the verb to Destination (only once, as += on a verbs list does) and return it
+                        if (destination.TryGetValueAsDreamObject<DreamObjectAtom>(out var atom)) {
+                            state.Proc.AtomManager.UpdateAppearance(atom, appearance => {
+                                state.Proc.VerbSystem.RegisterVerb(proc);
 
-                            if (!appearance.Verbs.Contains(proc.VerbId!.Value))
-                                appearance.Verbs.Add(proc.VerbId.Value);
-                        });
-                    } else if (destination.TryGetValueAsDreamObject<DreamObjectClient>(out var client)) {
-                        client.ClientVerbs.Add(val);
-                    } else if (!destination.IsNull) {
-                        throw new DMException("Invalid location in new/verb(location).");
+                                if (!appearance.Verbs.Contains(proc.VerbId!.Value))
+                                    appearance.Verbs.Add(proc.VerbId.Value);
+                            });
+                        } else if (destination.TryGetValueAsDreamObject<DreamObjectClient>(out var client)) {
+                            client.ClientVerbs.Add(val);
+                        } else if (!destination.IsNull) {
+                            throw new DMException("Invalid location in new/verb(location).");
+                        }
                     }
 
                     state.Push(val);
@@ -2148,21 +2149,23 @@ namespace OpenDreamRuntime.Procs {
 
         public static ProcStatus Rgb(DMProcState state) {
             var argumentInfo = state.ReadProcArguments();
-            using var arguments = new DMProcState.DMStackArguments(state, argumentInfo);
+            (string?, float?)[] values;
 
-            var argumentsArray = arguments.ToArray();
-            if (argumentsArray.Length is < 3 or > 5)
-                throw new DMException("Expected 3 to 5 arguments for rgb()");
+            using (var arguments = new DMProcState.DMStackArguments(state, argumentInfo)) { // Has to be disposed of before Push()
+                var argumentsArray = arguments.ToArray();
+                if (argumentsArray.Length is < 3 or > 5)
+                    throw new DMException("Expected 3 to 5 arguments for rgb()");
 
-            var values = new (string?, float?)[arguments.Count];
-            for (int i = 0; i < argumentsArray.Length; i++) {
-                var arg = argumentsArray[i];
-                var argValue = arg.Value.UnsafeGetValueAsFloat();
+                values = new (string?, float?)[argumentsArray.Length];
+                for (int i = 0; i < argumentsArray.Length; i++) {
+                    var arg = argumentsArray[i];
+                    var argValue = arg.Value.UnsafeGetValueAsFloat();
 
-                if (arg.Key.TryGetValueAsString(out var argName)) {
-                    values[i] = (argName, argValue);
-                } else {
-                    values[i] = (null, argValue);
+                    if (arg.Key.TryGetValueAsString(out var argName)) {
+                        values[i] = (argName, argValue);
+                    } else {
+                        values[i] = (null, argValue);
+                    }
                 }
             }
 
