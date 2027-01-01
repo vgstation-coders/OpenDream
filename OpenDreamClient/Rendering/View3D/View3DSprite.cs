@@ -59,6 +59,11 @@ internal sealed class View3DSprite {
     public float Lift;
 
     /// <summary>
+    /// The map atom stands in water, so part of it is under the surface (<see cref="View3DKind.Upright"/>)
+    /// </summary>
+    public bool IsWading;
+
+    /// <summary>
     /// Which way this is seen from, in quarter turns clockwise from looking north. Its dir and smoothing junction are
     /// turned back by this much, so it shows the side the camera sees.
     /// </summary>
@@ -196,7 +201,7 @@ internal sealed class View3DSprite {
     /// Stands up off the ground, so it's drawn after what lies flat, far to near
     /// </summary>
     public bool StandsUp => Kind is View3DKind.Upright or View3DKind.Mounted or View3DKind.Model or View3DKind.Block or View3DKind.Panel or
-        View3DKind.Grating or View3DKind.Fence or View3DKind.BlockLight or View3DKind.Lying;
+        View3DKind.Grating or View3DKind.Fence or View3DKind.BlockLight or View3DKind.Lying or View3DKind.Water;
 
     /// <summary>
     /// Where a card's feet are in the 3D world
@@ -233,6 +238,7 @@ internal sealed class View3DSprite {
         Anchor2D = Vector2.Zero;
         Ground = Vector2.Zero;
         Lift = 0;
+        IsWading = false;
         Heading = 0;
         Depth = 0;
         Lateral = 0;

@@ -141,7 +141,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
             RenderedToScreen = "rendered_to_screen",
             ShadowComposite = "shadow_composite",
             Silhouette = "silhouette",
-            Weather = "weather";
+            Weather = "weather",
+            Water = "water";
     }
 
     public DreamViewOverlay(RenderTargetPool renderTargetPool) {
@@ -178,8 +179,9 @@ internal sealed partial class DreamViewOverlay : Overlay {
         InitShadows();
         InitLights();
         InitWeather();
+        _silhouetteInstance = _protoManager.Index<ShaderPrototype>(OdShaderId.Silhouette).InstanceUnique();
         View3D = new(this, _view3DRules, _cvars, _configurationManager, _dreamResources, _gameTiming, _clyde, _textureMasks,
-            _protoManager.Index<ShaderPrototype>(OdShaderId.Silhouette).InstanceUnique(), () => DirtyTileVisibility());
+            _silhouetteInstance, _protoManager.Index<ShaderPrototype>(OdShaderId.Water).InstanceUnique(), () => DirtyTileVisibility());
 
         _mapTextTextures = new(new MapTextRenderer(_resourceCache, _configurationManager), _renderTargetPool, _protoManager, IconInstance);
     }
@@ -1007,6 +1009,8 @@ internal sealed partial class DreamViewOverlay : Overlay {
                         continue;
                     }
 
+                    if (plane == View3D.World.Plane)
+                        PrepareWater(handle, worldAABB, target);
                     plane.Draw(this, handle, worldAABB, skipShadowMasked);
 
                     if (plane.Master != null) {
